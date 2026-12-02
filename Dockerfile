@@ -21,6 +21,7 @@ RUN bun install --frozen-lockfile --production
 COPY --from=builder /app/builds ./builds
 
 RUN mkdir -p cache && chown -R bun:bun /app
+VOLUME ["/app/cache"]
 USER bun
 
 CMD ["bun", "builds/index.js"]

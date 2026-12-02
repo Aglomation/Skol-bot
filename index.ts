@@ -27,12 +27,12 @@ const client = new Client({
 		GatewayIntentBits.DirectMessages,
 		GatewayIntentBits.GuildVoiceStates,
 		GatewayIntentBits.GuildMembers,
-		GatewayIntentBits.GuildPresences,
 	],
 	partials: [Partials.Channel, Partials.Message],
 });
 
 client.commands = new Collection();
+client.contextMenus = new Collection();
 client.autocompletes = new Collection();
 client.buttons = new Collection();
 client.selectMenus = new Collection();
@@ -118,7 +118,18 @@ async function LoadCommands(): Promise<RESTPostAPIApplicationCommandsJSONBody[]>
 	return commandsData;
 }
 
-/** Tells discord which slash commands exist, a failure is only logged so the bot still starts with the commands it had */
+/** Loads the menus of assets/contextmenus (what is in the Apps menu of a message or a member), and returns what discord needs to know about them */
+async function LoadContextMenus(): Promise<RESTPostAPIApplicationCommandsJSONBody[]> {
+	const contextMenus = await ImportFolder<ContextMenu>("assets", "contextmenus");
+
+	for (const { module } of contextMenus) {
+		client.contextMenus.set(module.data.name, module);
+	}
+
+	return contextMenus.map(({ module }) => module.data.toJSON());
+}
+
+/** Tells discord which commands exist (slash commands and context menus, discord replaces the whole list), a failure is only logged so the bot still starts with the commands it had */
 async function RegisterSlashCommands(commandsData: RESTPostAPIApplicationCommandsJSONBody[]) {
 	const rest = new REST({ version: "10" }).setToken(token);
 
@@ -186,7 +197,7 @@ async function startBot() {
 	console.log(`Database connected, ${servers.count} configured server(s).`);
 
 	await LoadEvents();
-	const commandsData = await LoadCommands();
+	const commandsData = [...(await LoadCommands()), ...(await LoadContextMenus())];
 	await RegisterAssets(client.buttons, "buttons", (button) => button.data.customId);
 	await RegisterAssets(client.selectMenus, "selectmenus", (selectMenu) => selectMenu.data.customId);
 	await RegisterAssets(client.autocompletes, "autocompletes", (autocomplete) => autocomplete.data.name);

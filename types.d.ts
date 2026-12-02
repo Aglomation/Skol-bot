@@ -4,6 +4,8 @@ import type {
 	ChatInputCommandInteraction,
 	Client,
 	Collection,
+	ContextMenuCommandBuilder,
+	ContextMenuCommandInteraction,
 	RESTPostAPIApplicationCommandsJSONBody,
 	SlashCommandBuilder,
 	StringSelectMenuInteraction,
@@ -22,6 +24,11 @@ declare global {
 		autocomplete?: (
 			interaction: AutocompleteInteraction,
 		) => Promise<void>;
+	}
+	interface ContextMenu {
+		data: ContextMenuCommandBuilder;
+		// a method and not a property, so a menu can ask for the message or the user version of the interaction
+		execute(interaction: ContextMenuCommandInteraction): Promise<void>;
 	}
 	interface Button {
 		data: { customId: string };
@@ -58,6 +65,7 @@ declare global {
 declare module "discord.js" {
 	export interface Client {
 		commands: Collection<string, Command>;
+		contextMenus: Collection<string, ContextMenu>;
 		autocompletes: Collection<string, Autocomplete>;
 		buttons: Collection<string, Button>;
 		selectMenus: Collection<string, SelectMenu>;

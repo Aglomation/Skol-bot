@@ -21,8 +21,8 @@ const STEP_ORDER: VerifyStep[] = ["city", "class", "year", "pronouns"];
 
 const STEPS: Record<VerifyStep, { question: string; placeholder: string; options: VerifyOption[] }> = {
 	city: { question: "Vilken stad går du i?", placeholder: "Välj din stad", options: CITIES },
-	class: { question: "Vilken klass läser du?", placeholder: "Välj din klass", options: CLASSES },
-	year: { question: "Vilket år går du i?", placeholder: "Välj ditt år", options: YEARS },
+	class: { question: "Vilken inriktning läser du?", placeholder: "Välj din inriktning", options: CLASSES },
+	year: { question: "Vilken årskull går du i?", placeholder: "Välj ditt år", options: YEARS },
 	pronouns: { question: "Vilka pronomen vill du använda?\nDu kan välja flera, eller hoppa över.", placeholder: "Välj pronomen", options: PRONOUNS },
 };
 

@@ -1,4 +1,4 @@
-import type { AutocompleteInteraction, ButtonInteraction, ChatInputCommandInteraction, Client, Interaction, StringSelectMenuInteraction } from "discord.js";
+import type { AutocompleteInteraction, ButtonInteraction, ChatInputCommandInteraction, Client, ContextMenuCommandInteraction, Interaction, StringSelectMenuInteraction } from "discord.js";
 import { Events, MessageFlags } from "discord.js";
 import { SafeError } from "../utils/errorText.js";
 
@@ -11,6 +11,11 @@ export default {
     async execute(interaction: Interaction, client: Client) {
         if (interaction.isChatInputCommand()) {
             await handleChatInputCommand(interaction, client);
+            return;
+        }
+
+        if (interaction.isContextMenuCommand()) {
+            await handleContextMenu(interaction, client);
             return;
         }
 
@@ -42,6 +47,27 @@ async function handleChatInputCommand(interaction: ChatInputCommandInteraction, 
         await command.execute(interaction);
     } catch (error) {
         console.error(`[Error] Executing command ${interaction.commandName}:`, SafeError(error));
+
+        if (interaction.replied || interaction.deferred) {
+            await interaction.editReply({ content: "There was an error while executing this command!" }).catch(() => null);
+        } else {
+            await interaction.reply({ content: "There was an error while executing this command!", flags: MessageFlags.Ephemeral }).catch(() => null);
+        }
+    }
+}
+
+async function handleContextMenu(interaction: ContextMenuCommandInteraction, client: Client) {
+    const contextMenu = client.contextMenus.get(interaction.commandName);
+
+    if (!contextMenu) {
+        console.warn(`[Warning] No context menu matching ${interaction.commandName} was found.`);
+        return;
+    }
+
+    try {
+        await contextMenu.execute(interaction);
+    } catch (error) {
+        console.error(`[Error] Executing context menu ${interaction.commandName}:`, SafeError(error));
 
         if (interaction.replied || interaction.deferred) {
             await interaction.editReply({ content: "There was an error while executing this command!" }).catch(() => null);

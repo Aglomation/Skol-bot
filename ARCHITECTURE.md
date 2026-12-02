@@ -9,6 +9,7 @@ Read this first if you want to change something. Nothing is registered by hand: 
 |---|---|
 | `assets/commands/` | Slash commands. A single file is one command, a folder is one command with subcommands (see below) |
 | `assets/buttons/`, `selectmenus/`, `autocompletes/` | One file per button, select menu or autocomplete, found by its `customId` / `name` |
+| `assets/contextmenus/` | The entries of the Apps menu (right click on a message or a member). One file per menu, found by its name |
 | `assets/repeating/` | Tasks that run on a timer or at a clock time. The file says when (`data`) and what (`execute`) |
 | `events/` | One file per Discord event (a member joins, a message is sent...) |
 | `features/` | The logic of one feature that **more than one file uses** (a command and a button, a command and a repeating task...) |
@@ -35,6 +36,8 @@ Don't make a new file for something one file uses. A `features/` file that only 
 - `shared.ts` for what the subcommands share (this name is never treated as a subcommand)
 
 **A button / select menu**: a file in `assets/buttons/` (`selectmenus/`) with `data: { customId }` and `execute`. Ids with extra info are `name:info:more`, only the part before the first `:` is looked up.
+
+**A context menu**: a file in `assets/contextmenus/` that default-exports `{ data, execute }`, `data` is a `ContextMenuCommandBuilder` (type Message or User, see `giveawayend.ts`). The name is what people see in the Apps menu. A menu has no options, and discord allows 5 message menus and 5 user menus. If the same thing is also a slash command, the shared part goes in `features/`.
 
 **A repeating task**: a file in `assets/repeating/` with `data: { immediate, repeating, time, clockTime }`. `time` is milliseconds between runs, `clockTime` is a daily time like `"03:30"`. A failing task is logged and recorded, it never stops the bot (`/admin status` shows how each one went).
 

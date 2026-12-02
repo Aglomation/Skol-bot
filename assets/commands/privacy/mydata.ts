@@ -16,6 +16,9 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 // discord only allows 2000 characters in a message, so longer data is sent as a file
 const MAX_INLINE_LENGTH = 1800;
 
+// what the person can ask an admin for, it is not in the bot's database or files
+const NOT_INCLUDED = "\n-# Not in here: notes written by the staff, tickets and the staff's log channels. Contact an admin if you want a copy of those.";
+
 /** How the person is in a game session */
 function RoleInSession(session: { hostId: string; going: string[]; maybe: string[] }, userId: string): string {
     if (session.hostId === userId) return "host";
@@ -85,11 +88,11 @@ export default async function command(interaction: ChatInputCommandInteraction) 
     const json = JSON.stringify(data, null, 2);
     if (json.length > MAX_INLINE_LENGTH) {
         await interaction.editReply({
-            content: "Your raw data is too long for a message, here it is as a file:",
+            content: `Your raw data is too long for a message, here it is as a file:${NOT_INCLUDED}`,
             files: [new AttachmentBuilder(Buffer.from(json), { name: "mydata.json" })],
         });
         return;
     }
 
-    await interaction.editReply({ content: `Your raw data:\n\`\`\`json\n${json}\n\`\`\`` });
+    await interaction.editReply({ content: `Your raw data:\n\`\`\`json\n${json}\n\`\`\`${NOT_INCLUDED}` });
 }

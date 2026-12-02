@@ -12,9 +12,9 @@ import { GetProfile, PROFILE_FAILED, UpdateProfile } from "../../../utils/profil
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("set")
-		.setDescription("Sets your birthday")
+		.setDescription("Sets your birthday, everyone on the server can see it")
 		.setDescriptionLocalizations({
-			"sv-SE": "Ändrar din födelsedag",
+			"sv-SE": "Ändrar din födelsedag, alla på servern kan se den",
 		})
 		.addStringOption((option) =>
 			option

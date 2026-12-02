@@ -1,4 +1,4 @@
-import type { ChatInputCommandInteraction, GuildMember } from "discord.js";
+import type { CommandInteraction, GuildMember } from "discord.js";
 import { PermissionFlagsBits } from "discord.js";
 import { GetFullServerConfig, GetServerConfig } from "./configManager.js";
 
@@ -9,7 +9,7 @@ import { GetFullServerConfig, GetServerConfig } from "./configManager.js";
  * A server without a config does NOT skip it, so a missing config never opens up a command
  */
 export async function HasPermission(
-	interaction: ChatInputCommandInteraction,
+	interaction: CommandInteraction,
 	permission: bigint,
 ): Promise<boolean> {
 	if (!interaction.guild) return false;

@@ -28,14 +28,14 @@ export const CITIES: VerifyOption[] = [
 
 // Teachers get their role from their email
 export const CLASSES: VerifyOption[] = [
-	{ key: "ai", emoji: "🌐", label: "AI & Webbutveckling", roleId: "1497142963879280710" },
-	{ key: "dd", emoji: "👨‍🔧", label: "Digital Design", roleId: "1497142967578923101" },
-	{ key: "esport", emoji: "🎮", label: "E-sport", roleId: "1497140069872435215" },
-	{ key: "foto", emoji: "📷", label: "Foto & Film", roleId: "1497140069872435214" },
-	{ key: "grafisk", emoji: "🎨", label: "Grafisk Design", roleId: "1497140069872435213" },
-	{ key: "musik", emoji: "🎶", label: "Musik", roleId: "1497140069872435212" },
-	{ key: "spelgrafik", emoji: "🖼️", label: "Spelgrafik", roleId: "1497140069872435211" },
-	{ key: "spelutv", emoji: "👾", label: "Spelutveckling", roleId: "1497140069872435210" },
+	{ key: "ai", emoji: "🌐", label: "(AI) AI & Webbutveckling", roleId: "1497142963879280710" },
+	{ key: "dd", emoji: "👨‍🔧", label: "(DD) Digital Design", roleId: "1497142967578923101" },
+	{ key: "esport", emoji: "🎮", label: "(ES) E-sport", roleId: "1497140069872435215" },
+	{ key: "foto", emoji: "📷", label: "(FF) Foto & Film", roleId: "1497140069872435214" },
+	{ key: "grafisk", emoji: "🎨", label: "(GD) Grafisk Design", roleId: "1497140069872435213" },
+	{ key: "musik", emoji: "🎶", label: "(MU) Musik", roleId: "1497140069872435212" },
+	{ key: "spelgrafik", emoji: "🖼️", label: "(SG) Spelgrafik", roleId: "1497140069872435211" },
+	{ key: "spelutv", emoji: "👾", label: "(SU) Spelutveckling", roleId: "1497140069872435210" },
 	{ key: "other", emoji: "👨‍🏫", label: "Annat", roleId: null },
 ];
 

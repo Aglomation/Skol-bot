@@ -8,7 +8,7 @@ import {
 	PermissionFlagsBits,
 } from "discord.js";
 import { HasPermission } from "../../../../utils/permissions.js";
-import button from "../../../buttons/verify.js";
+import button, { BuildReadButtons } from "../../../buttons/verify.js";
 import { GetPostChannel } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -37,12 +37,7 @@ export default async function command(
 		.setLabel("Verifiera Här!")
 		.setEmoji("✅")
 		.setStyle(ButtonStyle.Success);
-	const pbtn = new ButtonBuilder()
-		.setCustomId("verify:privacy")
-		.setLabel("Integritetspolicy")
-		.setEmoji("📜")
-		.setStyle(ButtonStyle.Secondary);
-	const row = new ActionRowBuilder<ButtonBuilder>().addComponents(vbtn, pbtn);
+	const row = new ActionRowBuilder<ButtonBuilder>().addComponents(vbtn, ...BuildReadButtons());
 
 	const channel = await GetPostChannel(interaction);
 	if (!channel) return;

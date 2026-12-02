@@ -1,8 +1,9 @@
 import { randomInt } from "node:crypto";
-import type { Client, Guild, GuildMember, GuildTextBasedChannel } from "discord.js";
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, DiscordAPIError, EmbedBuilder, RESTJSONErrorCodes } from "discord.js";
+import type { Client, CommandInteraction, Guild, GuildMember, GuildTextBasedChannel } from "discord.js";
+import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, DiscordAPIError, EmbedBuilder, PermissionFlagsBits, RESTJSONErrorCodes } from "discord.js";
 import { CreateJsonStore } from "../utils/jsonStore.js";
 import { SendLog } from "../utils/logChannel.js";
+import { HasPermission } from "../utils/permissions.js";
 
 // People enter a giveaway by pressing the button on its message, the button shows how many have entered
 // Discord doesn't keep a list of who pressed a button, so the ids of the people are saved in cache/giveaways.json together with what is needed
@@ -11,6 +12,7 @@ const GIVEAWAY_EMOJI = "🎉";
 export const GIVEAWAY_BUTTON_ID = "giveaway";
 
 const KEEP_ENDED_MS = 7 * 24 * 60 * 60 * 1000; // an ended giveaway is kept for a while so it can be rerolled
+const MAX_ENTRIES_IN_EMBED = 4000; // an embed takes 4096 characters, a longer list is sent as a file
 const MAX_ATTEMPTS = 5; // tries to end a giveaway before giving up on it
 const FILE = "./cache/giveaways.json";
 
@@ -78,20 +80,28 @@ export async function FindGiveaway(guildId: string, input: string): Promise<Give
 }
 
 /**
- * The giveaways of a server as choices for an autocomplete, the running ones or the ones that ended
+ * The giveaways of a server as choices for an autocomplete, the running ones, the ones that ended, or all of them (the running ones first)
  */
-export async function GetGiveawayChoices(guildId: string, kind: "active" | "ended", query: string, now = Date.now()) {
+export async function GetGiveawayChoices(guildId: string, kind: "active" | "ended" | "all", query: string, now = Date.now()) {
 	const lower = query.toLowerCase();
 
 	return (await GetGiveaways(guildId))
-		.filter((giveaway) => (kind === "active" ? IsActive(giveaway) : !IsActive(giveaway)))
+		.filter((giveaway) => kind === "all" || (kind === "active") === IsActive(giveaway))
 		.filter((giveaway) => !lower || giveaway.prize.toLowerCase().includes(lower) || giveaway.messageId.includes(lower))
-		.sort((a, b) => (kind === "active" ? a.endsAt - b.endsAt : (b.endedAt ?? 0) - (a.endedAt ?? 0)))
+		.sort((a, b) => Number(IsActive(b)) - Number(IsActive(a)) || (IsActive(a) ? a.endsAt - b.endsAt : (b.endedAt ?? 0) - (a.endedAt ?? 0)))
 		.slice(0, 25)
 		.map((giveaway) => ({
-			name: `${giveaway.prize.slice(0, 70)} (${kind === "active" ? `ends in ${LeftText(giveaway.endsAt - now)}` : "ended"})`,
+			name: `${giveaway.prize.slice(0, 70)} (${IsActive(giveaway) ? `ends in ${LeftText(giveaway.endsAt - now)}` : "ended"})`,
 			value: giveaway.messageId,
 		}));
+}
+
+/**
+ * The host and the admins can look at who entered, and end or reroll a giveaway
+ * Needs a deferred reply, it answers when the person isn't allowed
+ */
+export async function CanManageGiveaway(interaction: CommandInteraction, giveaway: Giveaway): Promise<boolean> {
+	return interaction.user.id === giveaway.ownerId || (await HasPermission(interaction, PermissionFlagsBits.Administrator));
 }
 
 function LeftText(ms: number): string {
@@ -147,6 +157,34 @@ export function BuildGiveawayMessage(giveaway: Giveaway) {
 					]
 				: [],
 		// the mentions in it are only for showing, nobody is pinged by editing the message
+		allowedMentions: { parse: [] as [] },
+	};
+}
+
+/**
+ * The reply with the people who entered, only the host and the admins get to see it (see CanManageGiveaway)
+ * A list that is too long for an embed is sent as a file with the ids
+ */
+export function BuildEntriesReply(giveaway: Giveaway) {
+	if (giveaway.entrants.length === 0) return { content: "Nobody has entered this giveaway." };
+
+	const mentions = Mentions(giveaway.entrants);
+	if (mentions.length > MAX_ENTRIES_IN_EMBED) {
+		return {
+			content: `${giveaway.entrants.length} people entered, that is too many for a message so here are their ids as a file:`,
+			files: [new AttachmentBuilder(Buffer.from(giveaway.entrants.join("\n")), { name: "entries.txt" })],
+		};
+	}
+
+	return {
+		embeds: [
+			new EmbedBuilder()
+				.setTitle(`Entries for ${giveaway.prize.slice(0, 200)}`)
+				.setDescription(mentions)
+				.setFooter({ text: `${giveaway.entrants.length} entered` })
+				.setColor(IsActive(giveaway) ? COLOR_ACTIVE : COLOR_ENDED),
+		],
+		// the mentions are only for showing
 		allowedMentions: { parse: [] as [] },
 	};
 }

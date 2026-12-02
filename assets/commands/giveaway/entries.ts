@@ -1,0 +1,25 @@
+import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
+import { MessageFlags } from "discord.js";
+import { BuildEntriesReply, CanManageGiveaway, FindGiveaway } from "../../../features/giveaway.js";
+
+export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
+	subcommand
+		.setName("entries")
+		.setDescription("See who entered a giveaway")
+		.addStringOption((option) =>
+			option.setName("giveaway").setDescription("The giveaway to look at").setAutocomplete(true).setRequired(true),
+		);
+
+export default async function command(interaction: ChatInputCommandInteraction) {
+	if (!interaction.guild) return;
+	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+	const giveaway = await FindGiveaway(interaction.guild.id, interaction.options.getString("giveaway", true));
+	if (!giveaway) {
+		await interaction.editReply("I can't find that giveaway, pick one from the list. They are only kept for 7 days after they end.");
+		return;
+	}
+	if (!(await CanManageGiveaway(interaction, giveaway))) return;
+
+	await interaction.editReply(BuildEntriesReply(giveaway));
+}

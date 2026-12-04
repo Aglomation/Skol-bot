@@ -1,10 +1,10 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { EmbedBuilder, MessageFlags, PermissionFlagsBits } from "discord.js";
+import { EmbedBuilder } from "discord.js";
 import type { ModActionType, NumberedAction } from "../../../utils/moderationManager.js";
 import { GetActiveBan, GetActiveMute } from "../../../utils/moderationManager.js";
-import { HasPermission } from "../../../utils/permissions.js";
+import { COLORS, Info } from "../../../utils/embeds.js";
 import { GetProfile } from "../../../utils/profileManager.js";
-import { CountByType, FormatAction, MakePages, SendPages, Time, TYPE_CHOICES, TYPE_INFO } from "./shared.js";
+import { CountByType, FormatAction, MakePages, PageFooter, SendPages, StartLookup, TYPE_CHOICES, TYPE_INFO, UntilText } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -30,19 +30,18 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 export default async function command(
 	interaction: ChatInputCommandInteraction,
 ) {
-	if (!interaction.guild) return;
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-	if (!(await HasPermission(interaction, PermissionFlagsBits.ModerateMembers))) return;
+	const guild = await StartLookup(interaction);
+	if (!guild) return;
 
 	const user = interaction.options.getUser("user", true);
 	const type = interaction.options.getString("type") as ModActionType | null;
 	const showVoided = interaction.options.getBoolean("voided") ?? false;
 
-	const profile = await GetProfile(user.id, interaction.guild.id);
+	const profile = await GetProfile(user.id, guild.id);
 	const actions = profile?.moderation ?? [];
 
 	if (actions.length === 0) {
-		await interaction.editReply(`**${user.tag}** has no moderation history.`);
+		await interaction.editReply(Info(`**${user.tag}** has no moderation history.`));
 		return;
 	}
 
@@ -53,7 +52,7 @@ export default async function command(
 		.reverse();
 
 	if (entries.length === 0) {
-		await interaction.editReply(`Nothing to show for **${user.tag}** with those filters.`);
+		await interaction.editReply(Info(`Nothing for **${user.tag}** with those filters.`));
 		return;
 	}
 
@@ -67,8 +66,8 @@ export default async function command(
 	const status: string[] = [];
 	const mute = GetActiveMute(profile);
 	const ban = GetActiveBan(profile);
-	if (mute) status.push(`🔇 **Muted** ${mute.action.until ? `until ${Time(mute.action.until)}` : "forever"} (case #${mute.number})`);
-	if (ban) status.push(`🔨 **Banned** ${ban.action.until ? `until ${Time(ban.action.until)}` : "forever"} (case #${ban.number})`);
+	if (mute) status.push(`🔇 **Muted** ${UntilText(mute.action.until)} (case #${mute.number})`);
+	if (ban) status.push(`🔨 **Banned** ${UntilText(ban.action.until)} (case #${ban.number})`);
 
 	const header = [summary || "No actions", ...status].join("\n");
 	const pages = MakePages(entries.map((entry) => FormatAction(entry)));
@@ -77,7 +76,7 @@ export default async function command(
 		new EmbedBuilder()
 			.setAuthor({ name: `History for ${user.tag}`, iconURL: user.displayAvatarURL() })
 			.setDescription(`${header}\n\n${text}`)
-			.setColor(ban ? 0xE74C3C : mute ? 0xE67E22 : 0x5865F2)
-			.setFooter({ text: `Page ${page + 1}/${total} • ${entries.length} entries • ${user.id}` }),
+			.setColor(ban ? TYPE_INFO.softban.color : mute ? TYPE_INFO.mute.color : COLORS.info)
+			.setFooter({ text: PageFooter(page, total, `${entries.length} entries`, user.id) }),
 	);
 }

@@ -5,31 +5,34 @@ import {
 	PermissionFlagsBits,
 } from "discord.js";
 
+import { COLORS, Info } from "../../../utils/embeds.js";
 import { GetDisplayName } from "../../../utils/memberUtils.js";
 import { HasPermission } from "../../../utils/permissions.js";
 import type { UserProfileKey } from "../../../utils/profileManager.js";
 import { FindByValue } from "../../../utils/profileManager.js";
 
+// the profile columns that can be searched
+const LOOKUP_KEYS = [
+	"id",
+	"discordId",
+	"serverId",
+	"verifycode",
+	"email",
+] as const satisfies readonly UserProfileKey[];
+
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
     subcommand
 		.setName("lookup")
 		.setDescription("String lookup for user profiles (for support only)")
-		.addStringOption((option) => {
-			const userProfileKeys = [
-				"id",
-				"discordId",
-				"serverId",
-				"verifycode",
-				"email",
-			] as const satisfies readonly UserProfileKey[];
-			return option
+		.addStringOption((option) =>
+			option
 				.setName("lookup")
 				.setDescription("Key to lookup")
 				.setRequired(true)
 				.addChoices(
-					...userProfileKeys.map((key) => ({ name: key, value: key })),
-				);
-		})
+					...LOOKUP_KEYS.map((key) => ({ name: key, value: key })),
+				),
+		)
 		.addStringOption((option) =>
 			option
 				.setName("string")
@@ -58,14 +61,12 @@ export default async function command(
 	const result = await FindByValue(lookup, value, interaction.guild.id);
 
 	if (!result) {
-		await interaction.editReply({
-			content: "No user found with the given key and value.",
-		});
+		await interaction.editReply(Info("No user found with that value."));
 		return;
 	}
 
 	const embed = new EmbedBuilder()
-		.setTitle("User Found")
+		.setTitle("🔎 User found")
 		.setDescription(`Result: <@${result.discordId}> (${GetDisplayName(interaction.guild, result.discordId)})`)
 		.setThumbnail(
 			interaction.guild.members.cache
@@ -77,16 +78,10 @@ export default async function command(
 			name: `Lookup for key:"${lookup}" with value:"${value}"`.slice(0, 250),
 			iconURL: interaction.user.displayAvatarURL(),
 		})
-		.setColor("DarkNavy");
+		.setColor(COLORS.info);
 
-	for (const [key, val] of Object.entries(result)) {
-		// the moderation list can get way too long for an embed
-		const displayValue =
-			key === "moderation" && Array.isArray(val)
-				? `${val.length} entries (use /moderation history)`
-				: typeof val === "object" && val !== null
-					? JSON.stringify(val, null, 2)
-					: String(val);
+	for (const [key, value] of Object.entries(result)) {
+		const displayValue = FormatValue(key, value);
 		if (displayValue === "null" || displayValue === "undefined") continue;
 		embed.addFields({ name: key, value: displayValue.slice(0, 1024), inline: false });
 	}
@@ -95,3 +90,10 @@ export default async function command(
 		embeds: [embed],
 	});
 };
+
+function FormatValue(key: string, value: unknown): string {
+	// the moderation list can get way too long for an embed
+	if (key === "moderation" && Array.isArray(value)) return `${value.length} entries (use /moderation history)`;
+	if (typeof value === "object" && value !== null) return JSON.stringify(value, null, 2);
+	return String(value);
+}

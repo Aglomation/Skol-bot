@@ -1,5 +1,6 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags } from "discord.js";
+import { Fail, Ok } from "../../../utils/embeds.js";
 import { GetTempChannel, WithChannelOption } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -29,11 +30,9 @@ export default async function command(
 
 	try {
 		await channel.setUserLimit(users);
-		await interaction.editReply({
-			content: `User limit for **<#${channel.id}>** has been set to **${users === 0 ? "unlimited" : users}**.`,
-		});
+		await interaction.editReply(Ok(`👥 Limit set to **${users === 0 ? "unlimited" : users}** in <#${channel.id}>`));
 	} catch (error) {
 		console.error("Failed to update temporary channel user limit:", error);
-		await interaction.editReply({ content: "An error occurred while trying to apply the setting." });
+		await interaction.editReply(Fail("I couldn't change that."));
 	}
 }

@@ -1,4 +1,4 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
+import type { ChatInputCommandInteraction, Guild, SlashCommandSubcommandBuilder } from "discord.js";
 import {
     Colors,
     EmbedBuilder,
@@ -6,6 +6,12 @@ import {
     PermissionFlagsBits,
 } from "discord.js";
 import { HasPermission } from "../../../../utils/permissions.js";
+import { GetPostChannel } from "./shared.js";
+
+// the channels the rules point to, listed in a message under the rules
+const ART_CHANNEL_ID = "1497140071391039520";
+const SELF_PROMO_CHANNEL_ID = "1497140071864864769";
+const REPORT_CHANNEL_ID = "1499885683995840683";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
     subcommand
@@ -20,8 +26,18 @@ export default async function command(
 
 	if (!(await HasPermission(interaction, PermissionFlagsBits.BanMembers))) return;
 
-    const rulesEmbed = new EmbedBuilder()
-        .setAuthor({ name: 'Rules & Guidelines', iconURL: interaction.guild?.iconURL() ?? undefined })
+    const channel = await GetPostChannel(interaction);
+    if (!channel) return;
+
+    await channel.send({ embeds: [BuildRulesEmbed(interaction.guild)] });
+    await channel.send(`**Channels mentioned in the rules:**\n§2.2: <#${ART_CHANNEL_ID}>\n§3.4: <#${SELF_PROMO_CHANNEL_ID}>\nFooter: <#${REPORT_CHANNEL_ID}>`);
+
+    await interaction.deleteReply();
+};
+
+function BuildRulesEmbed(guild: Guild): EmbedBuilder {
+    return new EmbedBuilder()
+        .setAuthor({ name: 'Rules & Guidelines', iconURL: guild.iconURL() ?? undefined })
         .setDescription(
             `**By being a member of this server, you agree to follow these rules.**\n` +
             `We apply common sense; if you are intentionally being disruptive, "it wasn't explicitly in the rules" will not be an excuse.\n\n` +
@@ -96,22 +112,4 @@ export default async function command(
                 'If you see someone breaking the rules, please open a #🚩・report!\n' +
                 'These rules were last updated on 8/7/2026.' 
         });
-
-
-    const channel = interaction.channel;
-    if (!channel?.isTextBased() || channel.isDMBased()) {
-        await interaction.editReply("This command must be run in a server text channel.");
-        return;
-    }
-
-    const botMember = interaction.guild.members.me;
-    if (!botMember || !channel.permissionsFor(botMember).has(PermissionFlagsBits.SendMessages)) {
-        await interaction.editReply("I don't have permission to send messages in this channel.");
-        return;
-    }
-
-    await channel.send({ embeds: [rulesEmbed] });
-    await channel.send("**Channels mentioned in the rules:**\n§2.2: <#1497140071391039520>\n§3.4: <#1497140071864864769>\nFooter: <#1499885683995840683>");
-
-    await interaction.deleteReply();
-};
+}

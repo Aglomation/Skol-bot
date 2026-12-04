@@ -9,7 +9,7 @@ export type VerifyOption = {
 	alumni?: boolean; // people that probably left the school, they get the alumni info
 };
 export const CITIES: VerifyOption[] = [
-	{ key: "bor", emoji: "✂️", label: "Borås", roleId: "1497160597220098148"  },
+	{ key: "bor", emoji: "✂️", label: "Borås", roleId: "1497160597220098148" },
 	{ key: "got", emoji: "🐟", label: "Göteborg", roleId: "1497160590647623690" },
 	{ key: "hal", emoji: "🍓", label: "Halmstad", roleId: "1497142973668917248" },
 	{ key: "hel", emoji: "🏰", label: "Helsingborg", roleId: "1497142972477734962" },

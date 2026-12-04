@@ -1,5 +1,6 @@
 import type { ButtonInteraction, GuildMember } from "discord.js";
 import { MessageFlags } from "discord.js";
+import { Fail, Info, Notice } from "../../utils/embeds.js";
 import type { Signup } from "../../utils/lfg.js";
 import {
 	ApplySignup,
@@ -18,7 +19,7 @@ const SIGNUPS: Signup[] = ["join", "maybe", "leave"];
 const button: Button = {
 	data: { customId: LFG_BUTTON_ID },
 	async execute(interaction: ButtonInteraction) {
-		const refuse = (content: string) => interaction.reply({ content, flags: MessageFlags.Ephemeral });
+		const refuse = (text: string) => interaction.reply({ ...Fail(text), flags: MessageFlags.Ephemeral });
 
 		const session = await GetSession(interaction.message.id);
 		if (!session || (session.status !== "open" && session.status !== "started")) {
@@ -52,7 +53,7 @@ const button: Button = {
 			return;
 		}
 		if (isHost) {
-			await refuse("You're the host, press Cancel if you want to call it off.");
+			await refuse("You're the host, press **Cancel** to call it off.");
 			return;
 		}
 
@@ -61,12 +62,13 @@ const button: Button = {
 		await interaction.update({ embeds: [BuildEmbed(session)], components: BuildRows(session) });
 
 		if (result.outcome === "waitlist") {
-			await interaction.followUp({ content: "It's full, you're on the waitlist and get a spot if someone leaves.", flags: MessageFlags.Ephemeral });
+			await interaction.followUp({ ...Info("It's full, you're on the **waitlist**."), flags: MessageFlags.Ephemeral });
 		}
 		if (result.promoted && interaction.channel?.isSendable()) {
 			await interaction.channel
 				.send({
-					content: `<@${result.promoted}> a spot opened up in **${session.game}**, you're in!`,
+					content: `<@${result.promoted}>`,
+					embeds: [Notice("success", `A spot opened up in **${session.game}**, you're in!`)],
 					allowedMentions: { users: [result.promoted] },
 					reply: { messageReference: session.id, failIfNotExists: false },
 				})

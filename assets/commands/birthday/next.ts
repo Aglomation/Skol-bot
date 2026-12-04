@@ -1,8 +1,10 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { EmbedBuilder } from "discord.js";
-import { GetNextBirthdays, GetSortedBirthdays } from "../../../utils/birthdayUtils.js";
+import { BIRTHDAY_COLOR, GetNextBirthdays, GetSortedBirthdays } from "../../../utils/birthdayUtils.js";
 import { GetDisplayName } from "../../../utils/memberUtils.js";
 import { NumToMonth } from "../../../utils/stringConvert.js";
+import { Warn } from "../../../utils/embeds.js";
+import { SET_YOURS_FOOTER } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
     subcommand
@@ -16,18 +18,13 @@ export default async function next(
 	interaction: ChatInputCommandInteraction,
 ) {
 	if (!interaction.guild) return;
-	await interaction.deferReply({});
-	const formattedList = await GetSortedBirthdays(interaction.guild);
-
-	if (!formattedList || formattedList.length === 0) {
-		await interaction.editReply({ content: "No birthdays have been set yet!" });
-		return;
-	}
+	await interaction.deferReply();
+	const sortedList = await GetSortedBirthdays(interaction.guild);
 
 	// Finds the next upcoming birthday, if none are upcoming get the first one next year
-	const nextBirthdays = GetNextBirthdays(formattedList);
+	const nextBirthdays = sortedList && sortedList.length > 0 ? GetNextBirthdays(sortedList) : null;
 	if (!nextBirthdays) {
-		await interaction.editReply({ content: "No birthdays have been set yet!" });
+		await interaction.editReply(Warn("No birthdays have been set yet."));
 		return;
 	}
 
@@ -41,19 +38,18 @@ export default async function next(
 		.map((entry) => GetDisplayName(interaction.guild, entry.user.discordId))
 		.filter((name): name is string => Boolean(name));
 
+	const names = shared ? displayNames.join(", ") : displayNames[0] ?? "Someone";
 	const firstMemberId = group[0]?.user.discordId;
 	const embed = new EmbedBuilder()
-		.setTitle(`Next Birthday${shared ? "s" : ""}: ${NumToMonth(month)} ${day}`)
+		.setTitle(`🎉 Next birthday${shared ? "s" : ""}: ${NumToMonth(month)} ${day}`)
 		.setThumbnail(
 			firstMemberId
 				? interaction.guild.members.cache.get(firstMemberId)?.displayAvatarURL() || null
 				: null,
 		)
-		.setColor("Aqua")
-		.setFooter({ text: `Use /birthday set to set your birthday!` })
-		.setDescription(
-			`The next birthday${shared ? "s" : ""} is ${shared ? `shared by: \n**${displayNames.join(", ")}**\n` : `**${displayNames[0] ?? "Someone"}**`} and will be <t:${timestamp}:R>`,
-		);
+		.setColor(BIRTHDAY_COLOR)
+		.setFooter({ text: SET_YOURS_FOOTER })
+		.setDescription(`**${names}** <t:${timestamp}:R>`);
 
 	await interaction.editReply({
 		embeds: [embed],

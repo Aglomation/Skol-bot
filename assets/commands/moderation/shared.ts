@@ -1,18 +1,25 @@
-import type { ChatInputCommandInteraction, EmbedBuilder } from "discord.js";
+import type { ChatInputCommandInteraction, Guild, User } from "discord.js";
 import {
 	ActionRowBuilder,
 	ButtonBuilder,
 	ButtonStyle,
 	ComponentType,
+	EmbedBuilder,
+	MessageFlags,
+	PermissionFlagsBits,
 } from "discord.js";
+import { COLORS } from "../../../utils/embeds.js";
 import type { ModAction, ModActionType, NumberedAction } from "../../../utils/moderationManager.js";
+import { HasPermission } from "../../../utils/permissions.js";
+
+export const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const TYPE_INFO: Record<ModActionType, { emoji: string; label: string; color: number }> = {
 	warn: { emoji: "⚠️", label: "Warn", color: 0xFFA500 },
 	mute: { emoji: "🔇", label: "Mute", color: 0xE67E22 },
-	unmute: { emoji: "🔊", label: "Unmute", color: 0x2ECC71 },
-	softban: { emoji: "🔨", label: "Ban", color: 0xE74C3C },
-	unban: { emoji: "🕊️", label: "Unban", color: 0x2ECC71 },
+	unmute: { emoji: "🔊", label: "Unmute", color: COLORS.success },
+	softban: { emoji: "🔨", label: "Ban", color: COLORS.error },
+	unban: { emoji: "🕊️", label: "Unban", color: COLORS.success },
 	note: { emoji: "📝", label: "Note", color: 0x95A5A6 },
 };
 
@@ -23,11 +30,28 @@ export const TYPE_CHOICES = (Object.keys(TYPE_INFO) as ModActionType[]).map((typ
 }));
 
 /**
+ * Defers the reply and checks that they can moderate, the lookup commands all start like this
+ * @returns The guild, or null if the command should stop
+ */
+export async function StartLookup(interaction: ChatInputCommandInteraction): Promise<Guild | null> {
+	if (!interaction.guild) return null;
+	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+	if (!(await HasPermission(interaction, PermissionFlagsBits.ModerateMembers))) return null;
+	return interaction.guild;
+}
+
+/**
  * Discord timestamp, shows in everyones own timezone
  */
 export function Time(ms: number, style: "f" | "R" | "d" = "f"): string {
 	return `<t:${Math.floor(ms / 1000)}:${style}>`;
 }
+
+// how long an active mute or ban lasts, null means it never ends
+export const UntilText = (until: number | null | undefined) => (until ? `until ${Time(until)}` : "forever");
+
+export const PageFooter = (page: number, total: number, ...extra: string[]) =>
+	[`Page ${page + 1}/${total}`, ...extra].join(" • ");
 
 function Shorten(text: string, max: number): string {
 	return text.length > max ? `${text.slice(0, max - 1)}…` : text;
@@ -61,6 +85,38 @@ export function FormatAction(entry: NumberedAction, userId?: string): string {
 	}
 
 	return text;
+}
+
+/**
+ * The dm a user gets about a moderation action
+ * @param fields Short lines like Reason or Ends, shown under the title
+ */
+export function ModDm(
+	color: number,
+	title: string,
+	fields: { name: string; value: string; inline?: boolean }[],
+	footer = "Reply here to reach the staff.",
+): EmbedBuilder {
+	return new EmbedBuilder()
+		.setColor(color)
+		.setTitle(title)
+		.addFields(fields.map((field) => ({ ...field, value: field.value.slice(0, 1024) })))
+		.setFooter({ text: footer });
+}
+
+/**
+ * DMs the user about a moderation action
+ * @param about Logs a warning with this word when the dm fails, like "ban"
+ * @returns If the dm arrived, it is saved with the case
+ */
+export async function SendModDm(user: User, embed: EmbedBuilder, about?: string): Promise<boolean> {
+	return user
+		.send({ embeds: [embed] })
+		.then(() => true)
+		.catch(() => {
+			if (about) console.warn(`Could not send DM to ${user.tag} (${user.id}) about their ${about}.`);
+			return false;
+		});
 }
 
 /**

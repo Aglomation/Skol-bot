@@ -2,6 +2,7 @@ import type { ChatInputCommandInteraction, GuildMember, SlashCommandSubcommandBu
 import { MessageFlags, PermissionFlagsBits } from "discord.js";
 import { IsEmail, IsTeacherEmail } from "../../../../utils/emails.js";
 import { SendLog } from "../../../../utils/logChannel.js";
+import { Fail, Ok, Warn } from "../../../../utils/embeds.js";
 import { HasPermission } from "../../../../utils/permissions.js";
 import { FindByValue, PROFILE_DUPLICATE, UpdateProfile } from "../../../../utils/profileManager.js";
 import { CompleteVerification } from "../../../../utils/verifyFlow.js";
@@ -45,7 +46,7 @@ export default async function command(
 
     // alumni can have any email, but it has to be one
     if (!IsEmail(email)) {
-        await interaction.editReply("That doesn't look like an email address.");
+        await interaction.editReply(Fail("That isn't an email address."));
         return;
     }
 
@@ -53,7 +54,7 @@ export default async function command(
     // it also can't be saved without the role, the verify button would hand the role out later
     const isAdmin = (interaction.member as GuildMember).permissions.has(PermissionFlagsBits.Administrator);
     if (IsTeacherEmail(email) && !isAdmin) {
-        await interaction.editReply("That is a teacher email, only an admin can verify someone with it.");
+        await interaction.editReply(Fail("Teacher emails can only be verified by an admin."));
         return;
     }
 
@@ -65,21 +66,19 @@ export default async function command(
     if (existingProfile && !isSameUser) {
         // what happens in another server is not for this one to see or change
         if (existingProfile.serverId !== interaction.guild.id) {
-            await interaction.editReply("This email is already in use by another account.");
+            await interaction.editReply(Fail("That email is used by another account."));
             return;
         }
 
         if (!force) {
-            await interaction.editReply({
-                content: "This email is already associated with another account. Use the force option to override.",
-            });
+            await interaction.editReply(Warn("That email is used by another account. Use `force` to take it over."));
             return;
         }
 
         // the profile has to be found by the discord id and server, the id of the profile row is something else
         const cleared = await UpdateProfile(existingProfile.discordId, existingProfile.serverId, { email: null });
         if (cleared !== null) {
-            await interaction.editReply("I couldn't clear the email from the other account, nothing was changed.");
+            await interaction.editReply(Fail("Couldn't clear the email from the other account, nothing changed."));
             return;
         }
 
@@ -88,11 +87,11 @@ export default async function command(
 
     const saved = await UpdateProfile(user.id, interaction.guild.id, { email });
     if (saved === PROFILE_DUPLICATE) {
-        await interaction.editReply("That email is still in use by another account, nothing was changed.");
+        await interaction.editReply(Fail("That email is still used by another account, nothing changed."));
         return;
     }
     if (saved !== null) {
-        await interaction.editReply("I couldn't save the email, check the console.");
+        await interaction.editReply(Fail("Couldn't save the email, check the console."));
         return;
     }
 
@@ -100,14 +99,14 @@ export default async function command(
     const member = await interaction.guild.members.fetch(user.id).catch(() => null);
     const completed = member ? await CompleteVerification(member, email) : false;
 
-    let content = "The email was saved, but they aren't in the server so no roles were given.";
+    let reply = Warn("Email saved, but they aren't in the server so no roles were given.");
     if (member && completed) {
-        content = "User manually verified.";
+        reply = Ok(`**${user.tag}** is verified.`);
     } else if (member) {
-        content = "The email was saved, but I couldn't give the roles (check that my role is above them). They can press the verify button to get them.";
+        reply = Warn("Email saved, but I couldn't give the roles (is my role above them?). They can press the verify button.");
     }
 
-    await interaction.editReply({ content });
+    await interaction.editReply(reply);
 
     await SendLog(interaction.client, interaction.guild.id, `<@${user.id}> has been manually verified by <@${interaction.user.id}>.`);
 }

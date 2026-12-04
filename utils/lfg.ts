@@ -1,5 +1,6 @@
 import type { Client, GuildTextBasedChannel } from "discord.js";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from "discord.js";
+import { COLORS } from "./embeds.js";
 import { CreateJsonStore } from "./jsonStore.js";
 import { ParseDuration } from "./stringConvert.js";
 import type { SwedenParts } from "./swedenTime.js";
@@ -12,7 +13,15 @@ export const END_AFTER_MS = 3 * 60 * 60 * 1000;
 
 const KEEP_CLOSED_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_LISTED = 40;
+// keeps the pings well under discords 2000 character limit for a message
+const MAX_MENTIONS = 60;
+// discord shows 25 autocomplete choices at most
+const MAX_SUGGESTIONS = 25;
 const FILE = "./cache/lfg.json";
+
+// orange for a full session and gray for one that is over, the other states use the usual COLORS
+const FULL_COLOR = 0xe67e22;
+const ENDED_COLOR = 0x95a5a6;
 
 const DEFAULT_GAMES = [
 	"Minecraft",
@@ -106,7 +115,7 @@ export async function GetGameSuggestions(guildId: string, typed: string): Promis
 
 	return [...new Set([...known, ...DEFAULT_GAMES])]
 		.filter((game) => game.toLowerCase().includes(query))
-		.slice(0, 25);
+		.slice(0, MAX_SUGGESTIONS);
 }
 
 export function ApplySignup(session: LfgSession, userId: string, choice: Signup): { outcome: "going" | "waitlist" | "maybe" | "left"; promoted: string | null } {
@@ -155,11 +164,11 @@ export function BuildEmbed(session: LfgSession): EmbedBuilder {
 	const isFull = session.maxPlayers !== null && session.going.length >= session.maxPlayers;
 	const slots = session.maxPlayers === null ? `${session.going.length}` : `${session.going.length}/${session.maxPlayers}`;
 
-	const colors: Record<LfgStatus, number> = { open: isFull ? 0xe67e22 : 0x2ecc71, started: 0x3498db, ended: 0x95a5a6, cancelled: 0xe74c3c };
-	const footers: Record<LfgStatus, string> = {
-		open: isFull ? "Full, press I'm in to join the waitlist" : "Press a button to sign up",
+	const colors: Record<LfgStatus, number> = { open: isFull ? FULL_COLOR : COLORS.success, started: COLORS.info, ended: ENDED_COLOR, cancelled: COLORS.error };
+	const footers: Record<LfgStatus, string | null> = {
+		open: isFull ? "Full, I'm in puts you on the waitlist" : null,
 		started: "Started, you can still join",
-		ended: "This session is over",
+		ended: "Over",
 		cancelled: "Cancelled",
 	};
 
@@ -178,7 +187,8 @@ export function BuildEmbed(session: LfgSession): EmbedBuilder {
 	if (session.waitlist.length > 0) embed.addFields({ name: `⏳ Waitlist (${session.waitlist.length})`, value: List(session.waitlist), inline: true });
 	if (session.maybe.length > 0) embed.addFields({ name: `❔ Maybe (${session.maybe.length})`, value: List(session.maybe), inline: true });
 
-	return embed.setFooter({ text: footers[session.status] });
+	const footer = footers[session.status];
+	return embed.setFooter(footer ? { text: footer } : null);
 }
 
 export function BuildRows(session: LfgSession): ActionRowBuilder<ButtonBuilder>[] {
@@ -199,7 +209,7 @@ export function BuildRows(session: LfgSession): ActionRowBuilder<ButtonBuilder>[
 }
 
 function Mentions(ids: string[]): string {
-	return ids.slice(0, 60).map((id) => `<@${id}>`).join(" ");
+	return ids.slice(0, MAX_MENTIONS).map((id) => `<@${id}>`).join(" ");
 }
 
 function GetChannel(client: Client, session: LfgSession): GuildTextBasedChannel | null {
@@ -208,11 +218,18 @@ function GetChannel(client: Client, session: LfgSession): GuildTextBasedChannel 
 	return channel as GuildTextBasedChannel;
 }
 
+// 10008 is discords "Unknown Message", the LFG post was deleted
 const IsUnknownMessage = (error: unknown) => typeof error === "object" && error !== null && "code" in error && error.code === 10008;
+
+async function EndSession(session: LfgSession, now = Date.now()): Promise<void> {
+	session.status = "ended";
+	session.closedAt = now;
+	await SaveSessions();
+}
 
 async function Say(channel: GuildTextBasedChannel, session: LfgSession, content: string, ids: string[]): Promise<void> {
 	await channel
-		.send({ content, allowedMentions: { users: ids.slice(0, 60) }, reply: { messageReference: session.id, failIfNotExists: false } })
+		.send({ content, allowedMentions: { users: ids.slice(0, MAX_MENTIONS) }, reply: { messageReference: session.id, failIfNotExists: false } })
 		.catch((error) => console.error("Could not send the LFG message:", error));
 }
 
@@ -223,13 +240,8 @@ export async function RefreshMessage(client: Client, session: LfgSession): Promi
 	try {
 		await channel.messages.edit(session.id, { embeds: [BuildEmbed(session)], components: BuildRows(session) });
 	} catch (error) {
-		if (IsUnknownMessage(error)) {
-			session.status = "ended";
-			session.closedAt = Date.now();
-			await SaveSessions();
-		} else {
-			console.error("Could not update the LFG message:", error);
-		}
+		if (IsUnknownMessage(error)) await EndSession(session);
+		else console.error("Could not update the LFG message:", error);
 	}
 }
 
@@ -294,9 +306,7 @@ export async function RunLfgTick(client: Client, now = Date.now()): Promise<void
 
 			const channel = GetChannel(client, session);
 			if (!channel) {
-				session.status = "ended";
-				session.closedAt = now;
-				await SaveSessions();
+				await EndSession(session, now);
 				continue;
 			}
 
@@ -316,9 +326,7 @@ export async function RunLfgTick(client: Client, now = Date.now()): Promise<void
 			}
 
 			if (session.status === "started" && now >= (session.startedAt ?? session.startsAt) + END_AFTER_MS) {
-				session.status = "ended";
-				session.closedAt = now;
-				await SaveSessions();
+				await EndSession(session, now);
 				await RefreshMessage(client, session);
 			}
 		}
@@ -332,7 +340,11 @@ function AtDayOffset(today: SwedenParts, offset: number, hour: number, minute: n
 	return SwedenToUtc(base.getUTCFullYear(), base.getUTCMonth() + 1, base.getUTCDate(), hour, minute);
 }
 
-// Crazy ai regex
+/**
+ * Turns what someone typed into a start time
+ * Understands "now", "in 2h", "2025-05-17 18:00", "18:00" (today, or tomorrow if it passed) and "friday 18:00", in English and Swedish
+ * @returns The time in ms, null if it can't be read
+ */
 export function ParseWhen(input: string, now = Date.now()): number | null {
 	const text = input.trim().toLowerCase().replace(/\s+/g, " ");
 	if (text === "now" || text === "nu") return now;

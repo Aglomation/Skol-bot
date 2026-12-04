@@ -8,11 +8,18 @@ import {
 } from "discord.js";
 import { GetServerConfig } from "./configManager.js";
 import { IsTeacherEmail } from "./emails.js";
+import { COLORS, Fail, Notice, Ok } from "./embeds.js";
 import { GetProfile, PROFILE_DUPLICATE, UpdateProfile } from "./profileManager.js";
 import type { VerifyOption } from "./verifyOptions.js";
 import { CITIES, CLASSES, PRONOUNS, ROLE_GROUPS, YEARS } from "./verifyOptions.js";
 
-const formURL = "https://docs.google.com/forms/d/e/1FAIpQLSdiCU7923760A1fP07hDDfgcrvUxUUQFd_yWAdXggellFVW9w/viewform?usp=pp_url&entry.952629899=";
+export const FORM_URL = "https://docs.google.com/forms/d/e/1FAIpQLSdiCU7923760A1fP07hDDfgcrvUxUUQFd_yWAdXggellFVW9w/viewform?usp=pp_url&entry.952629899=";
+
+// 36 ^ 5 = 60_466_176 possible codes
+const CODE_LENGTH = 5;
+const CODE_ATTEMPTS = 5;
+
+const ROLES_FAILED = "Jag kunde inte ge dig rollerna, kontakta en administratör.";
 
 export type VerifyStep = "city" | "class" | "year" | "pronouns";
 
@@ -22,7 +29,7 @@ const STEPS: Record<VerifyStep, { question: string; placeholder: string; options
 	city: { question: "Vilken stad går du i?", placeholder: "Välj din stad", options: CITIES },
 	class: { question: "Vilken klass läser du?", placeholder: "Välj din klass", options: CLASSES },
 	year: { question: "Vilket år går du i?", placeholder: "Välj ditt år", options: YEARS },
-	pronouns: { question: "Vilka pronomen vill du använda?\nDu kan välja flera, eller hoppa över.", placeholder: "Välj pronomen", options: PRONOUNS },
+	pronouns: { question: "Vilka pronomen vill du använda? Du kan välja flera.", placeholder: "Välj pronomen", options: PRONOUNS },
 };
 
 // The answers are only kept in memory, never in the database for privacy
@@ -31,13 +38,14 @@ export type PendingRoles = { roleIds: string[]; asked: number[] };
 
 const PENDING_TIME = 7 * 24 * 60 * 60 * 1000;
 const pendingAnswers = new Map<string, PendingRoles & { expires: number }>();
+const PendingKey = (guildId: string, userId: string) => `${guildId}:${userId}`;
 
 function SavePendingRoles(guildId: string, userId: string, pending: PendingRoles): void {
 	// clean out the old ones so the map doesnt just grow
 	for (const [key, value] of pendingAnswers) {
 		if (value.expires < Date.now()) pendingAnswers.delete(key);
 	}
-	pendingAnswers.set(`${guildId}:${userId}`, { ...pending, expires: Date.now() + PENDING_TIME });
+	pendingAnswers.set(PendingKey(guildId, userId), { ...pending, expires: Date.now() + PENDING_TIME });
 }
 
 /**
@@ -45,42 +53,41 @@ function SavePendingRoles(guildId: string, userId: string, pending: PendingRoles
  * @returns null if they never answered or the bot was restarted
  */
 export function TakePendingRoles(guildId: string, userId: string): PendingRoles | null {
-	const key = `${guildId}:${userId}`;
+	const key = PendingKey(guildId, userId);
 	const pending = pendingAnswers.get(key);
 	pendingAnswers.delete(key);
 	if (!pending || pending.expires < Date.now()) return null;
 	return { roleIds: pending.roleIds, asked: pending.asked };
 }
 
+// a DM about their roles after verifying, their DMs might be closed so a failure is ignored
+async function SendRolesWarning(member: GuildMember, text: string): Promise<void> {
+	await member.send({ embeds: [Notice("warning", text, "Välj dina roller")] }).catch(() => null);
+}
+
 /**
  * For when they got verified but their answers are gone, tells them how to pick the roles again
  */
 export async function NotifyNoRoleAnswers(member: GuildMember): Promise<void> {
-	await member
-		.send(
-			`## Välj dina roller\n` +
-			`Du är verifierad! Boten sparar inte dina val av stad, klass, år och pronomen (av integritetsskäl), de försvann när botten startades om, vänligen gör en support ticket :D\n`
-		)
-		.catch(() => null);
+	await SendRolesWarning(
+		member,
+		"Du är verifierad! Dina val av roller sparas inte (integritet) och försvann vid en omstart av boten, skapa en support-ticket.",
+	);
 }
 
 /**
  * For when they got verified but some of their roles couldn't be given (the bots role is probably too low)
  */
 async function NotifyRolesFailed(member: GuildMember): Promise<void> {
-	await member
-		.send(
-			`## Välj dina roller\n` +
-			`Du är verifierad! Jag kunde tyvärr inte ge dig alla roller från dina val, använd \`/roles all\` för att välja dem igen eller gör en support ticket :D\n`
-		)
-		.catch(() => null);
+	await SendRolesWarning(member, "Du är verifierad! Jag kunde inte ge dig alla roller, använd `/roles all` eller skapa en support-ticket.");
 }
 
-// the groups in ROLE_GROUPS
+// the index of each group in ROLE_GROUPS
 const GROUP_PRONOUNS = 3;
+// city, class and year are always asked, pronouns can be skipped
+const ALWAYS_ASKED = [0, 1, 2];
 
 function GenerateRandomString(length: number) {
-	// 36 ^ 5 = 60_466_176
 	const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
 	let result = "";
 	for (let i = 0; i < length; i++) {
@@ -112,10 +119,10 @@ export function BuildStep(step: VerifyStep, state: string[], mode: "verify" | "r
 		.setTitle(
 			pronounsOnly
 				? "Pronomen"
-				: `${mode === "verify" ? "Verifiering" : "Ändra roller"}, steg ${STEP_ORDER.indexOf(step) + 1} av ${STEP_ORDER.length}`,
+				: `${mode === "verify" ? "Verifiering" : "Ändra roller"} · ${STEP_ORDER.indexOf(step) + 1}/${STEP_ORDER.length}`,
 		)
-		.setDescription(info.question + (pronounsOnly ? "\nDitt val ersätter dina nuvarande pronomen." : ""))
-		.setColor(0x87CFEB);
+		.setDescription(info.question + (pronounsOnly ? "\n-# Ersätter dina nuvarande pronomen." : ""))
+		.setColor(COLORS.sky);
 
 	const rows: ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>[] = [
 		new ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>().addComponents(menu),
@@ -125,6 +132,7 @@ export function BuildStep(step: VerifyStep, state: string[], mode: "verify" | "r
 		const skip = new ButtonBuilder()
 			.setCustomId(pronounsOnly ? "rolesskip:clear" : [`${mode}skip`, ...state].join(":"))
 			.setLabel(pronounsOnly ? "Ta bort mina pronomen" : "Hoppa över")
+			.setEmoji(pronounsOnly ? "🗑️" : "⏭️")
 			.setStyle(ButtonStyle.Secondary);
 		rows.push(new ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>().addComponents(skip));
 	}
@@ -196,9 +204,8 @@ export async function ApplyVerifyRoles(member: GuildMember, roleIds: string[], a
 	}
 }
 
-// city, class and year are always asked, pronouns can be skipped
 function AskedGroups(pronounKeys: string[]): number[] {
-	return pronounKeys.length > 0 ? [0, 1, 2, GROUP_PRONOUNS] : [0, 1, 2];
+	return pronounKeys.length > 0 ? [...ALWAYS_ASKED, GROUP_PRONOUNS] : [...ALWAYS_ASKED];
 }
 
 /**
@@ -207,14 +214,10 @@ function AskedGroups(pronounKeys: string[]): number[] {
 async function GetVerifiedMember(interaction: StringSelectMenuInteraction | ButtonInteraction): Promise<GuildMember | null> {
 	if (!interaction.guild) return null;
 	const member = interaction.member as GuildMember | null;
-	const verifiedRoleId = await GetServerConfig(interaction.guild.id, "verifiedRoleId") as string | null;
+	const verifiedRoleId = await GetServerConfig(interaction.guild.id, "verifiedRoleId");
 
 	if (!member || !verifiedRoleId || !member.roles.cache.has(verifiedRoleId)) {
-		await interaction.update({
-			content: "Du måste vara verifierad för att ändra dina roller.",
-			embeds: [],
-			components: [],
-		});
+		await interaction.update({ ...Fail("Du måste vara verifierad för att ändra dina roller."), components: [] });
 		return null;
 	}
 	return member;
@@ -236,8 +239,7 @@ export async function FinishRoles(
 	const success = await ApplyVerifyRoles(member, ResolveRoles(cityKey, classKey, yearKey, pronounKeys), AskedGroups(pronounKeys));
 
 	await interaction.update({
-		content: success ? "Dina roller är uppdaterade." : "Jag kunde inte ge dig rollerna, kontakta en administratör.",
-		embeds: [],
+		...(success ? Ok("Dina roller är uppdaterade.") : Fail(ROLES_FAILED)),
 		components: [],
 	});
 }
@@ -256,12 +258,20 @@ export async function SetPronouns(
 	const success = await ApplyVerifyRoles(member, roleIds, [GROUP_PRONOUNS]);
 
 	await interaction.update({
-		content: success
-			? (pronounKeys.length > 0 ? "Dina pronomen är uppdaterade." : "Dina pronomen är borttagna.")
-			: "Jag kunde inte ge dig rollerna, kontakta en administratör.",
-		embeds: [],
+		...(success
+			? Ok(pronounKeys.length > 0 ? "Dina pronomen är uppdaterade." : "Dina pronomen är borttagna.")
+			: Fail(ROLES_FAILED)),
 		components: [],
 	});
+}
+
+/**
+ * Gives the verified role of the server, throws if it couldn't be given
+ */
+async function GiveVerifiedRole(member: GuildMember): Promise<void> {
+	const verifiedRoleId = await GetServerConfig(member.guild.id, "verifiedRoleId");
+	const verifiedRole = verifiedRoleId ? member.guild.roles.cache.get(verifiedRoleId) : undefined;
+	if (verifiedRole) await member.roles.add(verifiedRole);
 }
 
 /**
@@ -281,19 +291,15 @@ async function GiveTeacherRole(member: GuildMember, email: string): Promise<void
  * @returns false if the verified or teacher role couldn't be given (the bots role is probably too low)
  */
 export async function CompleteVerification(member: GuildMember, email: string): Promise<boolean> {
-	const guild = member.guild;
-
 	try {
-		const verifiedRoleId = await GetServerConfig(guild.id, "verifiedRoleId");
-		const verifiedRole = verifiedRoleId ? guild.roles.cache.get(verifiedRoleId) : undefined;
-		if (verifiedRole) await member.roles.add(verifiedRole);
+		await GiveVerifiedRole(member);
 	} catch (error) {
 		console.error("Could not give the verified role:", error);
 		return false;
 	}
 
 	// city, class, year and pronouns from the verify questions, if they are gone the member gets told to pick them again
-	const pending = TakePendingRoles(guild.id, member.id);
+	const pending = TakePendingRoles(member.guild.id, member.id);
 	if (pending) {
 		if (!(await ApplyVerifyRoles(member, pending.roleIds, pending.asked))) await NotifyRolesFailed(member);
 	} else {
@@ -334,28 +340,28 @@ export async function FinishVerify(
 		const member = interaction.member as GuildMember | null;
 		if (!member) return;
 
-		const verifiedRoleId = await GetServerConfig(interaction.guild.id, "verifiedRoleId");
-		const verifiedRole = verifiedRoleId ? interaction.guild.roles.cache.get(verifiedRoleId) : undefined;
-		if (verifiedRole) await member.roles.add(verifiedRole);
+		await GiveVerifiedRole(member);
 		const rolesGiven = await ApplyVerifyRoles(member, roleIds, asked);
 
 		// a teacher that left and came back gets the teacher role again, same as when they first verified
 		await GiveTeacherRole(member, profile.email);
 
 		await interaction.update({
-			content: `You have been verified successfully!\nLinked to: ${profile.email}` +
-				(rolesGiven ? "" : "\nI couldn't give you all of your roles, use `/roles all` to pick them again or make a support ticket."),
-			embeds: [],
+			...Ok(
+				`Kopplad till **${profile.email}**.` +
+					(rolesGiven ? "" : "\n⚠️ Kunde inte ge alla dina roller, använd `/roles all` eller skapa en ticket."),
+				"Verifierad",
+			),
 			components: [],
 		});
 		return;
 	}
 
-	// Generate a random 5 character verification code, only saved if they don't have one already
+	// a new code is only made if they don't have one already, a code someone else has is tried again
 	let verificationCode = profile?.verifycode ?? null;
 	if (!verificationCode) {
-		for (let attempt = 0; attempt < 5 && !verificationCode; attempt++) {
-			const code = GenerateRandomString(5);
+		for (let attempt = 0; attempt < CODE_ATTEMPTS && !verificationCode; attempt++) {
+			const code = GenerateRandomString(CODE_LENGTH);
 			const updateResult = await UpdateProfile(interaction.user.id, interaction.guild.id, { verifycode: code });
 
 			if (updateResult === null) verificationCode = code;
@@ -363,11 +369,7 @@ export async function FinishVerify(
 		}
 
 		if (!verificationCode) {
-			await interaction.update({
-				content: `An error occurred while updating your profile. Please try again.`,
-				embeds: [],
-				components: [],
-			});
+			await interaction.update({ ...Fail("Kunde inte uppdatera din profil, försök igen."), components: [] });
 			return;
 		}
 	}
@@ -377,28 +379,29 @@ export async function FinishVerify(
 
 	const embed = alumni
 		? new EmbedBuilder()
-			.setTitle("Verifiering för alumner")
+			.setTitle("🎓 Verifiering för alumner")
 			.setDescription(
-				`Du har valt ett år där de flesta har tagit studenten.\n\n` +
-				`Har du tagit studenten och inte längre har en skolmail: svara **Ja** på frågan om studenten i formuläret och skicka in bevis, så verifierar en moderator dig manuellt. Du får dina roller då.\n\n` +
-				`Går du fortfarande kvar på skolan: logga in med ditt **@*lbs.se**-konto och svara **Nej**.\n\n` +
-				`Din kod för formuläret är: \`${verificationCode}\``,
+				`**Tagit studenten** utan skolmail? Svara **Ja** i formuläret och skicka bevis, en moderator verifierar dig.\n` +
+				`**Går du kvar?** Logga in med ditt **@*lbs.se**-konto och svara **Nej**.\n\n` +
+				`Din kod: \`${verificationCode}\``,
 			)
-			.setColor("#f2ff00")
+			.setColor(COLORS.warning)
 		: new EmbedBuilder()
 			.setTitle("⚠️ Viktigt")
 			.setDescription(
-				`Din webbläsare måste vara inloggad på ditt **@*lbs.se**-konto.\n\n` +
-				`Din kod för formuläret är: \`${verificationCode}\``,
+				`Webbläsaren måste vara inloggad på ditt **@*lbs.se**-konto.\n\n` +
+				`Din kod: \`${verificationCode}\``,
 			)
-			.setColor("#f2ff00");
+			.setColor(COLORS.warning);
 
 	const formLinkButton = new ButtonBuilder()
 		.setLabel("Gå till formuläret")
+		.setEmoji("📝")
 		.setStyle(ButtonStyle.Link)
-		.setURL(`${formURL}${verificationCode}`);
+		.setURL(`${FORM_URL}${verificationCode}`);
 
 	await interaction.update({
+		content: "",
 		embeds: [embed],
 		components: [new ActionRowBuilder<ButtonBuilder>().addComponents(formLinkButton)],
 	});

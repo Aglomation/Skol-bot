@@ -1,5 +1,6 @@
 import type { StringSelectMenuInteraction } from "discord.js";
 import { MessageFlags } from "discord.js";
+import { Fail } from "../../utils/embeds.js";
 import { BuildStep, FinishRoles, SetPronouns } from "../../utils/verifyFlow.js";
 
 // The /roles version of the verify menus, the custom id looks like rolesselect:<step>:<earlier answers>
@@ -34,10 +35,7 @@ const selectMenu: SelectMenu = {
 				break;
 			}
 			default:
-				await interaction.reply({
-					content: "Något gick fel, kör kommandot igen.",
-					flags: MessageFlags.Ephemeral,
-				});
+				await interaction.reply({ ...Fail("Något gick fel, kör kommandot igen."), flags: MessageFlags.Ephemeral });
 		}
 	},
 };

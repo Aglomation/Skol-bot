@@ -4,6 +4,7 @@ import { eq, sql } from "drizzle-orm";
 import { db } from "../../../db/client.js";
 import { userProfileTable } from "../../../db/schema.js";
 import { GetFullServerConfig } from "../../../utils/configManager.js";
+import { COLORS } from "../../../utils/embeds.js";
 import { GetSessions, IsActive } from "../../../utils/lfg.js";
 import { HasPermission } from "../../../utils/permissions.js";
 import { GetTasks } from "../../../utils/taskStatus.js";
@@ -14,6 +15,8 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand.setName("status").setDescription("Shows how the bot is doing");
 
 const Time = (timestamp: number) => `<t:${Math.floor(timestamp / 1000)}:R>`;
+const BYTES_PER_MB = 1024 * 1024;
+const DB_UNREACHABLE = "not reachable";
 
 async function GetProfileCounts(guildId: string): Promise<{ total: number; emails: number } | null> {
 	try {
@@ -33,7 +36,7 @@ async function GetDatabasePing(): Promise<string> {
 		await db.execute(sql`select 1`);
 		return `${Math.round(performance.now() - start)} ms`;
 	} catch {
-		return "not reachable";
+		return DB_UNREACHABLE;
 	}
 }
 
@@ -58,6 +61,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	const openTickets = categoryId ? guild.channels.cache.filter((channel) => IsTicketChannel(channel, categoryId) && !IsTicketClosed(channel)).size : 0;
 
 	const tasks = GetTasks().map(([name, status]) => {
+		// only show the error if nothing worked after it
 		if (status.lastError && (!status.lastRun || (status.lastErrorAt ?? 0) > status.lastRun)) {
 			return `⚠️ ${name}: failed ${Time(status.lastErrorAt ?? 0)}, ${status.lastError}`;
 		}
@@ -67,13 +71,13 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	const runtime = process.versions.bun ? `Bun ${process.versions.bun}` : `Node ${process.versions.node}`;
 
 	const embed = new EmbedBuilder()
-		.setTitle("Bot status")
-		.setColor(missing.length > 0 || databasePing === "not reachable" ? 0xe67e22 : 0x2ecc71)
+		.setTitle("📊 Bot status")
+		.setColor(missing.length > 0 || databasePing === DB_UNREACHABLE ? COLORS.warning : COLORS.success)
 		.addFields(
 			{ name: "Online since", value: Time(Date.now() - process.uptime() * 1000), inline: true },
 			{ name: "Discord", value: `${Math.round(client.ws.ping)} ms`, inline: true },
 			{ name: "Database", value: databasePing, inline: true },
-			{ name: "Memory", value: `${Math.round(process.memoryUsage().rss / 1048576)} MB`, inline: true },
+			{ name: "Memory", value: `${Math.round(process.memoryUsage().rss / BYTES_PER_MB)} MB`, inline: true },
 			{ name: "Runtime", value: runtime, inline: true },
 			{ name: "Servers", value: `${client.guilds.cache.size}`, inline: true },
 			{

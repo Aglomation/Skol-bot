@@ -1,7 +1,8 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags, PermissionFlagsBits } from "discord.js";
 import { GetTempOwner } from "../../../utils/tempVoice.js";
-import { GetTempChannel, WithChannelOption } from "./shared.js";
+import { Fail, Ok } from "../../../utils/embeds.js";
+import { GetOtherMember, GetTempChannel, IsOperator, WithChannelOption } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	WithChannelOption(
@@ -25,26 +26,23 @@ export default async function command(
 	const channel = await GetTempChannel(interaction);
 	if (!channel) return;
 
-	const user = interaction.options.getUser("user", true);
-	const member = await interaction.guild.members.fetch(user.id).catch(() => null);
+	const member = await GetOtherMember(interaction);
+	if (!member) return;
+	const user = member.user;
 
-	if (!member || user.bot || user.id === interaction.user.id) {
-		await interaction.editReply({ content: "Invalid user. Please provide a valid user." });
-		return;
-	}
 	// an operator could otherwise take the channel from the person who made it
 	if (user.id === GetTempOwner(channel.id)) {
-		await interaction.editReply({ content: "You cannot change the operator status of the owner of the channel." });
+		await interaction.editReply(Fail("You can't change the owner's operator status."));
 		return;
 	}
 	if (member.permissions.has(PermissionFlagsBits.MoveMembers)) {
-		await interaction.editReply({ content: "You cannot edit operator to a Moderator" });
+		await interaction.editReply(Fail("You can't change a moderator's operator status."));
 		return;
 	}
 
 	try {
 		// operator = can move members in the channel, using it again takes it away
-		const isOperator = channel.permissionOverwrites.cache.get(user.id)?.allow.has(PermissionFlagsBits.MoveMembers);
+		const isOperator = IsOperator(channel, user.id);
 
 		await channel.permissionOverwrites.edit(user.id, {
 			Connect: true,
@@ -52,13 +50,13 @@ export default async function command(
 			MoveMembers: isOperator ? null : true,
 		});
 
-		await interaction.editReply({
-			content: isOperator
-				? `User <@${user.id}> has been removed as an operator for **<#${channel.id}>**.`
-				: `User <@${user.id}> has been added as an operator for **<#${channel.id}>**.`,
-		});
+		await interaction.editReply(
+			isOperator
+				? Ok(`🛡️ <@${user.id}> is no longer an operator in <#${channel.id}>`)
+				: Ok(`🛡️ <@${user.id}> is now an operator in <#${channel.id}>`),
+		);
 	} catch (error) {
 		console.error("Failed to update temporary channel operator:", error);
-		await interaction.editReply({ content: "An error occurred while trying to apply the setting." });
+		await interaction.editReply(Fail("I couldn't change that."));
 	}
 }

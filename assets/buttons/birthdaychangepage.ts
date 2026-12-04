@@ -1,4 +1,5 @@
 import type { ButtonInteraction } from "discord.js";
+import { Info } from "../../utils/embeds.js";
 import { GenerateBirthdayPage } from "../commands/birthday/list.js";
 
 const button: Button = {
@@ -13,11 +14,7 @@ const button: Button = {
 		const pageData = await GenerateBirthdayPage(page, interaction.guild);
 
 		if (!pageData) {
-			await interaction.update({
-				content: "No birthdays found.",
-				embeds: [],
-				components: [],
-			});
+			await interaction.update({ ...Info("No birthdays found."), components: [] });
 			return;
 		}
 

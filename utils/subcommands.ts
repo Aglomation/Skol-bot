@@ -2,6 +2,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { ChatInputCommandInteraction } from "discord.js";
 import { MessageFlags } from "discord.js";
+import { Fail } from "./embeds.js";
 
 /**
  * Runs the file of the subcommand that was used, this is all the main.ts of a command folder has to do
@@ -14,10 +15,7 @@ export async function RunSubcommand(
 	interaction: ChatInputCommandInteraction
 ): Promise<void> {
 	if (!interaction.guild) {
-		await interaction.reply({
-			content: "This command can only be used in a server.",
-			flags: MessageFlags.Ephemeral,
-		});
+		await interaction.reply({ ...Fail("This command only works in a server."), flags: MessageFlags.Ephemeral });
 		return;
 	}
 
@@ -25,33 +23,33 @@ export async function RunSubcommand(
 	const group = interaction.options.getSubcommandGroup(false);
 	const name = group ? `${group} ${subcommand}` : subcommand;
 
-	const folder = path.dirname(fileURLToPath(fileUrl));
+	const mainPath = fileURLToPath(fileUrl);
 
-	// Use the same extension as the current file (.ts during dev and .js after build)
-	const extension = path.extname(fileURLToPath(fileUrl)) || ".ts";
-	const subPath = path.join(folder, group ?? "", subcommand + extension);
+	// the same extension as the main.ts (.ts during dev and .js after build)
+	const extension = path.extname(mainPath) || ".ts";
+	const subPath = path.join(path.dirname(mainPath), group ?? "", subcommand + extension);
 
 	try {
 		const imported = await import(pathToFileURL(subPath).href);
 		const handler = imported?.default;
 
 		if (typeof handler !== "function") {
-			await Reply(interaction, `Unknown or invalid subcommand: ${name}`);
+			await Reply(interaction, `Unknown subcommand: **${name}**`);
 			return;
 		}
 
 		await handler(interaction);
 	} catch (err) {
 		console.error(`[Error] Running subcommand ${name}:`, err);
-		await Reply(interaction, `Error running subcommand: ${name}`);
+		await Reply(interaction, "Something went wrong, try again.");
 	}
 }
 
 // the handler might already have deferred, then reply() would throw
-async function Reply(interaction: ChatInputCommandInteraction, content: string): Promise<void> {
+async function Reply(interaction: ChatInputCommandInteraction, text: string): Promise<void> {
 	if (interaction.replied || interaction.deferred) {
-		await interaction.editReply({ content }).catch(() => null);
+		await interaction.editReply(Fail(text)).catch(() => null);
 		return;
 	}
-	await interaction.reply({ content, flags: MessageFlags.Ephemeral }).catch(() => null);
+	await interaction.reply({ ...Fail(text), flags: MessageFlags.Ephemeral }).catch(() => null);
 }

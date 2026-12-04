@@ -1,8 +1,9 @@
 import { existsSync, mkdirSync } from "node:fs";
-import fs from "node:fs/promises"; // Swapped to async fs promises
-import type { ChatInputCommandInteraction } from "discord.js";
+import fs from "node:fs/promises";
+import type { ChatInputCommandInteraction, Guild } from "discord.js";
 import { EmbedBuilder, InteractionContextType, MessageFlags, SlashCommandBuilder } from "discord.js";
 import { GetServerConfig } from "../../utils/configManager.js";
+import { COLORS, Fail, Warn } from "../../utils/embeds.js";
 import { FormatGrowth, GetSnapshots } from "../../utils/memberHistory.js";
 import { GetRoleUserCount } from "../../utils/memberUtils.js";
 import { YEARS } from "../../utils/verifyOptions.js";
@@ -12,6 +13,12 @@ const STUDENT_YEARS = YEARS.filter((year) => year.roleId && /^\d+$/.test(year.ke
 // the ones that still go to the school
 const CURRENT_YEARS = STUDENT_YEARS.filter((year) => !year.alumni);
 
+const CACHE_FOLDER = "./cache";
+const SCHOOLS_FILE = "./cache/schools.json";
+
+// the student count of a school is for all 3 years, one year is roughly a third
+const YEARS_PER_SCHOOL = 3;
+
 interface FinalSchoolData {
 	name: string;
 	activeCount: number;
@@ -19,7 +26,7 @@ interface FinalSchoolData {
 	percentage: number;
 }
 
-function parseLeaderboardPosition(position: number): string {
+function LeaderboardPosition(position: number): string {
 	switch (position) {
 		case 1: return "🥇";
 		case 2: return "🥈";
@@ -65,70 +72,54 @@ const command: Command = {
 
 		const growth = interaction.options.getInteger("growth");
 		if (growth) {
-			const snapshots = await GetSnapshots(interaction.guild.id, growth);
-			if (snapshots.length < 2) {
-				await interaction.editReply("There isn't enough history yet, it saves the numbers once a day.");
-				return;
-			}
-
-			const embed = new EmbedBuilder()
-				.setTitle(`Verifierade medlemmar per stad, ${growth} dagar`)
-				.setDescription(`\`\`\`\n${FormatGrowth(snapshots).join("\n")}\n\`\`\``)
-				.setFooter({ text: `${snapshots[0][0]} till ${snapshots[snapshots.length - 1][0]}` })
-				.setColor(0x2b2d31);
-
-			await interaction.editReply({ embeds: [embed] });
+			await ReplyGrowth(interaction, interaction.guild, growth);
 			return;
 		}
 
 		const order = interaction.options.getString("order") ?? "current";
+		const isAll = order === "all";
+		const isCurrent = order === "current";
+		const isOneYear = !isAll && !isCurrent;
+
 		const verifiedRoleId = await GetServerConfig(interaction.guild.id, "verifiedRoleId");
 		if (!verifiedRoleId) {
-			await interaction.editReply("Verified role is not set up in the server configuration.");
+			await interaction.editReply(Fail("The verified role isn't set up."));
 			return;
 		}
 
 		// the counts come from the cache, so everyone has to be in it
 		if (interaction.guild.members.cache.size < interaction.guild.memberCount) {
-			await interaction.guild.members.fetch().catch((error) => console.error("Could not fetch the members for /stats:", error));
+			await interaction.guild.members.fetch().catch((error) => console.error("Could not fetch the members for /citystats:", error));
 		}
 
 		// which year roles are counted
-		const years = order === "all"
+		const years = isAll
 			? STUDENT_YEARS
-			: order === "current"
+			: isCurrent
 				? CURRENT_YEARS
 				: STUDENT_YEARS.filter((year) => `åk${year.key}` === order);
-		// only verified members, unless unverified is on
-		const fields: { name: string; value: string; inline?: boolean }[] = [];
-		const finalSchoolData: FinalSchoolData[] = [];
 
-		if (!existsSync("./cache")) mkdirSync("./cache");
+		if (!existsSync(CACHE_FOLDER)) mkdirSync(CACHE_FOLDER);
 
-		if (!existsSync("./cache/schools.json")) {
-			await interaction.editReply("No school data found in cache.");
+		if (!existsSync(SCHOOLS_FILE)) {
+			await interaction.editReply(Fail("No school data in the cache."));
 			return;
 		}
 
-		// Async file reading
-		const data = await fs.readFile("./cache/schools.json", "utf-8");
-		const schoolData = JSON.parse(data) as Record<string, { id: string; studentCount: number }>;
+		const schoolData = JSON.parse(await fs.readFile(SCHOOLS_FILE, "utf-8")) as Record<string, { id: string; studentCount: number }>;
 
+		const finalSchoolData: FinalSchoolData[] = [];
 		let totalMembersForFilter = 0;
 		let totalStudentsCapacity = 0;
 
 		for (const [key, roleData] of Object.entries(schoolData)) {
-			// members with the city role and (the verified role and) the year role, added up for every year
+			// members with the city role and the verified role and the year role, added up for every year
 			const activeCount = years.reduce(
 				(total, year) => total + GetRoleUserCount(interaction.guild, roleData.id, false, [verifiedRoleId, year.roleId as string]),
 				0,
 			);
 
-			// 3 classes of students divided by 3 is roughly one class
-			const studentCount = (order === "all" || order === "current")
-				? roleData.studentCount
-				: roleData.studentCount / 3;
-
+			const studentCount = isOneYear ? roleData.studentCount / YEARS_PER_SCHOOL : roleData.studentCount;
 			const percentage = studentCount > 0 ? (activeCount / studentCount) * 100 : 0;
 
 			totalMembersForFilter += activeCount;
@@ -142,47 +133,58 @@ const command: Command = {
 			});
 		}
 
-		finalSchoolData.sort((a, b) => {
-			if (order === "current") {
-				return b.percentage - a.percentage;
-			}
-			return b.activeCount - a.activeCount;
-		});
+		finalSchoolData.sort((a, b) => (isCurrent ? b.percentage - a.percentage : b.activeCount - a.activeCount));
 
 		const overallParticipation = totalStudentsCapacity > 0
 			? (totalMembersForFilter / totalStudentsCapacity) * 100
 			: 0;
 
-		// Build the embed fields
-		finalSchoolData.forEach((schoolData, index) => {
-			fields.push({
-				name: `${parseLeaderboardPosition(index + 1)} ${schoolData.name}`,
-				value: order==="all"
-				? `\`👥 (${schoolData.activeCount})\``
-				: order==="current"
-				? `\`👥(${schoolData.activeCount}) • 🏫(${schoolData.studentCount}) • ${Math.round(schoolData.percentage)}%\``
-				: `\`👥(${schoolData.activeCount}) • 🏫(≈${Math.round(schoolData.studentCount/3)}) • ${Math.round(schoolData.percentage)}%\``,
-				inline: false,
-			});
-		});
-
+		const fields = finalSchoolData.map((school, index) => ({
+			name: `${LeaderboardPosition(index + 1)} ${school.name}`,
+			value: isAll
+				? `\`👥 (${school.activeCount})\``
+				: isCurrent
+					? `\`👥(${school.activeCount}) • 🏫(${school.studentCount}) • ${Math.round(school.percentage)}%\``
+					: `\`👥(${school.activeCount}) • 🏫(≈${Math.round(school.studentCount / YEARS_PER_SCHOOL)}) • ${Math.round(school.percentage)}%\``,
+			inline: false,
+		}));
 
 		const embed = new EmbedBuilder()
-			.setTitle(`Deltagarstatistik per stad (${order === "all" ? "Total" : order === "current" ? "Nuvarande" : order}) ( ♻️ ${order === "current" ? "%" : "Antal"} )`)
+			.setTitle(`🏙️ Deltagare per stad (${isAll ? "Total" : isCurrent ? "Nuvarande" : order}) ( ♻️ ${isCurrent ? "%" : "Antal"} )`)
 			.setDescription(
-				order==="all"
-				? `Servermedlemmar: **${totalMembersForFilter}**`
-				: order==="current"
-				? `Servermedlemmar: **${totalMembersForFilter}** • Nationell total: **${totalStudentsCapacity}** • Deltagande: **≈${Math.round(overallParticipation)}%**`
-				: `Servermedlemmar: **${totalMembersForFilter}** • Nationell total: **≈${Math.round(totalStudentsCapacity/3)}** • Deltagande: **≈${Math.round(overallParticipation)}%**`
+				isAll
+					? `Servermedlemmar: **${totalMembersForFilter}**`
+					: isCurrent
+						? `Servermedlemmar: **${totalMembersForFilter}** • Nationell total: **${totalStudentsCapacity}** • Deltagande: **≈${Math.round(overallParticipation)}%**`
+						: `Servermedlemmar: **${totalMembersForFilter}** • Nationell total: **≈${Math.round(totalStudentsCapacity)}** • Deltagande: **≈${Math.round(overallParticipation)}%**`
 			)
 			.addFields(fields)
-			.setColor(0x2b2d31)
+			.setColor(COLORS.info)
+			.setThumbnail(interaction.guild.iconURL())
 			.setTimestamp()
-			.setFooter({ text: `Data: Skolverket API ${order!== "all" && order!== "current" ? "& Guessing " : ""}🥵` });
+			.setFooter({ text: `Data: Skolverket API ${isOneYear ? "& Guessing " : ""}🥵` });
 
 		await interaction.editReply({ embeds: [embed] });
 	},
 };
+
+/**
+ * How many verified members each city got over the last days, from the daily snapshots
+ */
+async function ReplyGrowth(interaction: ChatInputCommandInteraction, guild: Guild, days: number) {
+	const snapshots = await GetSnapshots(guild.id, days);
+	if (snapshots.length < 2) {
+		await interaction.editReply(Warn("Not enough history yet, it saves once a day."));
+		return;
+	}
+
+	const embed = new EmbedBuilder()
+		.setTitle(`📈 Verifierade per stad, ${days} dagar`)
+		.setDescription(`\`\`\`\n${FormatGrowth(snapshots).join("\n")}\n\`\`\``)
+		.setFooter({ text: `${snapshots[0][0]} till ${snapshots[snapshots.length - 1][0]}` })
+		.setColor(COLORS.info);
+
+	await interaction.editReply({ embeds: [embed] });
+}
 
 export default command;

@@ -1,6 +1,8 @@
-import type { ChatInputCommandInteraction, GuildMember, SlashCommandSubcommandBuilder } from "discord.js";
+import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags } from "discord.js";
-import { CloseConfirmRow, CloseQuestion, GetTicketForMember } from "../../../utils/tickets.js";
+import { Warn } from "../../../utils/embeds.js";
+import { CloseConfirmRow, CloseQuestion } from "../../../utils/tickets.js";
+import { GetTicket } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -11,15 +13,12 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	if (!interaction.guild) return;
 	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-	const ticket = await GetTicketForMember(interaction.guild, interaction.channelId, interaction.member as GuildMember);
-	if (typeof ticket === "string") {
-		await interaction.editReply(ticket);
-		return;
-	}
+	const ticket = await GetTicket(interaction);
+	if (!ticket) return;
 
 	// the buttons are handled in assets/buttons/ticket.ts
 	await interaction.editReply({
-		content: await CloseQuestion(interaction.guild.id),
+		...Warn(await CloseQuestion(interaction.guild.id)),
 		components: [CloseConfirmRow()],
 	});
 }

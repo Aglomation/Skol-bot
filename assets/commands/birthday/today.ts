@@ -1,7 +1,9 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { EmbedBuilder } from "discord.js";
-import { GetSortedBirthdays, HasBirthYear, IsBirthdayOn, TodayInSweden } from "../../../utils/birthdayUtils.js";
+import { BIRTHDAY_COLOR, GetSortedBirthdays, HasBirthYear, IsBirthdayOn, TodayInSweden } from "../../../utils/birthdayUtils.js";
 import { GetDisplayName } from "../../../utils/memberUtils.js";
+import { Info } from "../../../utils/embeds.js";
+import { SET_YOURS_FOOTER } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -20,6 +22,7 @@ export default async function today(interaction: ChatInputCommandInteraction) {
 		(entry) => entry.birthday && IsBirthdayOn(entry.birthday, date),
 	);
 
+	// the names come from the cache
 	await interaction.guild.members.fetch({ user: matches.map((entry) => entry.user.discordId) }).catch(() => null);
 
 	const lines = matches.flatMap(({ user, birthday }) => {
@@ -29,15 +32,15 @@ export default async function today(interaction: ChatInputCommandInteraction) {
 	});
 
 	if (lines.length === 0) {
-		await interaction.editReply({ content: "Nobody has a birthday today." });
+		await interaction.editReply(Info("Nobody has a birthday today."));
 		return;
 	}
 
 	const embed = new EmbedBuilder()
-		.setTitle("Birthdays today")
-		.setColor("Aqua")
+		.setTitle("🎉 Birthdays today")
+		.setColor(BIRTHDAY_COLOR)
 		.setDescription(lines.join("\n"))
-		.setFooter({ text: "Use /birthday set to set your birthday!" });
+		.setFooter({ text: SET_YOURS_FOOTER });
 
 	await interaction.editReply({ embeds: [embed], allowedMentions: { users: [] } });
 }

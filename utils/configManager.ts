@@ -1,4 +1,4 @@
-import { eq, isNotNull, isNull } from "drizzle-orm";
+import { eq, isNotNull } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { serverConfigTable } from "../db/schema.js";
 
@@ -138,78 +138,19 @@ export async function GetServerConfig<K extends ServerConfigKey>(id: string, key
 }
 
 /**
- * Find a server config by a specific field
- * @param key The server config field to search by
- * @param value The value to search for
- * @returns The server config matching the search
- */
-export async function FindByValue(
-	key: ServerConfigKey,
-	value: string | null,
-): Promise<ServerConfig | null> {
-	try {
-		const query = db.select().from(serverConfigTable).limit(1);
-		const result = await (value === null
-			? query.where(isNull(serverConfigTable[key]))
-			: query.where(eq(serverConfigTable[key], value)));
-		return result.length > 0 ? result[0] : null;
-	} catch (error) {
-		console.error("Error finding server config by value:", error);
-		return null;
-	}
-}
-
-/**
- * Find all server configs by a specific field
- * @param key The field to search by
- * @param value The value to search for
- * @returns An array of server configs matching the search
- */
-export async function FindAllByValue(
-	key: ServerConfigKey,
-	value: string | null,
-): Promise<ServerConfig[]> {
-	try {
-		const query = db.select().from(serverConfigTable);
-		const result = await (value === null
-			? query.where(isNull(serverConfigTable[key]))
-			: query.where(eq(serverConfigTable[key], value)));
-		return result.length > 0 ? result : [];
-	} catch (error) {
-		console.error("Error finding server config by value:", error);
-		return [];
-	}
-}
-
-/**
- * Find all server configs by a specific field
- * @param key The field to search by
- * @param value The value to search for
- * @returns An array of server configs matching the search criteria
+ * Find all server configs that have a value for this field
+ * @param key The field to check
  */
 export async function FindAllNonNullKeysConfig(
 	key: ServerConfigKey,
 ): Promise<ServerConfig[]> {
 	try {
-		const result = await db
+		return await db
 			.select()
 			.from(serverConfigTable)
 			.where(isNotNull(serverConfigTable[key]));
-		return result.length > 0 ? result : [];
 	} catch (error) {
 		console.error("Error finding all non-null keys:", error);
 		return [];
-	}
-}
-
-/**
- * Remove a server config
- */
-export async function DeleteServerConfig(id: string): Promise<void> {
-	try {
-		await db.delete(serverConfigTable).where(eq(serverConfigTable.id, id));
-		ClearServerConfigCache(id);
-	} catch (error) {
-		console.error("Error deleting server config:", error);
 	}
 }

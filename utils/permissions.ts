@@ -1,5 +1,6 @@
 import type { ChatInputCommandInteraction, GuildMember } from "discord.js";
 import { GetFullServerConfig } from "./configManager.js";
+import { Fail } from "./embeds.js";
 
 /**
  * Checks if the member is allowed to use a command, replies if they arent
@@ -17,7 +18,7 @@ export async function HasPermission(
 	if (executor.permissions.has(permission)) return true;
 	if ((await GetFullServerConfig(interaction.guild.id, true))?.isDevServer === true) return true;
 
-	await interaction.editReply("You don't have permission to use this.");
+	await interaction.editReply(Fail("You don't have permission to use this."));
 	return false;
 }
 
@@ -39,6 +40,9 @@ export function CheckHierarchy(executor: GuildMember, target: GuildMember): stri
 	return null;
 }
 
+/**
+ * Has the verified role of the server, false if the server has none set
+ */
 export async function IsVerified(member: GuildMember): Promise<boolean> {
 	const config = await GetFullServerConfig(member.guild.id);
 	return !!config?.verifiedRoleId && member.roles.cache.has(config.verifiedRoleId);

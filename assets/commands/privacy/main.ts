@@ -3,20 +3,20 @@ import { InteractionContextType, SlashCommandBuilder } from "discord.js";
 
 import { RunSubcommand } from "../../../utils/subcommands.js";
 
-import { builder as DeleteMe } from "./deleteme.js";
-import { builder as myData } from "./mydata.js";
-import { builder as Option } from "./options.js";
-import { builder as Policy } from "./policy.js";
+import { builder as deletemeBuilder } from "./deleteme.js";
+import { builder as mydataBuilder } from "./mydata.js";
+import { builder as optionsBuilder } from "./options.js";
+import { builder as policyBuilder } from "./policy.js";
 
 const command: Command = {
 	data: new SlashCommandBuilder()
 		.setName("privacy")
 		.setDescription("Handles your privacy preferences")
 		.setContexts(InteractionContextType.Guild)
-		.addSubcommand(Policy)
-        .addSubcommand(Option)
-        .addSubcommand(DeleteMe)
-        .addSubcommand(myData),
+		.addSubcommand(policyBuilder)
+        .addSubcommand(optionsBuilder)
+        .addSubcommand(deletemeBuilder)
+        .addSubcommand(mydataBuilder),
 
 	async execute(interaction: ChatInputCommandInteraction) {
 		await RunSubcommand(import.meta.url, interaction);

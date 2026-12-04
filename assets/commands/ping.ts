@@ -1,5 +1,6 @@
 import type { ChatInputCommandInteraction } from "discord.js";
 import { MessageFlags, SlashCommandBuilder } from "discord.js";
+import { Info } from "../../utils/embeds.js";
 
 const command: Command = {
 	data: new SlashCommandBuilder()
@@ -14,9 +15,7 @@ const command: Command = {
 		const roundtrip = sent.createdTimestamp - interaction.createdTimestamp;
 		const websocket = interaction.client.ws.ping;
 
-		await interaction.editReply({
-			content: `Pong!\nRoundtrip: \`${roundtrip}ms\`\nWebSocket: \`${websocket}ms\``,
-		});
+		await interaction.editReply(Info(`Roundtrip **${roundtrip}ms** · WebSocket **${websocket}ms**`, "🏓 Pong!"));
 	},
 };
 

@@ -7,8 +7,12 @@ import {
 	MessageFlags,
 	PermissionFlagsBits,
 } from "discord.js";
+import { COLORS } from "../../../../utils/embeds.js";
 import { HasPermission } from "../../../../utils/permissions.js";
 import button from "../../../buttons/verify.js";
+import { GetPostChannel } from "./shared.js";
+
+const RULES_CHANNEL_ID = "1497140071176863759";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
     subcommand
@@ -27,9 +31,9 @@ export default async function command(
 
 	const embed = new EmbedBuilder()
         .setTitle("Verifiera din LBS-mejl 🔒")
-		.setDescription("Klicka på knappen nedan och läs reglerna i <#1497140071176863759> för att komma in på servern")
+		.setDescription(`Klicka på knappen nedan och läs reglerna i <#${RULES_CHANNEL_ID}> för att komma in på servern`)
 		.setFooter({ text: "Använd /privacy policy för att läsa vår integritetspolicy. :3" })
-        .setColor(0x87CFEB);
+        .setColor(COLORS.sky);
 
 	const btn = new ButtonBuilder()
         .setCustomId(button.data.customId)
@@ -39,17 +43,8 @@ export default async function command(
 
 	const row = new ActionRowBuilder<ButtonBuilder>().addComponents(btn);
 
-	const channel = interaction.channel;
-	if (!channel?.isTextBased() || channel.isDMBased()) {
-		await interaction.editReply("This command must be run in a server text channel.");
-		return;
-	}
-
-	const botMember = interaction.guild.members.me;
-	if (!botMember || !channel.permissionsFor(botMember).has(PermissionFlagsBits.SendMessages)) {
-		await interaction.editReply("I don't have permission to send messages in this channel.");
-		return;
-	}
+	const channel = await GetPostChannel(interaction);
+	if (!channel) return;
 
 	await channel.send({ embeds: [embed], components: [row] });
 

@@ -107,7 +107,7 @@ export async function GetModProfiles(
 			? or(...types.map((type) => sql`${userProfileTable.moderation} @> ${JSON.stringify([{ type }])}::jsonb`))
 			: undefined;
 
-		const rows = await db
+		return await db
 			.select({ userId: userProfileTable.discordId, actions: userProfileTable.moderation })
 			.from(userProfileTable)
 			.where(and(
@@ -115,8 +115,6 @@ export async function GetModProfiles(
 				sql`jsonb_array_length(${userProfileTable.moderation}) > 0`,
 				hasType,
 			));
-
-		return rows;
 	} catch (error) {
 		console.error("Error getting mod profiles:", error);
 		return [];
@@ -141,7 +139,7 @@ export function FlattenActions(
 }
 
 /**
- * The last mute or unmute that isnt voided, that decides if they are muted
+ * The last start or end action (mute/unmute, softban/unban) that isnt voided, that one decides if it is active
  */
 function LastState(profile: HasModeration, start: "mute" | "softban"): NumberedAction | null {
 	const end = start === "mute" ? "unmute" : "unban";

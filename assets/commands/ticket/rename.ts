@@ -1,7 +1,9 @@
-import type { ChatInputCommandInteraction, GuildMember, SlashCommandSubcommandBuilder } from "discord.js";
+import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags } from "discord.js";
 import { ExplainError } from "../../../utils/errorText.js";
-import { GetTicketForMember, Slug } from "../../../utils/tickets.js";
+import { Fail, Ok, Warn } from "../../../utils/embeds.js";
+import { Slug } from "../../../utils/tickets.js";
+import { GetTicket } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -13,22 +15,20 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	if (!interaction.guild) return;
 	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-	const ticket = await GetTicketForMember(interaction.guild, interaction.channelId, interaction.member as GuildMember);
-	if (typeof ticket === "string") {
-		await interaction.editReply(ticket);
-		return;
-	}
+	// staff only, discord allows 2 name/topic changes per 10 minutes so an owner renaming could hold up closing it
+	const ticket = await GetTicket(interaction, true);
+	if (!ticket) return;
 
 	const name = `ticket-${Slug(interaction.options.getString("name", true))}`;
 	if (ticket.name === name) {
-		await interaction.editReply("It already has that name.");
+		await interaction.editReply(Warn("It already has that name."));
 		return;
 	}
 
 	try {
 		await ticket.setName(name, `Renamed by ${interaction.user.username}`);
-		await interaction.editReply(`Renamed to **${name}**.`);
+		await interaction.editReply(Ok(`✏️ Renamed to **${name}**`));
 	} catch (error) {
-		await interaction.editReply(`I couldn't rename the ticket: ${ExplainError(error)}`);
+		await interaction.editReply(Fail(`Couldn't rename the ticket: ${ExplainError(error)}`));
 	}
 }

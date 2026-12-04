@@ -1,38 +1,38 @@
 import type { Client, GuildMember, TextChannel } from "discord.js";
 import { EmbedBuilder, Events, PermissionFlagsBits } from "discord.js";
 import { GetServerConfig } from "../utils/configManager.js";
+import { COLORS } from "../utils/embeds.js";
 import { SendLog } from "../utils/logChannel.js";
 import { GetActiveBan, GetActiveMute, TimeoutLength } from "../utils/moderationManager.js";
 import { GetProfileStrict } from "../utils/profileManager.js";
 
+const PROFILE_ATTEMPTS = 3;
 
 export default {
-	name: Events.GuildMemberAdd,
-	once: false,
-	async execute(member: GuildMember, client: Client) {
-		const profile = await loadProfile(member, client);
+    name: Events.GuildMemberAdd,
+    once: false,
+    async execute(member: GuildMember, client: Client) {
+        const profile = await LoadProfile(member, client);
 
-        // Check if the user is banned
-        const isBanned = await handleBanCheck(member, profile);
+        const isBanned = await HandleBanCheck(member, profile);
         if (isBanned) return;
 
         // A timeout is gone when they leave, so a mute that is still going is put back
-        await handleMuteCheck(member, profile);
+        await HandleMuteCheck(member, profile);
 
-        // If they aren't banned, send the welcome message
-        await sendWelcomeMessage(member, client);
+        await SendWelcomeMessage(member, client);
     },
 };
 
 // The ban list is checked with this, so a database that is down for a moment must not let a banned user in without anyone knowing
 // It tries a few times, and if it still fails the moderators are told so they can check by hand
-async function loadProfile(member: GuildMember, client: Client): Promise<UserProfile | null> {
-    for (let attempt = 1; attempt <= 3; attempt++) {
+async function LoadProfile(member: GuildMember, client: Client): Promise<UserProfile | null> {
+    for (let attempt = 1; attempt <= PROFILE_ATTEMPTS; attempt++) {
         try {
             return await GetProfileStrict(member.id, member.guild.id);
         } catch (err) {
             console.error(`Could not check the ban list for ${member.id} (attempt ${attempt}):`, err);
-            if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
+            if (attempt < PROFILE_ATTEMPTS) await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
         }
     }
 
@@ -40,7 +40,7 @@ async function loadProfile(member: GuildMember, client: Client): Promise<UserPro
     return null;
 }
 
-async function handleBanCheck(member: GuildMember, profile: UserProfile | null): Promise<boolean> {
+async function HandleBanCheck(member: GuildMember, profile: UserProfile | null): Promise<boolean> {
     // If there's no active ban (or profile), the user isn't banned
     if (!GetActiveBan(profile)) return false;
 
@@ -53,10 +53,10 @@ async function handleBanCheck(member: GuildMember, profile: UserProfile | null):
         await SendLog(member.client, member.guild.id, `<@${member.id}> is on the ban list but I couldn't kick them, please do it by hand.`);
     }
 
-    return true; // User is banned
+    return true;
 }
 
-async function handleMuteCheck(member: GuildMember, profile: UserProfile | null) {
+async function HandleMuteCheck(member: GuildMember, profile: UserProfile | null) {
     const mute = GetActiveMute(profile);
     if (!mute) return;
 
@@ -69,21 +69,18 @@ async function handleMuteCheck(member: GuildMember, profile: UserProfile | null)
     }
 }
 
-async function sendWelcomeMessage(member: GuildMember, client: Client) {
+async function SendWelcomeMessage(member: GuildMember, client: Client) {
     const channel = client.channels.cache
         .get(await GetServerConfig(member.guild.id, "welcomeChannel") as string) as TextChannel | null;
 
     if (!client?.user || !channel?.permissionsFor(client.user)?.has(PermissionFlagsBits.SendMessages)) return;
 
-    // Filter out bots
     const humanMemberCount = member.guild.members.cache.filter((mm) => !mm.user.bot).size;
 
     const embed = new EmbedBuilder()
-        .setTitle("Välkommen")
-        .setDescription(
-            `Gå in i <id:customize> för att skaffa en custom färg.\n Gå in i <id:browse> för att se kanaler som är gömda by default.`
-        )
-        .setColor(0x2b2d31)
+        .setTitle("👋 Välkommen")
+        .setDescription(`🎨 <id:customize> för en egen färg\n📂 <id:browse> för dolda kanaler`)
+        .setColor(COLORS.neutral)
         .setThumbnail(member.user.displayAvatarURL({ forceStatic: false }))
         .setFooter({
             text: `${humanMemberCount} Medlemmar ・ ${new Date().toLocaleString("sv-SE", { timeZone: "Europe/Stockholm" })}`,

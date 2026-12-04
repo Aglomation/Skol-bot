@@ -26,7 +26,7 @@ if (!process.env.TOKEN || !process.env.CLIENT_ID || !process.env.DATABASE_URL) {
 		`Missing environment variables: TOKEN, CLIENT_ID or DATABASE_URL ${!!process.env.TOKEN} ${!!process.env.CLIENT_ID} ${!!process.env.DATABASE_URL}`,
 	);
 }
- 
+
 const client = new Client({
 	intents: [
 		GatewayIntentBits.Guilds,
@@ -48,7 +48,18 @@ client.selectMenus = new Collection();
 const fileFilter = (file: string) =>
 	file.endsWith(".ts") || file.endsWith(".js");
 
-async function startBot() {
+// the default export of every handler file in the folder
+async function ImportDefaults<T>(folder: string): Promise<T[]> {
+	const files = fs.readdirSync(folder).filter(fileFilter);
+	const modules: T[] = [];
+	for (const file of files) {
+		const { default: loaded } = await import(pathToFileURL(path.join(folder, file)).href);
+		modules.push(loaded);
+	}
+	return modules;
+}
+
+async function StartBot() {
 	const [servers] = await db.select({ count: sql<number>`count(*)` }).from(serverConfigTable);
 	console.log(`Database connected, ${servers.count} configured server(s).`);
 
@@ -103,36 +114,19 @@ async function startBot() {
 		}
 	}
 
-	const buttonsPath = path.join(__dirname, "assets", "buttons");
-	const buttonFiles = fs.readdirSync(buttonsPath).filter(fileFilter);
-
-	for (const file of buttonFiles) {
-		const filePath = path.join(buttonsPath, file);
-		const { default: button } = await import(pathToFileURL(filePath).href);
+	for (const button of await ImportDefaults<Button>(path.join(__dirname, "assets", "buttons"))) {
 		client.buttons.set(button.data.customId, button);
 	}
 
-	const selectMenusPath = path.join(__dirname, "assets", "selectmenus");
-	const selectMenuFiles = fs.readdirSync(selectMenusPath).filter(fileFilter);
-
-	for (const file of selectMenuFiles) {
-		const filePath = path.join(selectMenusPath, file);
-		const { default: selectMenu } = await import(pathToFileURL(filePath).href);
+	for (const selectMenu of await ImportDefaults<SelectMenu>(path.join(__dirname, "assets", "selectmenus"))) {
 		client.selectMenus.set(selectMenu.data.customId, selectMenu);
 	}
 
-	const autocompletesPath = path.join(__dirname, "assets", "autocompletes");
-	const autcompleteFiles = fs.readdirSync(autocompletesPath).filter(fileFilter);
-
-	for (const file of autcompleteFiles) {
-		const filePath = path.join(autocompletesPath, file);
-		const { default: autocomplete } = await import(
-			pathToFileURL(filePath).href
-		);
+	for (const autocomplete of await ImportDefaults<Autocomplete>(path.join(__dirname, "assets", "autocompletes"))) {
 		client.autocompletes.set(autocomplete.data.name, autocomplete);
 	}
 
-	// --- 3. Register Slash Commands ---
+	// Register the slash commands
 	const rest = new REST({ version: "10" }).setToken(
 		process.env.TOKEN as string,
 	);
@@ -152,7 +146,7 @@ async function startBot() {
 	await client.login(process.env.TOKEN);
 }
 
-async function loadRepeatingTasks() {
+async function LoadRepeatingTasks() {
 	const repeatingPath = path.join(__dirname, "assets", "repeating");
 	const repeatingFiles = fs.readdirSync(repeatingPath).filter(fileFilter);
 
@@ -206,12 +200,11 @@ async function loadRepeatingTasks() {
 }
 
 client.once("clientReady", () => {
-	loadRepeatingTasks().catch((error) => console.error("Error starting the repeating tasks:", error));
+	LoadRepeatingTasks().catch((error) => console.error("Error starting the repeating tasks:", error));
 });
 
 // logs instead of crashing, the bot should keep running if one thing fails
 client.on("error", (error) => console.error("[Error] Discord client:", error));
 process.on("unhandledRejection", (reason) => console.error("[Error] Unhandled rejection:", reason));
 
-// Execute the function to start the bot
-startBot().catch(console.error);
+StartBot().catch(console.error);

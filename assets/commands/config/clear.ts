@@ -2,6 +2,7 @@ import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from 
 import { MessageFlags, PermissionFlagsBits } from "discord.js";
 import type { ServerSettings } from "../../../utils/configManager.js";
 import { GetFullServerConfig, UpdateServerConfig } from "../../../utils/configManager.js";
+import { Fail, Ok, Warn } from "../../../utils/embeds.js";
 import { HasPermission } from "../../../utils/permissions.js";
 import { SETTINGS } from "./settings.js";
 
@@ -27,14 +28,14 @@ export default async function command(
 
 	const setting = SETTINGS.find((s) => s.name === interaction.options.getString("setting", true));
 	if (!setting) {
-		await interaction.editReply("Unknown setting.");
+		await interaction.editReply(Fail("Unknown setting."));
 		return;
 	}
 
 	// no point making a config just to clear something
 	const config = await GetFullServerConfig(interaction.guild.id);
 	if (!config?.[setting.key]) {
-		await interaction.editReply(`**${setting.label}** isn't set.`);
+		await interaction.editReply(Warn(`**${setting.label}** isn't set.`));
 		return;
 	}
 
@@ -42,9 +43,9 @@ export default async function command(
 
 	const saved = await GetFullServerConfig(interaction.guild.id, true);
 	if (saved?.[setting.key]) {
-		await interaction.editReply(`Failed to clear **${setting.label}**.`);
+		await interaction.editReply(Fail(`Couldn't clear **${setting.label}**.`));
 		return;
 	}
 
-	await interaction.editReply(`**${setting.label}** has been cleared.`);
+	await interaction.editReply(Ok(`**${setting.label}** cleared.`));
 }

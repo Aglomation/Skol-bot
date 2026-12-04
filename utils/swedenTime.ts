@@ -20,6 +20,9 @@ const FORMAT = new Intl.DateTimeFormat("en-US", {
 	minute: "numeric",
 });
 
+/**
+ * The date and time in Sweden at that moment, weekday 0 is Sunday
+ */
 export function GetSwedenParts(timestamp: number): SwedenParts {
 	const parts = FORMAT.formatToParts(new Date(timestamp));
 	const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
@@ -34,12 +37,18 @@ export function GetSwedenParts(timestamp: number): SwedenParts {
 	};
 }
 
+// how far Swedish time is ahead of UTC at that moment, in ms
 function OffsetAt(timestamp: number): number {
 	const parts = GetSwedenParts(timestamp);
-	const minute = timestamp - (timestamp % 60000);
-	return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute) - minute;
+	const wholeMinute = timestamp - (timestamp % 60000);
+	return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute) - wholeMinute;
 }
 
+/**
+ * The UTC time of a date and time in Sweden
+ * The offset is looked up twice so a date on the other side of a DST switch still gets the right one
+ * @returns null if that time doesn't exist in Sweden (the hour skipped when the clocks go forward)
+ */
 export function SwedenToUtc(year: number, month: number, day: number, hour: number, minute: number): number | null {
 	const wanted = Date.UTC(year, month - 1, day, hour, minute);
 	const first = wanted - OffsetAt(wanted);

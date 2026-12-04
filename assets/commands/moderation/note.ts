@@ -1,8 +1,8 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { MessageFlags, PermissionFlagsBits } from "discord.js";
 import { SendLog } from "../../../utils/logChannel.js";
 import { AddModAction } from "../../../utils/moderationManager.js";
-import { HasPermission } from "../../../utils/permissions.js";
+import { Fail, Ok } from "../../../utils/embeds.js";
+import { StartLookup } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -22,25 +22,24 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 export default async function command(
 	interaction: ChatInputCommandInteraction
 ) {
-	if (!interaction.guild) return;
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-	if (!(await HasPermission(interaction, PermissionFlagsBits.ModerateMembers))) return;
+	const guild = await StartLookup(interaction);
+	if (!guild) return;
 
 	const user = interaction.options.getUser("user", true);
 	const note = interaction.options.getString("note", true);
 
-	const caseNumber = await AddModAction(user.id, interaction.guild.id, {
+	const caseNumber = await AddModAction(user.id, guild.id, {
 		type: "note",
 		by: interaction.user.id,
 		reason: note,
 	});
 
 	if (!caseNumber) {
-		await interaction.editReply("I couldn't save the note, check the console.");
+		await interaction.editReply(Fail("Couldn't save the note, check the console."));
 		return;
 	}
 
-	await interaction.editReply(`Added a note to **${user.tag}**. (case #${caseNumber})`);
+	await interaction.editReply(Ok(`📝 Note added to **${user.tag}**. (case #${caseNumber})`));
 
-	await SendLog(interaction.client, interaction.guild.id, `${interaction.user.tag} added a note to <@${user.id}>: ${note} (case #${caseNumber})`);
+	await SendLog(interaction.client, guild.id, `${interaction.user.tag} added a note to <@${user.id}>: ${note} (case #${caseNumber})`);
 }

@@ -6,12 +6,19 @@ import {
 	EmbedBuilder,
 	MessageFlags,
 } from "discord.js";
-import { GetNextBirthdays, GetSortedBirthdays, HasBirthYear, TodayInSweden } from "../../../utils/birthdayUtils.js";
+import type { BirthdayDate, NextBirthdays, SortedBirthday } from "../../../utils/birthdayUtils.js";
+import { BIRTHDAY_COLOR, GetNextBirthdays, GetSortedBirthdays, HasBirthYear, TodayInSweden } from "../../../utils/birthdayUtils.js";
 import { GetDisplayName } from "../../../utils/memberUtils.js";
 import { NumToMonth } from "../../../utils/stringConvert.js";
-
+import { Fail, Warn } from "../../../utils/embeds.js";
+import { AgeOn, SET_YOURS_FOOTER } from "./shared.js";
 
 const PAGE_SIZE = 25;
+
+// the buttons are handled in assets/buttons/birthdaychangepage.ts
+const PAGE_BUTTON_ID = "birthdaychangepage";
+
+type MonthDay = { month: number; day: number };
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
     subcommand
@@ -21,19 +28,7 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 			"sv-SE": "Visar alla födelsedagar",
 		});
 
-const calculateAge = (
-    birthday: { month: number; day: number; year: number },
-    currentMonth: number,
-    currentDay: number,
-    currentYear: number
-): number => {
-    const hasHadBirthday =
-        currentMonth > birthday.month ||
-        (currentMonth === birthday.month && currentDay >= birthday.day);
-    return hasHadBirthday ? currentYear - birthday.year : currentYear - birthday.year - 1;
-};
-
-const getSuffix = (day: number) => {
+const OrdinalSuffix = (day: number) => {
 	if (day >= 11 && day <= 13) return "th";
 	switch (day % 10) {
 		case 1: return "st";
@@ -43,10 +38,74 @@ const getSuffix = (day: number) => {
 	}
 };
 
-const compareDates = (m1: number, d1: number, m2: number, d2: number) => {
-    if (m1 !== m2) return m1 - m2;
-    return d1 - d2;
-};
+const CompareDates = (a: MonthDay, b: MonthDay) => (a.month !== b.month ? a.month - b.month : a.day - b.day);
+
+/**
+ * The lines of one page, with a month header when the month changes and a marker where today is
+ */
+function BuildPageLines(guild: Guild, pageItems: SortedBirthday[], today: BirthdayDate, next: NextBirthdays | null): string[] {
+	const lines: string[] = [];
+	const todayLine = `-# ▫️ ${today.day}${OrdinalSuffix(today.day)} Today's date \n`;
+	let hasInsertedToday = false;
+	let lastMonth: number | null = null;
+
+	for (let i = 0; i < pageItems.length; i++) {
+		const { user, birthday } = pageItems[i];
+		if (!birthday) continue;
+
+		// today falls between the last birthday and this one in the same month
+		const prevBirthday = i > 0 ? pageItems[i - 1].birthday : null;
+		if (
+			!hasInsertedToday &&
+			prevBirthday &&
+			prevBirthday.month === today.month &&
+			CompareDates(prevBirthday, today) <= 0 &&
+			CompareDates(today, birthday) < 0
+		) {
+			lines.push(todayLine);
+			hasInsertedToday = true;
+		}
+
+		if (lastMonth !== birthday.month) {
+			lines.push(`### __**${NumToMonth(birthday.month)}**__\n`);
+			lastMonth = birthday.month;
+
+			// today is before the first birthday of the month
+			if (!hasInsertedToday && today.month === birthday.month && CompareDates(today, birthday) < 0) {
+				lines.push(todayLine);
+				hasInsertedToday = true;
+			}
+		}
+
+		const isToday = birthday.month === today.month && birthday.day === today.day;
+		if (isToday && !hasInsertedToday) {
+			lines.push(todayLine);
+			hasInsertedToday = true;
+		}
+
+		const hasYear = HasBirthYear(birthday);
+		const age = AgeOn(birthday, today);
+		const name = GetDisplayName(guild, user.discordId);
+		const date = `**${birthday.day}${OrdinalSuffix(birthday.day)}**`;
+
+		if (isToday) {
+			lines.push(`▫️ ${date} - **${name}** ${hasYear ? `(Turns ${age} today! 🎂)` : "🎂"}\n`);
+		} else {
+			const isNextUp = !!next && next.month === birthday.month && next.day === birthday.day;
+			lines.push(`▫️ ${date} - ${name}${hasYear ? ` \`${age}\`` : ""}${isNextUp ? " - Next Up!" : ""}\n`);
+		}
+	}
+
+	return lines;
+}
+
+function PageButton(emoji: string, style: ButtonStyle, target: string, disabled: boolean): ButtonBuilder {
+	return new ButtonBuilder()
+		.setEmoji(emoji)
+		.setStyle(style)
+		.setCustomId(`${PAGE_BUTTON_ID}:${target}`)
+		.setDisabled(disabled);
+}
 
 export const GenerateBirthdayPage = async (
 	page: number,
@@ -56,132 +115,49 @@ export const GenerateBirthdayPage = async (
 	components: ActionRowBuilder<ButtonBuilder>[];
 } | null> => {
 	if (!guild) return null;
-	const formattedList = await GetSortedBirthdays(guild);
-	if (!formattedList || formattedList.length === 0) return null;
+	const sortedList = await GetSortedBirthdays(guild);
+	if (!sortedList || sortedList.length === 0) return null;
 
-	const maxPage = Math.ceil(formattedList.length / PAGE_SIZE) || 1;
-
+	const maxPage = Math.ceil(sortedList.length / PAGE_SIZE) || 1;
 	const currentPage = Math.max(1, Math.min(page, maxPage));
+	const pageItems = sortedList.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
-	const pageItems = formattedList.slice(
-		(currentPage - 1) * PAGE_SIZE,
-		currentPage * PAGE_SIZE,
-	);
 	const today = TodayInSweden();
-	const currentMonth = today.month;
-	const currentDay = today.day;
-	const currentYear = today.year;
-
-	const next = GetNextBirthdays(formattedList, today);
-
-	const descLines: string[] = [];
-    let hasInsertedToday = false;
-    let lastMonth: number | null = null;
-
-    for (let i = 0; i < pageItems.length; i++) {
-        const currentItem = pageItems[i];
-        if (!currentItem.birthday) continue;
-
-        const { user, birthday } = currentItem;
-        const prevItem = i > 0 ? pageItems[i - 1] : null;
-
-        if (!hasInsertedToday && prevItem && prevItem.birthday) {
-            const isTodayBetween = 
-                compareDates(prevItem.birthday.month, prevItem.birthday.day, currentMonth, currentDay) <= 0 &&
-                compareDates(currentMonth, currentDay, birthday.month, birthday.day) < 0;
-
-            if (isTodayBetween && prevItem.birthday.month === currentMonth) {
-                descLines.push(`-# ▫️ ${currentDay}${getSuffix(currentDay)} Today's date \n`);
-                hasInsertedToday = true;
-            }
-        }
-
-        if (lastMonth !== birthday.month) {
-            if (!hasInsertedToday && currentMonth === birthday.month && compareDates(currentMonth, currentDay, birthday.month, birthday.day) < 0) {
-				descLines.push(`### __**${NumToMonth(birthday.month)}**__\n`);
-                descLines.push(`-# ▫️ ${currentDay}${getSuffix(currentDay)} Today's date \n`);
-                hasInsertedToday = true;
-                lastMonth = birthday.month;
-            } else {
-				descLines.push(`### __**${NumToMonth(birthday.month)}**__\n`);
-                lastMonth = birthday.month;
-            }
-        }
-
-        const isToday = birthday.month === currentMonth && birthday.day === currentDay;
-        if (isToday && !hasInsertedToday) {
-            descLines.push(`-# ▫️ ${currentDay}${getSuffix(currentDay)} Today's date \n`);
-            hasInsertedToday = true;
-        }
-
-		const hasYear = HasBirthYear(birthday);
-        const age = calculateAge(birthday, currentMonth, currentDay, currentYear);
-		const name = GetDisplayName(guild, user.discordId);
-        const daySuffix = getSuffix(birthday.day);
-
-        if (isToday) {
-			descLines.push(`▫️ **${birthday.day}${daySuffix}** - **${name}** ${hasYear ? `(Turns ${age} today! 🎂)` : "🎂"}\n`);
-        } else {
-            const isNextUp = !!next && next.month === birthday.month && next.day === birthday.day;
-			descLines.push(`▫️ **${birthday.day}${daySuffix}** - ${name}${hasYear ? ` \`${age}\`` : ""}${isNextUp ? " - Next Up!" : ""}\n`);
-        }
-    }
+	const next = GetNextBirthdays(sortedList, today);
+	const lines = BuildPageLines(guild, pageItems, today, next);
 
 	let nextBirthdayValue = "No upcoming birthdays";
 	if (next) {
-		const displayNames = next.group
+		nextBirthdayValue = next.group
 			.map((entry) => GetDisplayName(guild, entry.user.discordId))
-			.filter((name): name is string => Boolean(name));
-
-		nextBirthdayValue = displayNames.map(name => `• ${name}`).join(`\n`);
+			.filter((name): name is string => Boolean(name))
+			.map((name) => `• ${name}`)
+			.join("\n");
 	}
 
 	const embed = new EmbedBuilder()
-		.setTitle(
-			`Birthdays | Page ${currentPage}/${maxPage} [${formattedList.length}]`,
-		)
-		.setAuthor({ name: guild?.name || "", iconURL: guild?.iconURL?.() || undefined })
-		.setColor("Aqua")
+		.setTitle(`🎂 Birthdays | Page ${currentPage}/${maxPage}`)
+		.setAuthor({ name: guild.name || "", iconURL: guild.iconURL() || undefined })
+		.setColor(BIRTHDAY_COLOR)
 		.setFooter({
-			text: `Total (${formattedList.length}) ・ ${PAGE_SIZE} per page [Showing: ${(currentPage - 1) * PAGE_SIZE + 1}-${Math.min(currentPage * PAGE_SIZE, formattedList.length)}] ・ Use /birthday set to set your birthday!`,
+			text: `Showing ${(currentPage - 1) * PAGE_SIZE + 1}-${Math.min(currentPage * PAGE_SIZE, sortedList.length)} of ${sortedList.length} ・ ${SET_YOURS_FOOTER}`,
 		})
-		.setDescription(descLines.join("").trim())
+		.setDescription(lines.join("").trim())
 		.setFields([
 			{
-				name: next ? `Next Upcoming Birthday (<t:${next.timestamp}:R>)` : "Next Upcoming Birthday",
-                value: nextBirthdayValue,
-            },
+				name: next ? `🎉 Next up (<t:${next.timestamp}:R>)` : "🎉 Next up",
+				value: nextBirthdayValue,
+			},
 		]);
 
-	const first = new ButtonBuilder()
-		.setEmoji("⏮️")
-		.setStyle(ButtonStyle.Secondary)
-		.setCustomId(`birthdaychangepage:0first`)
-		.setDisabled(currentPage <= 1);
-
-	const prev = new ButtonBuilder()
-		.setEmoji("◀️")
-		.setStyle(ButtonStyle.Primary)
-		.setCustomId(`birthdaychangepage:${currentPage - 1}`)
-		.setDisabled(currentPage <= 1);
-
-	const nextPage = new ButtonBuilder()
-		.setEmoji("▶️")
-		.setStyle(ButtonStyle.Primary)
-		.setCustomId(`birthdaychangepage:${currentPage + 1}`)
-		.setDisabled(currentPage >= maxPage);
-
-	const last = new ButtonBuilder()
-		.setEmoji("⏭️")
-		.setStyle(ButtonStyle.Secondary)
-		.setCustomId(`birthdaychangepage:${maxPage}last`)
-		.setDisabled(currentPage >= maxPage);
-
+	// first and last have their own ids, two buttons can't share one
+	const isFirst = currentPage <= 1;
+	const isLast = currentPage >= maxPage;
 	const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-		first,
-		prev,
-		nextPage,
-		last,
+		PageButton("⏮️", ButtonStyle.Secondary, "0first", isFirst),
+		PageButton("◀️", ButtonStyle.Primary, `${currentPage - 1}`, isFirst),
+		PageButton("▶️", ButtonStyle.Primary, `${currentPage + 1}`, isLast),
+		PageButton("⏭️", ButtonStyle.Secondary, `${maxPage}last`, isLast),
 	);
 
 	return {
@@ -191,42 +167,30 @@ export const GenerateBirthdayPage = async (
 };
 
 export default async function command(
-interaction: ChatInputCommandInteraction,
+	interaction: ChatInputCommandInteraction,
 ) {
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-    if (!interaction.guild) {
-        return interaction.editReply({ content: "This command can only be used in a server." });
-    }
+	if (!interaction.guild) {
+		return interaction.editReply(Fail("This only works in a server."));
+	}
 
-	const formattedList = await GetSortedBirthdays(interaction.guild);
-    if (!formattedList || formattedList.length === 0) {
-        return interaction.editReply({ content: "No birthdays have been set yet!" });
-    }
+	const sortedList = await GetSortedBirthdays(interaction.guild);
+	if (!sortedList || sortedList.length === 0) {
+		return interaction.editReply(Warn("No birthdays have been set yet."));
+	}
 
-    const today = TodayInSweden();
-    const next = GetNextBirthdays(formattedList, today);
+	// open on the page with the next upcoming birthday
+	const next = GetNextBirthdays(sortedList, TodayInSweden());
+	const nextIndex = next
+		? sortedList.findIndex((item) => item.birthday?.month === next.month && item.birthday?.day === next.day)
+		: -1;
+	const targetPage = nextIndex === -1 ? 1 : Math.floor(nextIndex / PAGE_SIZE) + 1;
 
-    let targetPageIndex = 0;
-
-    if (next) {
-        // Find the index of the next upcoming birthday in the sorted list
-        const index = formattedList.findIndex(
-            (item) => item.birthday?.month === next.month && item.birthday?.day === next.day
-        );
-        if (index !== -1) {
-            targetPageIndex = Math.floor(index / PAGE_SIZE);
-        }
-    }
-
-    const targetPage = targetPageIndex + 1; // Pages are 1-indexed
 	const pageData = await GenerateBirthdayPage(targetPage, interaction.guild);
+	if (!pageData) {
+		return interaction.editReply(Warn("No birthdays have been set yet."));
+	}
 
-    if (!pageData) {
-        return interaction.editReply({
-            content: "No birthdays have been set yet!",
-        });
-    }
-
-    await interaction.editReply(pageData);
+	await interaction.editReply(pageData);
 }

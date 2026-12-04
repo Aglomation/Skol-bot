@@ -1,11 +1,14 @@
 import type { VoiceChannel, VoiceState } from "discord.js";
-import { ChannelType, Events, PermissionFlagsBits } from "discord.js";
+import { ChannelType, EmbedBuilder, Events, PermissionFlagsBits } from "discord.js";
 import { GetServerConfig } from "../utils/configManager.js";
-import { CanCreateTempChannel, ForgetTempChannel, HandOverTempChannel, IsTempChannel, SetTempOwner } from "../utils/tempVoice.js";
+import { COLORS } from "../utils/embeds.js";
+import { CanCreateTempChannel, DefaultName, ForgetTempChannel, HandOverTempChannel, IsTempChannel, SetTempOwner } from "../utils/tempVoice.js";
+
+const TEMP_VC_BITRATE = 96000;
 
 export default {
-	name: Events.VoiceStateUpdate,
-	once: false,
+    name: Events.VoiceStateUpdate,
+    once: false,
     async execute(oldState: VoiceState, newState: VoiceState) {
         // muting, deafening and streaming also end up here, only joining, leaving and moving matters
         if (oldState.channelId === newState.channelId) return;
@@ -44,10 +47,10 @@ export default {
         let channel: VoiceChannel | null = null;
         try {
             channel = await guild.channels.create({
-                name: `${member.displayName.slice(0, 90)}'s VC`,
+                name: DefaultName(member),
                 type: ChannelType.GuildVoice,
                 parent: tempCategoryId,
-                bitrate: 96000,
+                bitrate: TEMP_VC_BITRATE,
                 permissionOverwrites: [
                     {
                         id: member.id,
@@ -68,12 +71,18 @@ export default {
 
             await newState.setChannel(channel);
             await channel.send({
-                content:
-                    `Welcome to your temporary voice channel, <@${member.id}>!\n\n` +
-                    `You can customize it with the \`/tempvc\` commands, like \`/tempvc name\`, \`/tempvc limit\` or \`/tempvc visibility\`.\n\n` +
-                    `Example:\nTo invite someone to your channel, use \`/tempvc invite\`.\n\n` +
-                    `Whitelist is by default disabled.`,
-                }).catch(() => null);
+                content: `<@${member.id}>`,
+                embeds: [
+                    new EmbedBuilder()
+                        .setColor(COLORS.info)
+                        .setTitle("🔊 Your voice channel")
+                        .setDescription(
+                            "`/tempvc name` · `/tempvc limit` · `/tempvc visibility` · `/tempvc invite`\n" +
+                            "-# Whitelist is off by default.",
+                        ),
+                ],
+                allowedMentions: { users: [member.id] },
+            }).catch(() => null);
         } catch (error) {
             console.error("Could not create a temporary voice channel:", error);
 
@@ -83,5 +92,5 @@ export default {
                 await channel.delete().catch(() => null);
             }
         }
-	},
+    },
 };

@@ -12,6 +12,7 @@ export type Snapshot = {
 type History = Record<string, Record<string, Snapshot>>;
 
 const FILE = "./cache/member-history.json";
+const DAY_MS = 24 * 60 * 60 * 1000;
 const KEEP_DAYS = 180;
 const SPARKS = "▁▂▃▄▅▆▇█";
 const MAX_POINTS = 14;
@@ -42,10 +43,11 @@ export async function RecordSnapshot(guild: Guild, now = Date.now()): Promise<bo
 	}
 
 	const all = await store.Get();
-	const days = (all[guild.id] ??= {});
+	all[guild.id] ??= {};
+	const days = all[guild.id];
 	days[GetDateKey(now)] = { total: verified.members.size, cities };
 
-	const oldest = GetDateKey(now - KEEP_DAYS * 86400000);
+	const oldest = GetDateKey(now - KEEP_DAYS * DAY_MS);
 	for (const day of Object.keys(days)) {
 		if (day < oldest) delete days[day];
 	}
@@ -54,12 +56,19 @@ export async function RecordSnapshot(guild: Guild, now = Date.now()): Promise<bo
 	return true;
 }
 
+/**
+ * The saved days of the last while, oldest first
+ * @param days How many days back, today counts as one
+ */
 export async function GetSnapshots(guildId: string, days: number, now = Date.now()): Promise<[string, Snapshot][]> {
-	const since = GetDateKey(now - (days - 1) * 86400000);
+	const since = GetDateKey(now - (days - 1) * DAY_MS);
 	const entries = Object.entries((await store.Get())[guildId] ?? {}).filter(([day]) => day >= since);
 	return entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
+/**
+ * A tiny bar chart in text, long lists are thinned out to MAX_POINTS (the newest value is always in it)
+ */
 export function Sparkline(values: number[]): string {
 	const step = Math.max(1, Math.ceil(values.length / MAX_POINTS));
 	const points = values.filter((_, index) => (values.length - 1 - index) % step === 0);
@@ -72,6 +81,7 @@ export function Sparkline(values: number[]): string {
 }
 
 const Signed = (value: number) => (value > 0 ? `+${value}` : `${value}`);
+const Last = (values: number[]) => values[values.length - 1];
 
 /**
  * One line per city, the busiest growth first, with a small chart of the days
@@ -83,10 +93,13 @@ export function FormatGrowth(snapshots: [string, Snapshot][]): string[] {
 	];
 
 	const width = Math.max(...rows.map((row) => row.name.length));
-	const change = (values: number[]) => values[values.length - 1] - values[0];
-	const [total, ...cities] = rows;
+	const change = (values: number[]) => Last(values) - values[0];
 
-	return [total, ...cities.sort((a, b) => change(b.values) - change(a.values) || b.values[b.values.length - 1] - a.values[a.values.length - 1])].map(
-		(row) => `${row.name.padEnd(width)}  ${Sparkline(row.values)}  ${Signed(change(row.values)).padStart(4)}  (${row.values[0]}→${row.values[row.values.length - 1]})`,
+	// the total stays on top, the cities are sorted by growth and then by size
+	const [total, ...cities] = rows;
+	cities.sort((a, b) => change(b.values) - change(a.values) || Last(b.values) - Last(a.values));
+
+	return [total, ...cities].map(
+		(row) => `${row.name.padEnd(width)}  ${Sparkline(row.values)}  ${Signed(change(row.values)).padStart(4)}  (${row.values[0]}→${Last(row.values)})`,
 	);
 }

@@ -1,11 +1,16 @@
 import type { ChatInputCommandInteraction } from "discord.js";
-import { MessageFlags, SlashCommandBuilder } from "discord.js";
+import { EmbedBuilder, MessageFlags, SlashCommandBuilder } from "discord.js";
+import { COLORS, Fail } from "../../utils/embeds.js";
 import { GetSwedenParts, SwedenToUtc } from "../../utils/swedenTime.js";
 
 type CalendarDate = { year: number; month: number; day: number };
 type Holiday = { name: string; date: CalendarDate };
 
-const DAY_MS = 86400000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// getUTCDay numbers
+const FRIDAY = 5;
+const SATURDAY = 6;
 
 const ToUtc = ({ year, month, day }: CalendarDate) => Date.UTC(year, month - 1, day);
 
@@ -77,9 +82,9 @@ function GetHolidays(year: number): Holiday[] {
 		{ name: "Kristi himmelsfärdsdag", date: AddDays(easter, 39) },
 		{ name: "Pingstdagen", date: AddDays(easter, 49) },
 		{ name: "Sveriges nationaldag", date: fixed(6, 6) },
-		{ name: "Midsommarafton", date: FindWeekday(year, 6, 19, 5) },
-		{ name: "Midsommardagen", date: FindWeekday(year, 6, 20, 6) },
-		{ name: "Alla helgons dag", date: FindWeekday(year, 10, 31, 6) },
+		{ name: "Midsommarafton", date: FindWeekday(year, 6, 19, FRIDAY) },
+		{ name: "Midsommardagen", date: FindWeekday(year, 6, 20, SATURDAY) },
+		{ name: "Alla helgons dag", date: FindWeekday(year, 10, 31, SATURDAY) },
 		{ name: "Julafton", date: fixed(12, 24) },
 		{ name: "Juldagen", date: fixed(12, 25) },
 		{ name: "Annandag jul", date: fixed(12, 26) },
@@ -118,7 +123,7 @@ const command: Command = {
 		const parsed = input ? ParseCalendarDate(input) : null;
 
 		if (input && !parsed) {
-			await interaction.reply({ content: "Use the format YYYY-MM-DD, like 2026-12-24.", flags: MessageFlags.Ephemeral });
+			await interaction.reply({ ...Fail("Use **YYYY-MM-DD**, like 2026-12-24."), flags: MessageFlags.Ephemeral });
 			return;
 		}
 
@@ -129,12 +134,17 @@ const command: Command = {
 		const holiday = GetHolidayOn(date);
 		const next = GetNextDayOff(date);
 
-		const lines = [`Week **${GetIsoWeek(date)}**: ${Day(range.start)} to ${Day(range.end)}`];
-		if (holiday) lines.push(`${parsed ? "That day is" : "Today is"} **${holiday}**.`);
-		if (next) lines.push(`Next day off: **${next.name}**, ${Day(next.date)} (<t:${Stamp(next.date, 0)}:R>)`);
-		lines.push("-# Only public holidays, school breaks are different in every municipality.");
+		const lines = [`${Day(range.start)} to ${Day(range.end)}`];
+		if (holiday) lines.push(`🎉 ${parsed ? "That day is" : "Today is"} **${holiday}**`);
+		if (next) lines.push(`🏖️ Next day off: **${next.name}**, ${Day(next.date)} (<t:${Stamp(next.date, 0)}:R>)`);
 
-		await interaction.reply({ content: lines.join("\n") });
+		const embed = new EmbedBuilder()
+			.setTitle(`📅 Week ${GetIsoWeek(date)}`)
+			.setColor(COLORS.info)
+			.setDescription(lines.join("\n"))
+			.setFooter({ text: "Public holidays only, school breaks vary by municipality" });
+
+		await interaction.reply({ embeds: [embed] });
 	},
 };
 

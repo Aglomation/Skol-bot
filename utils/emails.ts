@@ -1,9 +1,11 @@
+// the length of the email column in the database
+const MAX_EMAIL_LENGTH = 255;
+
 /**
  * Looks like an email, nothing more
- * 255 is the length of the column in the database
  */
 export function IsEmail(email: string): boolean {
-	return email.length <= 255 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+	return email.length <= MAX_EMAIL_LENGTH && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
 /**
@@ -11,7 +13,7 @@ export function IsEmail(email: string): boolean {
  * A + in it is an alias of another address, so it doesn't count
  */
 export function IsSchoolEmail(email: string): boolean {
-	return email.length <= 255 && /^[^\s@]+@(?:[a-z0-9-]+\.)*(?:lbs\.se|dbgy\.se|learnet\.se)$/i.test(email) && !email.includes("+");
+	return email.length <= MAX_EMAIL_LENGTH && /^[^\s@]+@(?:[a-z0-9-]+\.)*(?:lbs\.se|dbgy\.se|learnet\.se)$/i.test(email) && !email.includes("+");
 }
 
 /**

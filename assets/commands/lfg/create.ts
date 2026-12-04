@@ -3,6 +3,12 @@ import { MessageFlags } from "discord.js";
 import type { LfgSession } from "../../../utils/lfg.js";
 import { AddSession, BuildEmbed, BuildRows, ParseWhen, REMIND_BEFORE_MS } from "../../../utils/lfg.js";
 import { IsVerified } from "../../../utils/permissions.js";
+import { Fail } from "../../../utils/embeds.js";
+
+// a time up to a minute ago still works, like 20:00 typed at 20:00:30
+const PAST_GRACE_MS = 60 * 1000;
+// closer than this to now and the session starts straight away
+const START_NOW_MS = 5000;
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -26,10 +32,10 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	if (!interaction.guild) return;
 
 	const member = interaction.member as GuildMember;
-	const refuse = (content: string) => interaction.reply({ content, flags: MessageFlags.Ephemeral });
+	const refuse = (text: string) => interaction.reply({ ...Fail(text), flags: MessageFlags.Ephemeral });
 
 	if (!(await IsVerified(member))) {
-		await refuse("Du måste vara verifierad för att använda det här kommandot.");
+		await refuse("Du måste vara verifierad.");
 		return;
 	}
 
@@ -37,15 +43,15 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	const startsAt = ParseWhen(interaction.options.getString("when") ?? "now", now);
 
 	if (startsAt === null) {
-		await refuse("I couldn't read that time. Try `20:00`, `tomorrow 19:30`, `friday 21:00`, `in 2h` or `2026-12-24 18:00`.");
+		await refuse("Couldn't read that time. Try `20:00`, `tomorrow 19:30` or `in 2h`.");
 		return;
 	}
-	if (startsAt < now - 60 * 1000) {
+	if (startsAt < now - PAST_GRACE_MS) {
 		await refuse("That time has already passed.");
 		return;
 	}
 
-	const startsNow = startsAt - now < 5000;
+	const startsNow = startsAt - now < START_NOW_MS;
 	const session: LfgSession = {
 		id: "",
 		guildId: interaction.guild.id,

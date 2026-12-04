@@ -1,5 +1,6 @@
 import type { StringSelectMenuInteraction } from "discord.js";
 import { MessageFlags } from "discord.js";
+import { Fail } from "../../utils/embeds.js";
 import { BuildStep, FinishVerify } from "../../utils/verifyFlow.js";
 
 // The verify version of the menus, the custom id looks like verifyselect:<step>:<earlier answers>
@@ -30,10 +31,7 @@ const selectMenu: SelectMenu = {
 				break;
 			}
 			default:
-				await interaction.reply({
-					content: "Något gick fel, tryck på verifieringsknappen igen.",
-					flags: MessageFlags.Ephemeral,
-				});
+				await interaction.reply({ ...Fail("Något gick fel, tryck på verifieringsknappen igen."), flags: MessageFlags.Ephemeral });
 		}
 	},
 };

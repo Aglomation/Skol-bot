@@ -4,13 +4,15 @@ import type {
 	SlashCommandSubcommandBuilder,
 } from "discord.js";
 import {
-	MessageFlags,
 	PermissionFlagsBits,
 } from "discord.js";
+import { COLORS, Fail, Ok, Warn } from "../../../utils/embeds.js";
 import { SendLog } from "../../../utils/logChannel.js";
 import { AddModAction, GetActiveMute } from "../../../utils/moderationManager.js";
-import { CheckHierarchy, HasPermission } from "../../../utils/permissions.js";
+import { HasPermission } from "../../../utils/permissions.js";
 import { GetProfile } from "../../../utils/profileManager.js";
+import { ModDm, SendModDm } from "../moderation/shared.js";
+import { DeferForAnnounce, IsDenied } from "./shared.js";
 
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -28,29 +30,20 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 				.setRequired(true),
 		)
 		.addBooleanOption((option) =>
-			option 
+			option
 				.setName("announce")
-				.setDescription("Whether to send the ban command publicly or not")
+				.setDescription("Whether to send the unmute command publicly or not")
 				.setRequired(false)
 		);
 
 export default async function command(
 	interaction: ChatInputCommandInteraction
 ) {
-	if (interaction.options.getBoolean("announce")) {
-		await interaction.deferReply();
-	} else {
-		await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-	}
+	await DeferForAnnounce(interaction);
 	if (!interaction.guild) {
-		await interaction.editReply({
-			content: "This command can only be used in a server.",
-		});
+		await interaction.editReply(Fail("This command only works in a server."));
 		return;
 	}
-	// Ensure interaction.member is treated as a GuildMember to access permissions
-	const executor = interaction.member as GuildMember;
-
 	// a timeout is the moderate members permission, mute members is the voice mute
 	if (!(await HasPermission(interaction, PermissionFlagsBits.ModerateMembers))) return;
 
@@ -61,15 +54,11 @@ export default async function command(
 	// someone that left can still have a mute going, it is put back when they join, so this is how it is cleared
 	const profile = await GetProfile(user.id, interaction.guild.id);
 	if (!member && !GetActiveMute(profile)) {
-		await interaction.editReply("User is not in this server and has no active mute.");
+		await interaction.editReply(Warn("They aren't in the server and have no active mute."));
 		return;
 	}
 
-	const denied = member ? CheckHierarchy(executor, member) : null;
-	if (denied) {
-		await interaction.editReply(denied);
-		return;
-	}
+	if (await IsDenied(interaction, member)) return;
 
 	try {
 		await member?.timeout(
@@ -77,16 +66,12 @@ export default async function command(
 			`Unmuted by ${interaction.user.tag} for the reason: ${reason}`,
 		);
 
-		let dmSent = true;
-		await user
-			.send(
-				`## You have been unmuted in ${interaction.guild?.name}\n` +
-				`**Reason:** ${reason}\n\n` +
-				`You can talk again :D`,
-			)
-			.catch(() => {
-				dmSent = false;
-			});
+		const dmSent = await SendModDm(
+			user,
+			ModDm(COLORS.success, `🔊 Unmuted in ${interaction.guild.name}`, [
+				{ name: "Reason", value: reason },
+			], "You can talk again :D"),
+		);
 
 		// save it in the moderation history
 		const caseNumber = await AddModAction(user.id, interaction.guild.id, {
@@ -97,17 +82,16 @@ export default async function command(
 		});
 
 		await interaction.editReply(
-			`**${user.tag}** has been unmuted. (case #${caseNumber ?? "?"})` +
-				(caseNumber === null ? "\nI couldn't save the unmute in the database, so the history still says they are muted." : "") +
-				(member ? "" : "\nThey are not in the server, so they won't be muted when they join."),
+			(caseNumber === null ? Warn : Ok)(
+				`**${user.tag}** was unmuted. (case #${caseNumber ?? "?"})` +
+					(caseNumber === null ? "\nCouldn't save it, so their history still says muted." : "") +
+					(member ? "" : "\nNot in the server, they won't be muted when they join."),
+			),
 		);
 
 		await SendLog(interaction.client, interaction.guild.id, `${interaction.user.tag} has unmuted <@${user.id}> for the reason: ${reason} (case #${caseNumber ?? "?"})`);
-
 	} catch (err) {
 		console.error(err);
-		await interaction.editReply(
-			"I got an error while trying to unmute that user. Make sure my role is high enough (or my code is just bad).",
-		);
+		await interaction.editReply(Fail("Couldn't unmute them, check that my role is high enough."));
 	}
 };

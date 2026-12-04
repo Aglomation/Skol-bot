@@ -1,9 +1,9 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { EmbedBuilder, MessageFlags, PermissionFlagsBits } from "discord.js";
+import { EmbedBuilder } from "discord.js";
 import type { ModActionType } from "../../../utils/moderationManager.js";
 import { FlattenActions, GetActiveBan, GetActiveMute, GetModProfiles } from "../../../utils/moderationManager.js";
-import { HasPermission } from "../../../utils/permissions.js";
-import { TYPE_INFO } from "./shared.js";
+import { COLORS, Info } from "../../../utils/embeds.js";
+import { DAY_MS, StartLookup, TYPE_INFO } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -26,18 +26,17 @@ function TopList(counts: Map<string, number>, max = 5): string {
 export default async function command(
 	interaction: ChatInputCommandInteraction,
 ) {
-	if (!interaction.guild) return;
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-	if (!(await HasPermission(interaction, PermissionFlagsBits.ModerateMembers))) return;
+	const guild = await StartLookup(interaction);
+	if (!guild) return;
 
 	const days = interaction.options.getInteger("days") ?? 30;
-	const since = Date.now() - days * 24 * 60 * 60 * 1000;
+	const since = Date.now() - days * DAY_MS;
 
-	const profiles = await GetModProfiles(interaction.guild.id);
+	const profiles = await GetModProfiles(guild.id);
 	const entries = FlattenActions(profiles).filter((entry) => !entry.action.voided);
 
 	if (entries.length === 0) {
-		await interaction.editReply("There is no moderation history yet.");
+		await interaction.editReply(Info("No moderation history yet."));
 		return;
 	}
 
@@ -73,7 +72,7 @@ export default async function command(
 		.join("\n");
 
 	const embed = new EmbedBuilder()
-		.setTitle(`Moderation stats (last ${days} days)`)
+		.setTitle(`📊 Moderation stats (last ${days} days)`)
 		.addFields(
 			{ name: "Actions", value: counts },
 			{ name: "Active right now", value: `🔇 ${activeMutes} muted\n🔨 ${activeBans} banned`, inline: true },
@@ -81,7 +80,7 @@ export default async function command(
 			{ name: "Most active moderators", value: TopList(moderators) },
 			{ name: "Most actioned users", value: TopList(users) },
 		)
-		.setColor(0x5865F2)
+		.setColor(COLORS.info)
 		.setTimestamp();
 
 	await interaction.editReply({ embeds: [embed] });

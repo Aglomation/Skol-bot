@@ -1,5 +1,6 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags } from "discord.js";
+import { Fail, Ok } from "../../../utils/embeds.js";
 import { GetTempChannel, WithChannelOption } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -26,7 +27,7 @@ export default async function command(
 
 	const user = interaction.options.getUser("user", true);
 	if (user.bot) {
-		await interaction.editReply({ content: "Invalid user. Please provide a valid user." });
+		await interaction.editReply(Fail("Invalid user."));
 		return;
 	}
 
@@ -37,9 +38,9 @@ export default async function command(
 			Speak: true,
 		});
 
-		await interaction.editReply({ content: `<@${user.id}> has been invited to **<#${channel.id}>**.` });
+		await interaction.editReply(Ok(`📨 Invited <@${user.id}> to <#${channel.id}>`));
 	} catch (error) {
 		console.error("Failed to invite user to temporary channel:", error);
-		await interaction.editReply({ content: "An error occurred while trying to apply the setting." });
+		await interaction.editReply(Fail("I couldn't change that."));
 	}
 }

@@ -5,14 +5,15 @@ import { FindAllNonNullKeysConfig, GetServerConfig } from "../../utils/configMan
 import { GetDisplayName } from "../../utils/memberUtils.js";
 import { FindAllNonNullKeys } from "../../utils/profileManager.js";
 
+const ANNOUNCE_COLOR = 0xff0000;
 
-const formatBirthdayLine = (
-    guild: Guild | null, 
-    member: UserProfile, 
+const FormatBirthdayLine = (
+    guild: Guild | null,
+    member: UserProfile,
     currentYear: number
 ): string => {
     const name = GetDisplayName(guild, member.discordId);
-    const mention = `(<@${member.discordId}>)`; 
+    const mention = `(<@${member.discordId}>)`;
 
     // birthdays are saved as midnight UTC
     const birthdayDate = new Date((member.birthday as number) * 1000);
@@ -44,21 +45,22 @@ export async function AnnounceBirthdays(client: Client, guild: Guild, members: U
     const todaysBirthdays = members.filter((member) => !announced.has(`${guild.id}:${member.discordId}:${day}`));
     if (todaysBirthdays.length === 0) return;
 
+    // youngest first
     todaysBirthdays.sort((a, b) => {
         const yearA = new Date((a.birthday as number) * 1000)?.getUTCFullYear() || 0;
         const yearB = new Date((b.birthday as number) * 1000)?.getUTCFullYear() || 0;
-        return yearB - yearA; 
+        return yearB - yearA;
     });
 
-    const descriptionLines = todaysBirthdays.map(member => 
-        formatBirthdayLine(guild, member, today.year)
+    const descriptionLines = todaysBirthdays.map((member) =>
+        FormatBirthdayLine(guild, member, today.year)
     );
 
     const embed = new EmbedBuilder()
         .setTitle("🎉 Happy Birthday! 🎉")
         .setDescription(descriptionLines.join("\n"))
         .setFooter({ text: "Use /birthday set to set your birthday!" })
-        .setColor(0xff0000);
+        .setColor(ANNOUNCE_COLOR);
 
     const response = await birthdayChannel.send({
         embeds: [embed],
@@ -70,44 +72,48 @@ export async function AnnounceBirthdays(client: Client, guild: Guild, members: U
     response.react("🎉").catch(() => null);
 }
 
+// the members of the server whose birthday is today
+async function FindTodaysBirthdays(guild: Guild, today: ReturnType<typeof TodayInSweden>): Promise<UserProfile[]> {
+    const birthdayMembers = await FindAllNonNullKeys("birthday", guild.id);
+
+    const todaysBirthdays: UserProfile[] = [];
+    for (const member of birthdayMembers) {
+        const birthday = member.birthday as UserProfile["birthday"] | null;
+        if (birthday == null) continue;
+
+        const date = new Date(birthday * 1000);
+        if (!IsBirthdayOn({ month: date.getUTCMonth() + 1, day: date.getUTCDate() }, today)) continue;
+
+        // the member isn't always in the cache, and the name is taken from it
+        const inServer = await guild.members.fetch(member.discordId).catch(() => null);
+        if (inServer) todaysBirthdays.push(member);
+    }
+    return todaysBirthdays;
+}
+
 const repeating: Repeating = {
-	data: {
-		immediate: false,
-		repeating: true,
-		time: null,
-		clockTime: "00:00",
-	},
-	async execute(client: Client) {
-		const today = TodayInSweden();
+    data: {
+        immediate: false,
+        repeating: true,
+        time: null,
+        clockTime: "00:00",
+    },
+    async execute(client: Client) {
+        const today = TodayInSweden();
         const servers = await FindAllNonNullKeysConfig("birthdayChannel");
 
-        for (const server of servers){
+        for (const server of servers) {
             const guild = client.guilds.cache.get(server.id);
             if (!guild) continue;
 
             // one server failing must not stop the others from getting their messages
             try {
-                const birthdayMembers = await FindAllNonNullKeys("birthday", server.id);
-
-                const todaysBirthdays: UserProfile[] = [];
-                for (const member of birthdayMembers) {
-                    const birthday = member.birthday as UserProfile["birthday"] | null;
-                    if (birthday == null) continue;
-
-                    const date = new Date(birthday * 1000);
-                    if (!IsBirthdayOn({ month: date.getUTCMonth() + 1, day: date.getUTCDate() }, today)) continue;
-
-                    // the member isn't always in the cache, and the name is taken from it
-                    const inServer = await guild.members.fetch(member.discordId).catch(() => null);
-                    if (inServer) todaysBirthdays.push(member);
-                }
-
-                await AnnounceBirthdays(client, guild, todaysBirthdays);
+                await AnnounceBirthdays(client, guild, await FindTodaysBirthdays(guild, today));
             } catch (error) {
                 console.error(`Could not announce the birthdays in ${guild.id}:`, error);
             }
         }
-	},
+    },
 };
 
 export default repeating;

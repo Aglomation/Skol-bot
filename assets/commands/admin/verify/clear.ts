@@ -2,6 +2,7 @@ import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from 
 import { MessageFlags, PermissionFlagsBits } from "discord.js";
 import { GetServerConfig } from "../../../../utils/configManager.js";
 import { SendLog } from "../../../../utils/logChannel.js";
+import { Fail, Ok } from "../../../../utils/embeds.js";
 import { HasPermission } from "../../../../utils/permissions.js";
 import { GetProfileStrict, PROFILE_FAILED, UpdateProfile } from "../../../../utils/profileManager.js";
 
@@ -34,13 +35,13 @@ export default async function command(
         profile = await GetProfileStrict(user.id, interaction.guild.id);
     } catch (error) {
         console.error("Could not read the profile in /admin verify clear:", error);
-        await interaction.editReply("I couldn't read their profile, check the console.");
+        await interaction.editReply(Fail("Couldn't read their profile, check the console."));
         return;
     }
     if (profile?.email) {
         const saved = await UpdateProfile(user.id, interaction.guild.id, { email: null });
         if (saved === PROFILE_FAILED) {
-            await interaction.editReply("I couldn't clear the email, check the console.");
+            await interaction.editReply(Fail("Couldn't clear the email, check the console."));
             return;
         }
     }
@@ -48,7 +49,7 @@ export default async function command(
     // removes the verified role, and the teacher role since that came from the email
     const member = await interaction.guild.members.fetch(user.id).catch(() => null);
     if (!member) {
-        await interaction.editReply("Email cleared. They aren't in the server, so no roles were removed.");
+        await interaction.editReply(Ok(`Email cleared for **${user.tag}**. Not in the server, so no roles removed.`));
         await SendLog(interaction.client, interaction.guild.id, `<@${interaction.user.id}> cleared the email of <@${user.id}>, they aren't in the server.`);
         return;
     }
@@ -60,9 +61,7 @@ export default async function command(
 
     if (roleIds.length > 0) await member.roles.remove(roleIds);
     
-    await interaction.editReply({
-        content: "Email and verify roles cleared for the user.",
-    });
+    await interaction.editReply(Ok(`Email and verify roles cleared for **${user.tag}**.`));
 
     await SendLog(interaction.client, interaction.guild.id, `<@${interaction.user.id}> cleared the email and verify roles of <@${user.id}>.`);
 }

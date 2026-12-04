@@ -1,38 +1,40 @@
 import type { Guild } from "discord.js";
 import { FindAllNonNullKeys } from "./profileManager.js";
+import { GetSwedenParts } from "./swedenTime.js";
 
 export type BirthdayDate = { day: number; month: number; year: number };
+// the pink every birthday embed uses
+export const BIRTHDAY_COLOR = 0xff73b3;
+
 export type SortedBirthday = { user: UserProfile; birthday: BirthdayDate | null };
+
+// the date in Sweden at that moment
+const SwedenDate = (timestamp: number): BirthdayDate => {
+	const { year, month, day } = GetSwedenParts(timestamp);
+	return { year, month, day };
+};
 
 /**
  * Today in Sweden, it is the same date whatever timezone the server is in
  */
 export function TodayInSweden(now = new Date()): BirthdayDate {
-	const parts = new Intl.DateTimeFormat("en-CA", {
-		timeZone: "Europe/Stockholm",
-		year: "numeric",
-		month: "numeric",
-		day: "numeric",
-	}).formatToParts(now);
-	const get = (type: string) => Number(parts.find((part) => part.type === type)?.value);
-
-	return { year: get("year"), month: get("month"), day: get("day") };
+	return SwedenDate(now.getTime());
 }
 
 export function IsLeapYear(year: number): boolean {
 	return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
 }
 
-/**
- * A saved birthday as text, like 17 May 1990
- * Birthdays are saved as midnight UTC, discords <t:> times would show the day before for people west of that
- * @param timestamp Seconds
- */
 // a birthday saved without a year gets this year instead, it is a leap year so the 29th of February still works
 export const HIDDEN_YEAR = 1604;
 
 export const HasBirthYear = (birthday: { year: number }) => birthday.year !== HIDDEN_YEAR;
 
+/**
+ * A saved birthday as text, like 17 May 1990
+ * Birthdays are saved as midnight UTC, discords <t:> times would show the day before for people west of that
+ * @param timestamp Seconds
+ */
 export function FormatBirthday(timestamp: number): string {
 	const date = new Date(timestamp * 1000);
 
@@ -55,41 +57,15 @@ export function IsBirthdayOn(birthday: { month: number; day: number }, today: Bi
  * @returns null if nobody has set one
  */
 export const GetSortedBirthdays = async (guild: Guild): Promise<SortedBirthday[] | null> => {
-    const users = await FindAllNonNullKeys("birthday", guild.id);
+	const users = await FindAllNonNullKeys("birthday", guild.id);
+	if (users.length === 0) return null;
 
-    if (users.length === 0) return null;
-
-    return users
-        .map((user): SortedBirthday => {
-            const birthday = user.birthday as UserProfile["birthday"] | null;
-            if (birthday == null) return { user, birthday: null };
-
-            // Parse the timestamp into parts using Sweden's timezone
-            const parts = new Intl.DateTimeFormat("en-CA", {
-                timeZone: "Europe/Stockholm",
-                year: "numeric",
-                month: "numeric",
-                day: "numeric",
-            }).formatToParts(new Date(birthday * 1000));
-
-            const get = (type: string) => Number(parts.find((part) => part.type === type)?.value);
-
-            return {
-                user,
-                birthday: {
-                    year: get("year"),
-                    month: get("month"),
-                    day: get("day"),
-                },
-            };
-        })
-        .sort((a, b) => {
-            if (!a.birthday || !b.birthday) return 0;
-            if (a.birthday.month !== b.birthday.month) {
-                return a.birthday.month - b.birthday.month;
-            }
-            return a.birthday.day - b.birthday.day;
-        });
+	return users
+		.map((user): SortedBirthday => ({ user, birthday: user.birthday == null ? null : SwedenDate(user.birthday * 1000) }))
+		.sort((a, b) => {
+			if (!a.birthday || !b.birthday) return 0;
+			return a.birthday.month - b.birthday.month || a.birthday.day - b.birthday.day;
+		});
 };
 
 export type NextBirthdays = {

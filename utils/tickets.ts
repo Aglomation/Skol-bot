@@ -5,22 +5,27 @@ import {
 	ButtonBuilder,
 	ButtonStyle,
 	ChannelType,
-	Colors,
 	EmbedBuilder,
 	MessageFlags,
 	OverwriteType,
 	PermissionFlagsBits,
 } from "discord.js";
 import { GetServerConfig } from "./configManager.js";
+import { COLORS, Fail, Ok, Warn } from "./embeds.js";
 import { ExplainError } from "./errorText.js";
 import { SendLog, SendToChannel } from "./logChannel.js";
-
 
 export const TICKET_BUTTON_ID = "ticket";
 
 const MAX_CHANNELS_IN_CATEGORY = 50;
 
 const MAX_TRANSCRIPT_PAGES = 10;
+
+const TICKET_PING_ROLE = "1560617409998757992";
+
+// closing a ticket and opening a new one straight away would still ping the staff every time
+const CREATE_COOLDOWN_MS = 5 * 60 * 1000;
+const recentTickets = new Map<string, number>();
 
 // what the owner and the mods can do in a ticket
 const TICKET_PERMISSIONS = [
@@ -29,6 +34,14 @@ const TICKET_PERMISSIONS = [
 	PermissionFlagsBits.ReadMessageHistory,
 	PermissionFlagsBits.AttachFiles,
 	PermissionFlagsBits.EmbedLinks,
+];
+
+// what the bot needs in the category to make a ticket and set who can see it
+const BOT_CATEGORY_PERMISSIONS = [
+	PermissionFlagsBits.ViewChannel,
+	PermissionFlagsBits.SendMessages,
+	PermissionFlagsBits.ManageChannels,
+	PermissionFlagsBits.ManageRoles,
 ];
 
 /**
@@ -89,15 +102,20 @@ export function BuildTicketRows(claimed: boolean): ActionRowBuilder<ButtonBuilde
 	];
 }
 
+async function GetStaffRoles(guildId: string) {
+	return {
+		modRoleId: await GetServerConfig(guildId, "modRoleId"),
+		adminRoleId: await GetServerConfig(guildId, "adminRoleId"),
+	};
+}
+
 /**
  * Staff are the admins and the people with the mod or admin role of the server
  */
 export async function IsStaff(member: GuildMember): Promise<boolean> {
 	if (member.permissions.has(PermissionFlagsBits.Administrator)) return true;
 
-	const modRoleId = await GetServerConfig(member.guild.id, "modRoleId");
-	const adminRoleId = await GetServerConfig(member.guild.id, "adminRoleId");
-
+	const { modRoleId, adminRoleId } = await GetStaffRoles(member.guild.id);
 	return [modRoleId, adminRoleId].some((id) => !!id && member.roles.cache.has(id));
 }
 
@@ -144,44 +162,57 @@ export async function CreateTicket(interaction: ButtonInteraction): Promise<void
 	const categoryId = await GetServerConfig(guild.id, "ticketCategory");
 	const category = categoryId ? guild.channels.cache.get(categoryId) : undefined;
 	if (!category || category.type !== ChannelType.GuildCategory) {
-		await interaction.editReply("Tickets aren't set up in this server, please contact a moderator.");
+		await interaction.editReply(Fail("Tickets aren't set up here, contact a moderator."));
 		return;
 	}
 
 	const me = guild.members.me;
-	const needed = [
-		PermissionFlagsBits.ViewChannel,
-		PermissionFlagsBits.SendMessages,
-		PermissionFlagsBits.ManageChannels,
-		PermissionFlagsBits.ManageRoles,
-	];
-	if (!me || !category.permissionsFor(me).has(needed)) {
-		await interaction.editReply("I'm missing permissions in the ticket category, please contact an admin.");
+	if (!me || !category.permissionsFor(me).has(BOT_CATEGORY_PERMISSIONS)) {
+		await interaction.editReply(Fail("I'm missing permissions in the ticket category, contact an admin."));
 		return;
 	}
 
 	const user = interaction.user;
 
+	// one open ticket each, so nobody can fill the category and ping the staff over and over
+	const existing = guild.channels.cache.find(
+		(channel) => IsTicketChannel(channel, category.id) && GetTicketOwner(channel) === user.id && !IsTicketClosed(channel),
+	);
+	if (existing) {
+		await interaction.editReply(Warn(`You already have a ticket open: <#${existing.id}>`));
+		return;
+	}
+
+	const lastCreated = recentTickets.get(user.id) ?? 0;
+	if (Date.now() - lastCreated < CREATE_COOLDOWN_MS) {
+		await interaction.editReply(Warn(`You can open a new ticket <t:${Math.ceil((lastCreated + CREATE_COOLDOWN_MS) / 1000)}:R>.`));
+		return;
+	}
+
+	// taken before the channel is made, two fast presses would otherwise both get through
+	for (const [id, time] of recentTickets) {
+		if (Date.now() - time >= CREATE_COOLDOWN_MS) recentTickets.delete(id);
+	}
+	recentTickets.set(user.id, Date.now());
+
 	try {
 		if (guild.channels.cache.filter((channel) => channel.parentId === category.id).size >= MAX_CHANNELS_IN_CATEGORY) {
-			await interaction.editReply("There are too many tickets open right now, please contact an admin.");
+			recentTickets.delete(user.id);
+			await interaction.editReply(Fail("Too many tickets are open right now, contact an admin."));
 			return;
 		}
 
-		const modRoleId = await GetServerConfig(guild.id, "modRoleId");
-		const adminRoleId = await GetServerConfig(guild.id, "adminRoleId");
-
+		const { modRoleId, adminRoleId } = await GetStaffRoles(guild.id);
 		const staffRoleIds = [modRoleId, adminRoleId].filter(
 			(id): id is string => !!id && guild.roles.cache.has(id),
 		);
 
-		const displayName = (interaction.member as GuildMember | null)?.displayName ?? user.username;
-
+		// the username, not the nickname: it can't hold a | that would fake "| claimed:" or "| closed" in the topic
 		const channel = await guild.channels.create({
-			name: `ticket-${Slug(displayName)}`,
+			name: `ticket-${Slug(user.username)}`,
 			type: ChannelType.GuildText,
 			parent: category.id,
-			topic: `ticket:${user.id} | ${displayName.slice(0, 100)}`,
+			topic: `ticket:${user.id} | ${user.username}`,
 			permissionOverwrites: [
 				{ id: guild.roles.everyone.id, type: OverwriteType.Role, deny: [PermissionFlagsBits.ViewChannel] },
 				{ id: user.id, type: OverwriteType.Member, allow: TICKET_PERMISSIONS },
@@ -196,16 +227,17 @@ export async function CreateTicket(interaction: ButtonInteraction): Promise<void
 		});
 
 		// the staff get a ping, one role is enough
-		const pingRoleId = "1560617409998757992";
-		// const pingRoleId = [adminRoleId, modRoleId].find((id) => !!id && staffRoleIds.includes(id));
+		// the ticket ping role of the main server, other servers (or if it's deleted) ping their own staff role
+		const pingRoleId = guild.roles.cache.has(TICKET_PING_ROLE)
+			? TICKET_PING_ROLE
+			: [adminRoleId, modRoleId].find((id) => !!id && staffRoleIds.includes(id));
 
 		const embed = new EmbedBuilder()
 			.setTitle("🎫 Ticket")
-			.setColor(Colors.Blurple)
+			.setColor(COLORS.info)
 			.setDescription(
-				`Hi <@${user.id}>! Describe what you need help with and a staff member will answer as soon as they can.\n\n` +
-				`Moderators can't help with verification issues, administrators will take those.\n\n` +
-				`-# When the ticket is closed a copy of the messages is saved for the staff.`,
+				`Hi <@${user.id}>, describe what you need help with.\n` +
+				`-# Verification issues go to administrators. A copy of the messages is saved for the staff when it's closed.`,
 			);
 
 		await channel
@@ -218,11 +250,12 @@ export async function CreateTicket(interaction: ButtonInteraction): Promise<void
 			})
 			.catch((error) => console.error("Could not send the welcome message in a ticket:", error));
 
-		await interaction.editReply(`Your ticket has been created: <#${channel.id}>`);
+		await interaction.editReply(Ok(`Ticket created: <#${channel.id}>`));
 		await SendLog(interaction.client, guild.id, `<@${user.id}> opened a ticket: <#${channel.id}>`);
 	} catch (error) {
 		console.error("Could not create a ticket:", error);
-		await interaction.editReply("Something went wrong while making your ticket, please contact a moderator.").catch(() => null);
+		recentTickets.delete(user.id);
+		await interaction.editReply(Fail("Couldn't create your ticket, contact a moderator.")).catch(() => null);
 	}
 }
 
@@ -232,18 +265,13 @@ export async function CreateTicket(interaction: ButtonInteraction): Promise<void
 export async function CloseQuestion(guildId: string): Promise<string> {
 	const logChannelId = await GetServerConfig(guildId, "logChannel");
 
-	return (
-		"Are you sure you want to close this ticket? Nobody can write in it anymore, the staff can delete it afterwards." +
-		(logChannelId
-			? "\nA copy of the messages is saved for the staff."
-			: "\nThere is no log channel set, so no copy of the messages is saved.")
-	);
+	return "Close this ticket?" + (logChannelId ? "" : "\n-# No log channel is set, so no copy is saved.");
 }
 
 export function CloseConfirmRow(): ActionRowBuilder<ButtonBuilder> {
 	return new ActionRowBuilder<ButtonBuilder>().addComponents(
-		new ButtonBuilder().setCustomId(`${TICKET_BUTTON_ID}:confirm`).setLabel("Close ticket").setStyle(ButtonStyle.Danger),
-		new ButtonBuilder().setCustomId(`${TICKET_BUTTON_ID}:cancel`).setLabel("Cancel").setStyle(ButtonStyle.Secondary),
+		new ButtonBuilder().setCustomId(`${TICKET_BUTTON_ID}:confirm`).setLabel("Close ticket").setEmoji("🔒").setStyle(ButtonStyle.Danger),
+		new ButtonBuilder().setCustomId(`${TICKET_BUTTON_ID}:cancel`).setLabel("Cancel").setEmoji("✖️").setStyle(ButtonStyle.Secondary),
 	);
 }
 
@@ -305,8 +333,9 @@ function BuildRatingRow(guildId: string, claimerId: string | null): ActionRowBui
 }
 
 /**
- * Saves a copy of the messages in the log channel and deletes the ticket
- * The ticket is only deleted if the copy was saved, or if there is no log channel
+ * Saves a copy of the messages in the log channel, locks the ticket and renames it to closed-
+ * The channel itself is deleted later with the Delete ticket button
+ * The ticket is only closed if the copy was saved, or if there is no log channel
  * @returns Why it couldn't be closed, null if it was
  */
 export async function CloseTicket(channel: TextChannel, closedBy: User, reason?: string): Promise<string | null> {
@@ -337,9 +366,9 @@ export async function CloseTicket(channel: TextChannel, closedBy: User, reason?:
 		await channel.send({
 			embeds: [
 				new EmbedBuilder()
-					.setColor(Colors.Red)
-					.setTitle("Ticket closed")
-					.setDescription(`Closed by <@${closedBy.id}>. Nobody can write here anymore, the staff can delete the channel.`),
+					.setColor(COLORS.error)
+					.setTitle("🔒 Ticket closed")
+					.setDescription(`Closed by <@${closedBy.id}>.`),
 			],
 			components: BuildClosedRows(),
 			allowedMentions: { parse: [] },
@@ -350,11 +379,16 @@ export async function CloseTicket(channel: TextChannel, closedBy: User, reason?:
 		const canRate = !!logChannelId && !!ownerId;
 		if (ownerId && (ownerId !== closedBy.id || canRate)) {
 			const owner = await channel.client.users.fetch(ownerId).catch(() => null);
-			const why = reason ?? (ownerId === closedBy.id ? "You closed it." : `It was closed by ${closedBy.username}. If you still need help you can open a new one.`);
+			const why = reason ?? (ownerId === closedBy.id ? "You closed it." : `Closed by **${closedBy.username}**. Need more help? Open a new one.`);
 
 			await owner
 				?.send({
-					content: `## Your ticket in ${channel.guild.name} has been closed\n${why}${canRate ? "\n\nHow was the help? The staff can see who rated." : ""}`,
+					embeds: [
+						new EmbedBuilder()
+							.setColor(COLORS.neutral)
+							.setTitle(`🔒 Your ticket in ${channel.guild.name} was closed`)
+							.setDescription(`${why}${canRate ? "\n\nHow was the help?\n-# The staff can see who rated." : ""}`),
+					],
 					components: canRate ? [BuildRatingRow(channel.guild.id, claimerId)] : [],
 				})
 				.catch(() => null);

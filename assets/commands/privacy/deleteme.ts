@@ -14,6 +14,11 @@ import {
 import { GetServerConfig } from "../../../utils/configManager.js";
 import { RemoveUserFromLfg } from "../../../utils/lfg.js";
 import { DeletePersonalData } from "../../../utils/profileManager.js";
+import { COLORS, Fail, Info, Notice, Ok } from "../../../utils/embeds.js";
+
+const CONFIRM_ID = "privacy_deleteme_confirm";
+const CANCEL_ID = "privacy_deleteme_cancel";
+const CONFIRM_TIMEOUT_MS = 30000;
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
     subcommand
@@ -25,7 +30,7 @@ export default async function command(
 ) {
     if (!interaction.guild || !interaction.member) {
         await interaction.reply({
-            content: "This command can only be used in a server.",
+            ...Fail("This only works in a server."),
             flags: MessageFlags.Ephemeral,
         });
         return;
@@ -33,17 +38,22 @@ export default async function command(
 
     const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
-            .setCustomId("privacy_deleteme_confirm")
-            .setLabel("Confirm deletion")
+            .setCustomId(CONFIRM_ID)
+            .setLabel("Delete")
+            .setEmoji("🗑️")
             .setStyle(ButtonStyle.Danger),
         new ButtonBuilder()
-            .setCustomId("privacy_deleteme_cancel")
+            .setCustomId(CANCEL_ID)
             .setLabel("Cancel")
+            .setEmoji("✖️")
             .setStyle(ButtonStyle.Secondary),
     );
 
     await interaction.reply({
-        content: "Are you sure you want to delete your data? This action is irreversible and will remove your access to the server.",
+        content: "",
+        embeds: [
+            Notice("warning", "This can't be undone and removes your access to the server.", "Delete your data?").setColor(COLORS.error),
+        ],
         flags: MessageFlags.Ephemeral,
         components: [row],
     });
@@ -54,30 +64,30 @@ export default async function command(
     try {
         buttonInteraction = await message.awaitMessageComponent({
             componentType: ComponentType.Button,
-            time: 30000,
+            time: CONFIRM_TIMEOUT_MS,
             filter: (i) => i.user.id === interaction.user.id,
         });
     } catch {
         await interaction.editReply({
-            content: "Confirmation timed out.",
+            ...Info("Timed out, nothing was deleted."),
             components: [],
         });
         return;
     }
 
-        if (buttonInteraction.customId !== "privacy_deleteme_confirm") {
-            await buttonInteraction.update({
-                content: "Deletion request canceled.",
-                components: [],
-            });
-            return;
-        }
+    if (buttonInteraction.customId !== CONFIRM_ID) {
+        await buttonInteraction.update({
+            ...Info("Canceled, nothing was deleted."),
+            components: [],
+        });
+        return;
+    }
 
     // answering the button itself, otherwise discord shows "This interaction failed"
     await buttonInteraction.update({
-            content: "Attempting to delete your data. This may take a moment...",
-            components: [],
-        });
+        ...Info("Deleting your data..."),
+        components: [],
+    });
 
     try {
         // the access is removed first, if that fails nothing has been deleted yet
@@ -95,16 +105,19 @@ export default async function command(
         const keptHistory = await DeletePersonalData(interaction.user.id, interaction.guild.id);
         await RemoveUserFromLfg(interaction.client, interaction.guild.id, interaction.user.id);
         await interaction.editReply({
-            content: "Deletion request completed. Your data has been deleted and your access to the server has been revoked." +
-                (keptHistory ? "\nYour moderation history is kept as described in the privacy policy, contact an admin if you want it removed." : "") +
-                "\nTickets and the staff's log channels are not cleared automatically, contact an admin if you want that.",
+            ...Ok(
+                "Your data is deleted and your access removed." +
+                    (keptHistory ? "\n-# Moderation history is kept (see the privacy policy)." : "") +
+                    "\n-# Tickets and staff logs aren't cleared, ask an admin for that.",
+                "Data deleted",
+            ),
             components: [],
         });
     } catch (error) {
         console.error("Error occurred while handling deletion request:", error);
         await interaction.editReply({
-            content: "Something went wrong while deleting your data, please try again or contact an admin.",
+            ...Fail("Something went wrong, try again or contact an admin."),
             components: [],
         });
     }
-        }
+}

@@ -1,5 +1,6 @@
 import type { ButtonInteraction, GuildMember } from "discord.js";
 import { EmbedBuilder, MessageFlags } from "discord.js";
+import { COLORS, Fail, Info, Ok, Warn } from "../../utils/embeds.js";
 import { ExplainError } from "../../utils/errorText.js";
 import { SendLog } from "../../utils/logChannel.js";
 import {
@@ -21,7 +22,7 @@ const button: Button = {
 	},
 	async execute(interaction: ButtonInteraction) {
 		if (!interaction.guild) {
-			await interaction.reply({ content: "This button can only be used in a server.", flags: MessageFlags.Ephemeral });
+			await interaction.reply({ ...Fail("This button only works in a server."), flags: MessageFlags.Ephemeral });
 			return;
 		}
 
@@ -34,52 +35,54 @@ const button: Button = {
 		}
 
 		// the other buttons are in a ticket, the owner and the staff can use them
+		// only the staff can delete, and a closed ticket can still be deleted
 		const member = interaction.member as GuildMember;
-		const ticket = await GetTicketForMember(interaction.guild, interaction.channelId, member, action === "delete", action === "delete");
+		const isDelete = action === "delete";
+		const ticket = await GetTicketForMember(interaction.guild, interaction.channelId, member, isDelete, isDelete);
 
 		if (typeof ticket === "string") {
-			if (action === "confirm" || action === "cancel") await interaction.update({ content: ticket, components: [] });
-			else await interaction.reply({ content: ticket, flags: MessageFlags.Ephemeral });
+			if (action === "confirm" || action === "cancel") await interaction.update({ ...Fail(ticket), components: [] });
+			else await interaction.reply({ ...Fail(ticket), flags: MessageFlags.Ephemeral });
 			return;
 		}
 
 		switch (action) {
 			case "close":
 				await interaction.reply({
-					content: await CloseQuestion(interaction.guild.id),
+					...Warn(await CloseQuestion(interaction.guild.id)),
 					components: [CloseConfirmRow()],
 					flags: MessageFlags.Ephemeral,
 				});
 				break;
 			case "confirm": {
-				await interaction.update({ content: "Closing the ticket...", components: [] });
+				await interaction.update({ ...Info("Closing the ticket..."), components: [] });
 
 				const error = await CloseTicket(ticket, interaction.user);
-				await interaction.editReply({ content: error ?? "The ticket is closed." }).catch(() => null);
+				await interaction.editReply(error ? Fail(error) : Ok("Ticket closed.")).catch(() => null);
 				break;
 			}
 			case "delete": {
-				await interaction.reply({ content: "Deleting the ticket...", flags: MessageFlags.Ephemeral });
+				await interaction.reply({ ...Info("Deleting the ticket..."), flags: MessageFlags.Ephemeral });
 
 				try {
 					await ticket.delete(`Ticket deleted by ${interaction.user.username}`);
 					await SendLog(interaction.client, interaction.guild.id, `Ticket **${ticket.name}** was deleted by <@${interaction.user.id}>.`);
 				} catch (error) {
-					await interaction.editReply(`I couldn't delete it: ${ExplainError(error)}`);
+					await interaction.editReply(Fail(`Couldn't delete it: ${ExplainError(error)}`));
 				}
 				break;
 			}
 			case "cancel":
-				await interaction.update({ content: "The ticket stays open.", components: [] });
+				await interaction.update({ ...Info("The ticket stays open."), components: [] });
 				break;
 			case "claim": {
 				const claimer = GetTicketClaimer(ticket);
 				if (!(await IsStaff(member))) {
-					await interaction.reply({ content: "Only the staff can do that.", flags: MessageFlags.Ephemeral });
+					await interaction.reply({ ...Fail("Only the staff can do that."), flags: MessageFlags.Ephemeral });
 					break;
 				}
 				if (claimer && claimer !== member.id) {
-					await interaction.reply({ content: `<@${claimer}> is already handling this ticket.`, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+					await interaction.reply({ ...Warn(`<@${claimer}> is already handling this ticket.`), flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
 					break;
 				}
 
@@ -89,7 +92,7 @@ const button: Button = {
 				try {
 					await SetTicketClaimer(ticket, claiming ? member.id : null);
 				} catch (error) {
-					await interaction.followUp({ content: `I couldn't change that: ${ExplainError(error)}`, flags: MessageFlags.Ephemeral });
+					await interaction.followUp({ ...Fail(`Couldn't change that: ${ExplainError(error)}`), flags: MessageFlags.Ephemeral });
 					break;
 				}
 
@@ -100,14 +103,18 @@ const button: Button = {
 				});
 				await ticket
 					.send({
-						content: claiming ? `✋ <@${member.id}> will help with this ticket.` : `<@${member.id}> is no longer handling this ticket.`,
+						embeds: [
+							new EmbedBuilder()
+								.setColor(claiming ? COLORS.success : COLORS.neutral)
+								.setDescription(claiming ? `✋ <@${member.id}> will help with this ticket.` : `<@${member.id}> is no longer handling this ticket.`),
+						],
 						allowedMentions: { parse: [] },
 					})
 					.catch(() => null);
 				break;
 			}
 			default:
-				await interaction.reply({ content: "Unknown button.", flags: MessageFlags.Ephemeral });
+				await interaction.reply({ ...Fail("Unknown button."), flags: MessageFlags.Ephemeral });
 		}
 	},
 };

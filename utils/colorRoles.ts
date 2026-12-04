@@ -1,5 +1,6 @@
 import type { Guild, GuildMember, Role } from "discord.js";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, StringSelectMenuBuilder } from "discord.js";
+import { COLORS } from "./embeds.js";
 
 export type ColorOption = {
 	roleId: string;
@@ -10,12 +11,13 @@ export type ColorOption = {
 export type ColorChoice = ColorOption | "none";
 export type ColorResult = "ok" | "gone" | "missing-permission" | "failed";
 export type ColorRoles = { separator: Role; options: ColorOption[] };
+type PickerRow = ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>;
 
 export const COLOR_SELECT_ID = "colorselect";
 export const COLOR_BUTTON_ID = "color";
 
+// a menu holds 25 options, one of them is "Ingen färg"
 const MAX_COLORS = 24;
-const EMBED_COLOR = 0x87ceeb;
 
 const COLOR_HEADER = /^-{3,}\s*(colou?rs?|färg(er)?)\s*-{3,}$/i;
 const SEPARATOR = /^-{3,}[^{}]*-{3,}$/;
@@ -35,14 +37,13 @@ export function GetColorRoles(guild: Guild): ColorRoles | null {
 	const options: ColorOption[] = [];
 	for (const role of roles.slice(start + 1)) {
 		const name = role.name.trim();
-		const color = role.colors.primaryColor;
 		if (SEPARATOR.test(name)) break;
 
 		const label = name.match(LABEL)?.[1].trim();
 
-		// Safety check to make sure said color role doesnt have any perms
+		// anyone can pick a color, so a role with permissions (or a bot role) would hand those out
 		if (!label || role.managed || role.permissions.bitfield !== 0n) continue;
-		options.push({ roleId: role.id, label: label.slice(0, 100), hex: color });
+		options.push({ roleId: role.id, label: label.slice(0, 100), hex: role.colors.primaryColor });
 	}
 
 	if (options.length === 0) return null;
@@ -96,14 +97,14 @@ export function BuildColorPicker(colors: ColorRoles, current: ColorOption | null
 	const shownHex = shown ? (shown.hex === 0xffffff ? 0xfffffe : shown.hex) : null;
 	const overview = colors.options.map((option) => `**${option.label}** \`${HexText(option.hex)}\``).join("\n");
 
-	let text = `Din nuvarande färg: ${current ? `**${current.label}**` : "ingen"}\n ⬅️ Förhandsvisning av färgen du valt.`;
-	if (preview === "none") text = "Vill du ta bort din färg?";
-	else if (preview) text = `⬅️ **${preview.label}** \`${HexText(preview.hex)}\`\nTryck på **Använd** för att välja den.`;
+	let text = `⬅️ Nuvarande: ${current ? `**${current.label}**` : "ingen"}`;
+	if (preview === "none") text = "Ta bort din färg?";
+	else if (preview) text = `⬅️ **${preview.label}** \`${HexText(preview.hex)}\``;
 
 	const embed = new EmbedBuilder()
-		.setTitle("Välj din färg")
+		.setTitle("🎨 Välj din färg")
 		.setDescription(`${overview}\n\n${text}`)
-		.setColor(shownHex ?? EMBED_COLOR);
+		.setColor(shownHex ?? COLORS.sky);
 
 	const selected = preview ?? current;
 	const menu = new StringSelectMenuBuilder()
@@ -119,36 +120,31 @@ export function BuildColorPicker(colors: ColorRoles, current: ColorOption | null
 			{ label: "Ingen färg", value: "none", description: "Ta bort din färg", default: selected === "none" },
 		);
 
-	const rows: ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>[] = [
-		new ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>().addComponents(menu),
-	];
-
-	if (preview !== null) {
-		const key = preview === "none" ? "none" : preview.roleId;
-		rows.push(
-			new ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>().addComponents(
+	// while a color is previewed it can be applied or cancelled, otherwise all colors can be shown
+	const buttons =
+		preview !== null
+			? [
 				new ButtonBuilder()
-					.setCustomId(`${COLOR_BUTTON_ID}:apply:${key}`)
+					.setCustomId(`${COLOR_BUTTON_ID}:apply:${preview === "none" ? "none" : preview.roleId}`)
 					.setLabel(preview === "none" ? "Ta bort färg" : "Använd")
-					.setStyle(preview === "none" ? ButtonStyle.Danger : ButtonStyle.Success),
-				new ButtonBuilder().setCustomId(`${COLOR_BUTTON_ID}:cancel`).setLabel("Avbryt").setStyle(ButtonStyle.Secondary),
-			),
-		);
-	} else {
-		rows.push(
-			new ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>().addComponents(
-				new ButtonBuilder().setCustomId(`${COLOR_BUTTON_ID}:preview`).setLabel("Visa alla färger").setStyle(ButtonStyle.Primary).setEmoji("🔍"),
-			),
-		);
-	}
+					.setStyle(preview === "none" ? ButtonStyle.Danger : ButtonStyle.Success)
+					.setEmoji(preview === "none" ? "🗑️" : "✅"),
+				new ButtonBuilder().setCustomId(`${COLOR_BUTTON_ID}:cancel`).setLabel("Avbryt").setStyle(ButtonStyle.Secondary).setEmoji("✖️"),
+			]
+			: [new ButtonBuilder().setCustomId(`${COLOR_BUTTON_ID}:preview`).setLabel("Visa alla färger").setStyle(ButtonStyle.Primary).setEmoji("🔍")];
+
+	const rows: PickerRow[] = [
+		new ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>().addComponents(menu),
+		new ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>().addComponents(...buttons),
+	];
 
 	return { embeds: [embed], components: rows };
 }
 
 export function BuildColorDone(color: ColorOption | null) {
 	const embed = new EmbedBuilder()
-		.setColor(color && color.hex !== 0 ? color.hex : EMBED_COLOR)
-		.setDescription(color ? `Din färg är nu **${color.label}**.` : "Din färg är borttagen.");
+		.setColor(color && color.hex !== 0 ? color.hex : COLORS.sky)
+		.setDescription(color ? `🎨 Din färg är nu **${color.label}**.` : "🗑️ Din färg är borttagen.");
 
 	return { embeds: [embed], components: [] };
 }

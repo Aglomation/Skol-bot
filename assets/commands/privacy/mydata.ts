@@ -3,8 +3,12 @@ import type {
     SlashCommandSubcommandBuilder,
 } from "discord.js";
 
-import { AttachmentBuilder, MessageFlags } from "discord.js";
+import { AttachmentBuilder, EmbedBuilder, MessageFlags } from "discord.js";
+import { COLORS, Info, Warn } from "../../../utils/embeds.js";
 import { GetProfile } from "../../../utils/profileManager.js";
+
+// discord only allows 2000 characters in a message, the moderation history can be longer than that
+const MAX_INLINE_JSON = 1800;
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
     subcommand
@@ -22,9 +26,7 @@ export default async function command(
     const profile = await GetProfile(userId, guildId);
 
     if (!profile) {
-        await interaction.editReply({
-            content: "No data found for your user ID.",
-        });
+        await interaction.editReply(Warn("No data saved about you."));
         return;
     }
 
@@ -39,16 +41,19 @@ export default async function command(
     };
     const json = JSON.stringify(data, null, 2);
 
-    // discord only allows 2000 characters in a message, the moderation history can be longer than that
-    if (json.length > 1800) {
+    if (json.length > MAX_INLINE_JSON) {
         await interaction.editReply({
-            content: "Your raw data is too long for a message, here it is as a file:",
+            ...Info("Too long for a message, here's the file.", "Your data"),
             files: [new AttachmentBuilder(Buffer.from(json), { name: "mydata.json" })],
         });
         return;
     }
 
-    await interaction.editReply({
-        content: `Your raw data:\n\`\`\`json\n${json}\n\`\`\``,
-    });
+    const embed = new EmbedBuilder()
+        .setTitle("📄 Your data")
+        .setColor(COLORS.info)
+        .setThumbnail(interaction.user.displayAvatarURL())
+        .setDescription(`\`\`\`json\n${json}\n\`\`\``);
+
+    await interaction.editReply({ embeds: [embed] });
 }

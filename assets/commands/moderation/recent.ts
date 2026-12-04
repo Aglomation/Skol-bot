@@ -1,9 +1,9 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { EmbedBuilder, MessageFlags, PermissionFlagsBits } from "discord.js";
+import { EmbedBuilder } from "discord.js";
 import type { ModActionType } from "../../../utils/moderationManager.js";
 import { FlattenActions, GetModProfiles } from "../../../utils/moderationManager.js";
-import { HasPermission } from "../../../utils/permissions.js";
-import { FormatAction, MakePages, SendPages, TYPE_CHOICES } from "./shared.js";
+import { COLORS, Info } from "../../../utils/embeds.js";
+import { DAY_MS, FormatAction, MakePages, PageFooter, SendPages, StartLookup, TYPE_CHOICES } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -34,16 +34,15 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 export default async function command(
 	interaction: ChatInputCommandInteraction,
 ) {
-	if (!interaction.guild) return;
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-	if (!(await HasPermission(interaction, PermissionFlagsBits.ModerateMembers))) return;
+	const guild = await StartLookup(interaction);
+	if (!guild) return;
 
 	const type = interaction.options.getString("type") as ModActionType | null;
 	const moderator = interaction.options.getUser("moderator");
 	const days = interaction.options.getInteger("days") ?? 30;
-	const since = Date.now() - days * 24 * 60 * 60 * 1000;
+	const since = Date.now() - days * DAY_MS;
 
-	const profiles = await GetModProfiles(interaction.guild.id, type ? [type] : undefined);
+	const profiles = await GetModProfiles(guild.id, type ? [type] : undefined);
 
 	// newest first, only the latest 100 so it doesnt turn into a wall of pages
 	const entries = FlattenActions(profiles)
@@ -54,7 +53,7 @@ export default async function command(
 		.slice(0, 100);
 
 	if (entries.length === 0) {
-		await interaction.editReply(`No moderation actions in the last ${days} days with those filters.`);
+		await interaction.editReply(Info(`No actions in the last **${days}** days with those filters.`));
 		return;
 	}
 
@@ -62,9 +61,9 @@ export default async function command(
 
 	await SendPages(interaction, pages, (text, page, total) =>
 		new EmbedBuilder()
-			.setTitle("Recent moderation actions")
+			.setTitle("🕒 Recent moderation actions")
 			.setDescription(text)
-			.setColor(0x5865F2)
-			.setFooter({ text: `Page ${page + 1}/${total} • ${entries.length} entries • last ${days} days` }),
+			.setColor(COLORS.info)
+			.setFooter({ text: PageFooter(page, total, `${entries.length} entries`, `last ${days} days`) }),
 	);
 }

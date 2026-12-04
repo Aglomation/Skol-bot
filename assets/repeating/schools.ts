@@ -9,10 +9,11 @@ interface UnitsResponsePartial {
 }
 
 type SchoolData = Record<string, { id: string; studentCount: number }>;
+type UnitCodes = { schoolUnitCode: number; medieGymnasietSchoolUnitCode?: number };
 
 // The unit codes from skolverket, the keys are the same as in CITIES (utils/verifyOptions.ts)
 // The name and the role id come from there so a city only has to be changed in one place
-const UNIT_CODES: Record<string, { schoolUnitCode: number; medieGymnasietSchoolUnitCode?: number }> = {
+const UNIT_CODES: Record<string, UnitCodes> = {
 	bor: { schoolUnitCode: 86888278 },
 	got: { schoolUnitCode: 53231578 },
 	hal: { schoolUnitCode: 47264019 },
@@ -29,7 +30,9 @@ const UNIT_CODES: Record<string, { schoolUnitCode: number; medieGymnasietSchoolU
 	ore: { schoolUnitCode: 94207720 },
 };
 
-const CACHE_FILE = "./cache/schools.json";
+const CACHE_DIR = "./cache";
+const CACHE_FILE = `${CACHE_DIR}/schools.json`;
+const REQUEST_TIMEOUT_MS = 15000;
 
 const repeating: Repeating = {
 	data: {
@@ -39,11 +42,12 @@ const repeating: Repeating = {
 		clockTime: "00:00",
 	},
 	async execute(_client: Client) {
+		// it also runs on start, a cache from earlier is good enough until midnight
 		if (fs.existsSync(CACHE_FILE) && new Date().getHours() !== 0) return;
 
-		const schoolData = await getAllSchoolData();
+		const schoolData = await GetAllSchoolData();
 
-		fs.mkdirSync("./cache", { recursive: true });
+		fs.mkdirSync(CACHE_DIR, { recursive: true });
 
 		// written to another file first and then renamed, so /stats never reads half of it
 		fs.writeFileSync(`${CACHE_FILE}.tmp`, JSON.stringify(schoolData, null, 4));
@@ -51,7 +55,7 @@ const repeating: Repeating = {
 	},
 };
 
-function loadOldData(): SchoolData {
+function LoadOldData(): SchoolData {
 	try {
 		return JSON.parse(fs.readFileSync(CACHE_FILE, "utf-8")) as SchoolData;
 	} catch {
@@ -59,15 +63,15 @@ function loadOldData(): SchoolData {
 	}
 }
 
-async function getAllSchoolData(): Promise<SchoolData> {
-	const oldData = loadOldData();
+async function GetAllSchoolData(): Promise<SchoolData> {
+	const oldData = LoadOldData();
 	const schoolData: SchoolData = {};
 
 	for (const city of CITIES) {
 		const codes = UNIT_CODES[city.key];
 		if (!codes || !city.roleId) continue;
 
-		const studentCount = await getSchoolData(codes);
+		const studentCount = await GetPupilCount(codes);
 		schoolData[city.label] = {
 			id: city.roleId,
 			// if skolverket didn't answer, the old number is better than a 0 that makes the stats look empty
@@ -82,29 +86,30 @@ async function getAllSchoolData(): Promise<SchoolData> {
  * The number of pupils at a school unit
  * @returns null if skolverket couldn't be reached
  */
-async function fetchPupils(schoolUnitCode: number): Promise<number | null> {
+async function FetchPupils(schoolUnitCode: number): Promise<number | null> {
 	try {
 		const response = await axios.get(
 			`https://api.skolverket.se/planned-educations/v4/school-units/${schoolUnitCode}/statistics/gy`,
-			{ timeout: 15000 },
+			{ timeout: REQUEST_TIMEOUT_MS },
 		);
 
 		const data = response.data?.body?.totalNumberOfPupils?.[0] as UnitsResponsePartial | undefined;
 		if (!data) return null;
 		if (data.valueType !== "EXISTS") return 0;
 
-				const numericValue = parseInt(data.value.replace(/\D/g, ""), 10);
+		const numericValue = parseInt(data.value.replace(/\D/g, ""), 10);
 		return Number.isNaN(numericValue) ? 0 : numericValue;
 	} catch (error) {
 		console.error(`Error fetching schooldata for ${schoolUnitCode}:`, error);
 		return null;
 	}
-	}
+}
 
-async function getSchoolData(codes: { schoolUnitCode: number; medieGymnasietSchoolUnitCode?: number }): Promise<number | null> {
-	const main = await fetchPupils(codes.schoolUnitCode);
+// a city can also have a media school unit, its pupils count for the same city
+async function GetPupilCount(codes: UnitCodes): Promise<number | null> {
+	const main = await FetchPupils(codes.schoolUnitCode);
 	const media = codes.medieGymnasietSchoolUnitCode
-		? await fetchPupils(codes.medieGymnasietSchoolUnitCode)
+		? await FetchPupils(codes.medieGymnasietSchoolUnitCode)
 		: 0;
 
 	if (main === null || media === null) return null;

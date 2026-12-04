@@ -1,70 +1,66 @@
-import fs from "node:fs/promises";
-import path from "node:path";
 import axios from "axios";
 import * as cheerio from "cheerio";
 import type { ButtonInteraction } from "discord.js";
 import { EmbedBuilder, MessageFlags } from "discord.js";
-import type { PolisenEvent } from "../repeating/polisen.js";
-import { GetEventTime, ParsePolisenTime } from "../repeating/polisen.js";
+import { Fail } from "../../utils/embeds.js";
+import { GetEventTime, IsEventPath, LoadPolisenCache, POLISEN_BASE_URL, POLISEN_ICON_URL, ParsePolisenTime } from "../repeating/polisen.js";
 
-const CACHE_DIR = "./cache";
-const CACHE_FILE = path.join(CACHE_DIR, "polisen.json");
+const POLICE_BLUE = 0x005293;
+const REQUEST_TIMEOUT_MS = 15000;
 
-type PolisenEventType = { lastUpdated: string | null ; mainContent: string; writer: string };
+// the description can hold 4096 characters, the most of any part of an embed
+const MAX_DESCRIPTION_LENGTH = 4000;
 
-async function loadCache(): Promise<Map<number, PolisenEvent>> {
-    try {
-        await fs.mkdir(CACHE_DIR, { recursive: true });
-        const data = await fs.readFile(CACHE_FILE, "utf-8");
-        const parsedData = JSON.parse(data);
-        return new Map(parsedData.map((item: PolisenEvent) => [item.id, item]));
-    } catch {
-        return new Map(); // Return empty map if file doesn't exist or is invalid
-    }
-}
+// a short line with a time in it is an update heading ("Uppdatering 14.30"), not part of the text
+const MAX_HEADING_LENGTH = 20;
+const UPDATE_HEADING_REGEX = /(?:Uppdatering(?:\s+\d{1,2}[:.]\d{2})?:?|\b\d{1,2}[:.]\d{2}\b)/i;
+
+const BROWSER_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:148.0) Gecko/20100101 Firefox/148.0",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Accept-Encoding": "gzip, deflate, br",
+    "Cache-Control": "no-cache",
+    "Pragma": "no-cache",
+    "Upgrade-Insecure-Requests": "1",
+    "Sec-Fetch-Dest": "document",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Site": "none",
+    "Sec-Fetch-User": "?1",
+};
+
+type EventDetails = { lastUpdated: string | null; mainContent: string; writer: string };
 
 /**
  * Scrapes the individual event article for updates and details.
  */
-async function scrapeEventDetails(url: string): Promise<{ lastUpdated: string | null ; mainContent: string; writer: string }> {
-    const { data } = await axios.get(`https://polisen.se${url}`, {
-        timeout: 15000,
-        headers: {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:148.0) Gecko/20100101 Firefox/148.0",
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            "Accept-Language": "en-US,en;q=0.9",
-            "Accept-Encoding": "gzip, deflate, br",
-            "Cache-Control": "no-cache",
-            "Pragma": "no-cache",
-            "Upgrade-Insecure-Requests": "1",
-            "Sec-Fetch-Dest": "document",
-            "Sec-Fetch-Mode": "navigate",
-            "Sec-Fetch-Site": "none",
-            "Sec-Fetch-User": "?1",
-        },
+async function ScrapeEventDetails(url: string): Promise<EventDetails> {
+    const { data } = await axios.get(`${POLISEN_BASE_URL}${url}`, {
+        timeout: REQUEST_TIMEOUT_MS,
+        headers: BROWSER_HEADERS,
     });
     const $ = cheerio.load(data);
-    const contentDiv = $('div.event-page.editorial-content').eq(0);
+    const contentDiv = $("div.event-page.editorial-content").eq(0);
 
-    const lastUpdated = contentDiv.
-        find('span.text')
-            .first()
-            .text()
-            .trim() || null;
+    const lastUpdated = contentDiv
+        .find("span.text")
+        .first()
+        .text()
+        .trim() || null;
 
-    const mainContent = contentDiv.
-        find('div.text-body.editorial-html')
-            .first()
-            .text()
-            .trim() || "No additional details provided.";
+    const mainContent = contentDiv
+        .find("div.text-body.editorial-html")
+        .first()
+        .text()
+        .trim() || "No additional details provided.";
 
-    const writer = contentDiv.
-        find('div.page-meta-data')
-            .first()
-            .find('dd')
-                .first()
-                .text()
-                .trim() || "Okänd";
+    const writer = contentDiv
+        .find("div.page-meta-data")
+        .first()
+        .find("dd")
+        .first()
+        .text()
+        .trim() || "Okänd";
 
     return { lastUpdated, mainContent, writer };
 }
@@ -72,67 +68,60 @@ async function scrapeEventDetails(url: string): Promise<{ lastUpdated: string | 
 /**
  * Formats the raw scraped text to make it readable for Discord embeds.
  */
-const formatMainContent = (text: string) => {
+function FormatMainContent(text: string): string {
     if (!text) return "";
-    let formatted = text.replace(/([^\n])\n([^\n])/g, "$1\n\n$2");
 
-    // 2. Process line-by-line to catch updates and timestamps
-    formatted = formatted
+    // single line breaks become blank lines, so the paragraphs are easier to tell apart
+    const spaced = text.replace(/([^\n])\n([^\n])/g, "$1\n\n$2");
+
+    return spaced
         .split("\n")
         .map((line) => {
             const trimmed = line.trim();
             if (!trimmed) return line;
-
-            const timeRegex = /(?:Uppdatering(?:\s+\d{1,2}[:.]\d{2})?:?|\b\d{1,2}[:.]\d{2}\b)/i;
-            if (trimmed.length < 20 && timeRegex.test(trimmed)) {
-                return `📝 **${trimmed}**`;
-            }
-
+            if (trimmed.length < MAX_HEADING_LENGTH && UPDATE_HEADING_REGEX.test(trimmed)) return `📝 **${trimmed}**`;
             return line;
         })
         .join("\n");
+}
 
-    return formatted
-
-};
-
-const truncateText = (text: string, maxLength: number) => {
+function TruncateText(text: string, maxLength: number): string {
     if (!text) return "";
     return text.length > maxLength ? `${text.substring(0, maxLength - 3)}...` : text;
-};
+}
 
 const button: Button = {
     data: {
         customId: "poliseninfo",
     },
-    async execute(
-        interaction: ButtonInteraction,
-    ): Promise<void> {
-		await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    async execute(interaction: ButtonInteraction): Promise<void> {
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-		const id = parseInt(interaction.customId.split(":")[1], 10) || null;
-		if (!id) {
-			await interaction.editReply({
-				content: "Invalid page number.",
-			});
-			return;
-		}
-        const database = await loadCache();
-        const event = database.get(id);
-        if (!event) {
-            await interaction.editReply({
-                content: "Event not found in local database, erm contact Vera.",
-            });
+        const id = parseInt(interaction.customId.split(":")[1], 10) || null;
+        if (!id) {
+            await interaction.editReply(Fail("Invalid event."));
             return;
         }
 
-		// webscrape the page for more info
-        let details: PolisenEventType;
+        const event = (await LoadPolisenCache()).find((cached) => cached.id === id);
+        if (!event) {
+            await interaction.editReply(Fail("Event not found, contact Vera."));
+            return;
+        }
+
+        // the url comes from the api, it is only ever fetched as a path on polisen.se
+        if (!IsEventPath(event.url)) {
+            await interaction.editReply(Fail("This event has no page on **polisen.se**."));
+            return;
+        }
+
+        // the api only has a summary, the rest is on the event page
+        let details: EventDetails;
         try {
-            details = await scrapeEventDetails(event.url);
+            details = await ScrapeEventDetails(event.url);
         } catch (error) {
             console.error("Could not get the polisen.se page:", error);
-            await interaction.editReply({ content: "Couldn't get the page from polisen.se right now, try again later." });
+            await interaction.editReply(Fail("Couldn't reach **polisen.se**, try again later."));
             return;
         }
         const { lastUpdated, mainContent, writer } = details;
@@ -141,27 +130,25 @@ const button: Button = {
         const time = GetEventTime(event);
 
         const embed = new EmbedBuilder()
-            
             .setTitle(event.name)
-            .setURL(`https://polisen.se${event.url}`)
-            // Put main content in the description to utilize the 4096 char limit
-            .setDescription(truncateText(formatMainContent(mainContent), 4000))
+            .setURL(`${POLISEN_BASE_URL}${event.url}`)
+            .setDescription(TruncateText(FormatMainContent(mainContent), MAX_DESCRIPTION_LENGTH))
             .addFields(
                 { name: "Typ", value: event.type, inline: true },
                 { name: "Plats", value: `[${event.location.name}](https://www.google.com/maps/search/${encodeURIComponent(event.location.name)})`, inline: true },
                 { name: "Tid", value: time ? `<t:${Math.floor(time.getTime() / 1000)}:R>` : "Okänd", inline: true },
                 { name: "Skribent", value: writer || "Okänd", inline: true },
             )
-            .setColor(0x005293)
-            .setFooter({ 
+            .setColor(POLICE_BLUE)
+            .setFooter({
                 text: `${lastUpdated ? lastUpdated : "Polisen.se"} ・ Publicerad`,
-                iconURL: "https://polisen.se/images/icons/favicon-32x32.png"
+                iconURL: POLISEN_ICON_URL,
             })
             .setTimestamp(ParsePolisenTime(event.datetime));
 
-        // Actually send the embed instead of dumping raw text
+        // null clears text from an earlier version of the reply
         await interaction.editReply({
-            content: null, // Clear out any previous text
+            content: null,
             embeds: [embed],
         });
     },

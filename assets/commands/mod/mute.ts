@@ -1,23 +1,32 @@
 import type {
 	ChatInputCommandInteraction,
 	GuildMember,
-	GuildTextBasedChannel,
 	SlashCommandSubcommandBuilder,
-	TextChannel,
 } from "discord.js";
 import {
-	MessageFlags,
 	PermissionFlagsBits,
 } from "discord.js";
+import { COLORS, Fail, Ok, Warn } from "../../../utils/embeds.js";
 import { SendLog } from "../../../utils/logChannel.js";
 import { AddModAction, TimeoutLength, UntilFromDuration } from "../../../utils/moderationManager.js";
-import { CheckHierarchy, HasPermission } from "../../../utils/permissions.js";
+import { HasPermission } from "../../../utils/permissions.js";
 import { PurgeChannels } from "../../../utils/purgeMessages.js";
 import { ParseDuration } from "../../../utils/stringConvert.js";
+import { ModDm, SendModDm } from "../moderation/shared.js";
+import {
+	CountDeleted,
+	DeferForAnnounce,
+	DELETE_MESSAGES_CHOICES,
+	EndsText,
+	ExpiresAt,
+	IsDenied,
+	LogEndsText,
+	VisibleTextChannels,
+} from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
-    subcommand
-        .setName("mute")
+	subcommand
+		.setName("mute")
 		.setDescription("Mutes a user (timeout)")
 		.addUserOption((option) =>
 			option.setName("user").setDescription("User to mute").setRequired(true),
@@ -42,40 +51,23 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 				.setName("deletemessages")
 				.setDescription("Whether to delete the user's messages")
 				.setRequired(false)
-				.setChoices(
-					{ name: "None", value: "0" },
-					{ name: "1 Hour", value: "1h" },
-					{ name: "3 Hours", value: "3h" },
-					{ name: "6 Hours", value: "6h" },
-					{ name: "12 Hours", value: "12h" },
-					{ name: "1 Day", value: "24h" },
-					{ name: "2 Days", value: "48h" },
-				),
+				.setChoices(...DELETE_MESSAGES_CHOICES),
 		)
 		.addBooleanOption((option) =>
-			option 
+			option
 				.setName("announce")
 				.setDescription("Whether to send the mute command publicly or not")
 				.setRequired(false)
 		);
 
-
 export default async function command(
 	interaction: ChatInputCommandInteraction
 ) {
-	if (interaction.options.getBoolean("announce")) {
-		await interaction.deferReply();
-	} else {
-		await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-	}
+	await DeferForAnnounce(interaction);
 	if (!interaction.guild) {
-		await interaction.editReply({
-			content: "This command can only be used in a server.",
-		});
+		await interaction.editReply(Fail("This command only works in a server."));
 		return;
 	}
-	// Ensure interaction.member is treated as a GuildMember to access permissions
-	const executor = interaction.member as GuildMember;
 
 	// a timeout is the moderate members permission, mute members is the voice mute
 	if (!(await HasPermission(interaction, PermissionFlagsBits.ModerateMembers))) return;
@@ -83,83 +75,66 @@ export default async function command(
 	const user = interaction.options.getUser("user", true);
 	const member = interaction.options.getMember("user") as GuildMember | null;
 	const reason = interaction.options.getString("reason", true);
-	const date = ParseDuration(interaction.options.getString("duration") || "");
+	const duration = ParseDuration(interaction.options.getString("duration") || "");
 	const deleteMessagesDuration = ParseDuration(
 		interaction.options.getString("deletemessages", false) || "",
 	);
 
 	if (!member) {
-		await interaction.editReply("User is not in this server.");
+		await interaction.editReply(Fail("They aren't in this server."));
 		return;
 	}
 
-	const denied = CheckHierarchy(executor, member);
-	if (denied) {
-		await interaction.editReply(denied);
-		return;
-	}
+	if (await IsDenied(interaction, member)) return;
 
-	if (!date) {
-		await interaction.editReply("Invalid duration format. Make sure to follow the format!\nExample: `1h` for 1 hour, `30m` for 30 minutes, `inf` for indefinite.");
+	if (!duration) {
+		await interaction.editReply(Fail("Invalid duration. Use e.g. `30m`, `1h` or `inf`."));
 		return;
 	}
 
 	try {
 		// If the duration is longer than 28 days it needs to be refreshed later.
-		await member.timeout(TimeoutLength(UntilFromDuration(date)), reason);
+		await member.timeout(TimeoutLength(UntilFromDuration(duration)), reason);
 
-		const expiresAt = Number.isFinite(date)
-			? Math.floor((Date.now() + date) / 1000)
-			: null;
+		const expiresAt = ExpiresAt(duration);
 
-		let dmSent = true;
-		await user
-			.send(
-				`## You have been muted in ${interaction.guild?.name}\n` +
-				`**Reason:** ${reason}\n` +
-				`**Ends:** ${expiresAt ? `<t:${expiresAt}:F> (<t:${expiresAt}:R>)` : "Never (permanent)"}\n\n` +
-				`Until then you can't send messages, react or speak in voice channels. If you think this is a mistake, reply to this message and the staff team will see it.`,
-			)
-			.catch(() => {
-				dmSent = false;
-			});
+		const dmSent = await SendModDm(
+			user,
+			ModDm(COLORS.error, `🔇 Muted in ${interaction.guild.name}`, [
+				{ name: "Reason", value: reason },
+				{ name: "Ends", value: EndsText(expiresAt) },
+			], "You can't chat, react or talk in voice until then. Think it's a mistake? Reply here and the staff will see it."),
+		);
 
 		// save it in the moderation history
 		const caseNumber = await AddModAction(user.id, interaction.guild.id, {
 			type: "mute",
 			by: interaction.user.id,
 			reason,
-			until: UntilFromDuration(date),
+			until: UntilFromDuration(duration),
 			...(dmSent ? {} : { dm: false }),
 		});
 
 		await interaction.editReply(
-			`**${user.tag}** has been muted. (case #${caseNumber ?? "?"})` +
-				(caseNumber === null ? "\nI couldn't save the mute in the database, so it won't be refreshed or put back if they leave and join again." : ""),
+			(caseNumber === null ? Warn : Ok)(
+				`**${user.tag}** was muted. (case #${caseNumber ?? "?"})` +
+					(caseNumber === null ? "\nCouldn't save it, so it won't be refreshed or put back if they rejoin." : ""),
+			),
 		);
 
-		await SendLog(interaction.client, interaction.guild.id, `${interaction.user.tag} has muted <@${user.id}> until: ${expiresAt ? `<t:${expiresAt}>` : "Indefinite"} for the reason: ${reason} (case #${caseNumber ?? "?"})`);
+		await SendLog(interaction.client, interaction.guild.id, `${interaction.user.tag} has muted <@${user.id}> until: ${LogEndsText(expiresAt)} for the reason: ${reason} (case #${caseNumber ?? "?"})`);
 
-		// Purge messages if option is set
-		if (deleteMessagesDuration && deleteMessagesDuration > 0 && member) {
-			const channels = member.guild.channels.cache.filter(
-				(ch): ch is TextChannel =>
-					ch.isTextBased() && ch.permissionsFor(member).has("ViewChannel"),
-			);
-			const channelsArray = channels.map((c) => c as GuildTextBasedChannel);
-
+		if (deleteMessagesDuration && deleteMessagesDuration > 0) {
 			const results = await PurgeChannels(
-				channelsArray,
+				VisibleTextChannels(member),
 				user.id,
 				deleteMessagesDuration,
 			);
 
-			await SendLog(interaction.client, interaction.guild.id, `Deleted ${results.reduce((acc, curr) => acc + curr, 0)} messages from <@${user.id}> as part of the mute.`);
+			await SendLog(interaction.client, interaction.guild.id, `Deleted ${CountDeleted(results)} messages from <@${user.id}> as part of the mute.`);
 		}
 	} catch (err) {
 		console.error(err);
-		await interaction.editReply(
-			"I got an error while trying to mute that user. Make sure my role is high enough (or my code is just bad).",
-		);
+		await interaction.editReply(Fail("Couldn't mute them, check that my role is high enough."));
 	}
 };

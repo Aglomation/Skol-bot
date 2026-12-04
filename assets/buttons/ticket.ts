@@ -1,5 +1,5 @@
 import type { ButtonInteraction, GuildMember, TextChannel } from "discord.js";
-import { MessageFlags } from "discord.js";
+import { ActionRowBuilder, ButtonBuilder, MessageFlags } from "discord.js";
 import {
 	ChangeClaim,
 	CloseConfirmRow,
@@ -8,12 +8,33 @@ import {
 	CreateTicket,
 	GetTicketClaimer,
 	GetTicketForMember,
+	IsTicketUrgency,
 	OpenTicket,
 	TICKET_BUTTON_ID,
+	TICKET_URGENCIES,
 } from "../../features/tickets.js";
 import { Fail, Info, Ok, Warn } from "../../utils/embeds.js";
 import { ExplainError } from "../../utils/errorText.js";
 import { SendLog } from "../../utils/logChannel.js";
+
+/** The panel button: asks who should be pinged, the ticket is made when they pick */
+async function AskWhoToPing(interaction: ButtonInteraction) {
+	const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+		Object.entries(TICKET_URGENCIES).map(([urgency, choice]) =>
+			new ButtonBuilder()
+				.setCustomId(`${TICKET_BUTTON_ID}:new:${urgency}`)
+				.setLabel(choice.label)
+				.setEmoji(choice.emoji)
+				.setStyle(choice.style),
+		),
+	);
+
+	await interaction.reply({
+		...Info("Who should be pinged?\n-# No rush pings nobody, the staff see it when they can.", "🎫 New ticket"),
+		components: [row],
+		flags: MessageFlags.Ephemeral,
+	});
+}
 
 /** The close button: asks "are you sure" before anything happens */
 async function AskToClose(interaction: ButtonInteraction, guildId: string) {
@@ -54,7 +75,7 @@ async function DeleteTicket(interaction: ButtonInteraction, guildId: string, tic
 async function ToggleClaim(interaction: ButtonInteraction, ticket: TextChannel, member: GuildMember) {
 	await interaction.deferUpdate();
 
-	const error = await ChangeClaim(ticket, member, !GetTicketClaimer(ticket), interaction.message);
+	const error = await ChangeClaim(ticket, member, !(await GetTicketClaimer(ticket, interaction.message)), interaction.message);
 	if (error) await interaction.followUp({ ...Fail(error), flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
 }
 
@@ -69,11 +90,16 @@ const button: Button = {
 			return;
 		}
 
-		const action = interaction.customId.split(":")[1];
+		const [, action, urgency] = interaction.customId.split(":");
 
-		// the button in the panel, everything else is a button inside a ticket
+		// the button in the panel and the choice after it, everything else is a button inside a ticket
 		if (action === "create") {
-			await CreateTicket(interaction);
+			await AskWhoToPing(interaction);
+			return;
+		}
+		if (action === "new") {
+			if (IsTicketUrgency(urgency)) await CreateTicket(interaction, urgency);
+			else await interaction.update({ ...Fail("Unknown choice."), components: [] });
 			return;
 		}
 

@@ -6,7 +6,6 @@ import {
 	ButtonStyle,
 	ChannelType,
 	EmbedBuilder,
-	MessageFlags,
 	OverwriteType,
 	PermissionFlagsBits,
 } from "discord.js";
@@ -44,7 +43,9 @@ export interface TicketTopicData {
 const TOPIC_ID = /^\d{15,25}$/;
 
 /**
- * Reads the topic of a ticket channel ("ticket:<owner> | displayName:<name> | claimed:<staff>")
+ * Reads the topic of a ticket channel ("ticket:<owner> | displayName:<name>")
+ * The topic is only written when the ticket is made, discord allows 2 name/topic edits per 10 minutes
+ * "claimed:<staff>" is only in tickets from before the claimer moved to the first message
  * The ids have to be real ids, the topic can be edited by anyone with Manage Channels
  */
 export function ParseTicketTopic(topic: string | null | undefined): TicketTopicData {
@@ -67,21 +68,6 @@ export function ParseTicketTopic(topic: string | null | undefined): TicketTopicD
 }
 
 /**
- * Writes the topic of a ticket channel, only when it changed because discord rate limits topic changes hard
- */
-async function SaveTicketTopic(channel: TextChannel, data: TicketTopicData): Promise<void> {
-	const parts: string[] = [];
-
-	if (data.ownerId) parts.push(`ticket:${data.ownerId}`);
-	// the topic is split on | so it can't be in the name
-	if (data.displayName) parts.push(`displayName:${data.displayName.replace(/\|/g, "/")}`);
-	if (data.claimerId) parts.push(`claimed:${data.claimerId}`);
-
-	const topic = parts.join(" | ");
-	if (topic !== channel.topic) await channel.setTopic(topic);
-}
-
-/**
  * Who opened the ticket
  * @returns null if it isn't a ticket
  */
@@ -99,17 +85,23 @@ export function IsTicketChannel(channel: GuildBasedChannel, categoryId: string):
 	return channel.type === ChannelType.GuildText && channel.parentId === categoryId && GetTicketOwner(channel) !== null;
 }
 
-/**
- * The staff member who took the ticket, it is kept in the topic after the owner
- */
-export function GetTicketClaimer(channel: TextChannel): string | null {
-	return ParseTicketTopic(channel.topic).claimerId;
-}
+// the claimer lives in a field of the first message, only the bot can edit that message and editing it isn't rate limited like the topic
+const HANDLED_BY = "Handled by";
+const HANDLED_BY_VALUE = /^<@(\d{15,25})>$/;
 
-export async function SetTicketClaimer(channel: TextChannel, userId: string | null): Promise<void> {
-	const data = ParseTicketTopic(channel.topic);
-	data.claimerId = userId;
-	await SaveTicketTopic(channel, data);
+const HandledByField = (claimerId: string | null) => ({ name: HANDLED_BY, value: claimerId ? `<@${claimerId}>` : "Nobody yet", inline: true });
+
+/**
+ * The staff member who took the ticket
+ * Tickets from before the field existed still have it in the topic
+ * @param panel The first message of the ticket, it is looked for if it isn't given
+ */
+export async function GetTicketClaimer(channel: TextChannel, panel?: Message | null): Promise<string | null> {
+	const message = panel ?? (await FindTicketPanel(channel));
+	const field = message?.embeds[0]?.fields.find((item) => item.name === HANDLED_BY);
+	if (!field) return ParseTicketTopic(channel.topic).claimerId;
+
+	return field.value.match(HANDLED_BY_VALUE)?.[1] ?? null;
 }
 
 /**
@@ -174,8 +166,22 @@ export function Slug(name: string): string {
 		.slice(0, 80) || "user";
 }
 
-// The role that is pinged when a ticket is opened, leave it empty to ping nobody
+// The "ticket ping" role: the moderators and admins that take tickets, there are too many mods to ping them all
 const TICKET_PING_ROLE_ID: string = "1560617409998757992";
+
+export type TicketUrgency = "none" | "mods" | "admins" | "owner";
+
+/** What the owner picks when opening a ticket: who gets pinged */
+export const TICKET_URGENCIES: Record<TicketUrgency, { label: string; emoji: string; style: ButtonStyle }> = {
+	none: { label: "No rush", emoji: "💤", style: ButtonStyle.Secondary },
+	mods: { label: "Moderators", emoji: "🛡️", style: ButtonStyle.Primary },
+	admins: { label: "Admins", emoji: "⭐", style: ButtonStyle.Primary },
+	owner: { label: "Owner", emoji: "👑", style: ButtonStyle.Danger },
+};
+
+// the urgency comes from a button id, and anyone can send any id
+export const IsTicketUrgency = (value: string | undefined): value is TicketUrgency =>
+	!!value && Object.hasOwn(TICKET_URGENCIES, value);
 
 /** What the bot needs in the ticket category to make the channels */
 const BOT_PERMISSIONS_IN_CATEGORY = [
@@ -193,13 +199,13 @@ async function FindTicketCategory(interaction: ButtonInteraction, guild: Guild) 
 	const categoryId = await GetServerConfig(guild.id, "ticketCategory");
 	const category = categoryId ? guild.channels.cache.get(categoryId) : undefined;
 	if (!category || category.type !== ChannelType.GuildCategory) {
-		await interaction.editReply(Fail("Tickets aren't set up here, contact a moderator."));
+		await interaction.editReply({ ...Fail("Tickets aren't set up here, contact a moderator."), components: [] });
 		return null;
 	}
 
 	const botMember = guild.members.me;
 	if (!botMember || !category.permissionsFor(botMember).has(BOT_PERMISSIONS_IN_CATEGORY)) {
-		await interaction.editReply(Fail("I'm missing permissions in the ticket category, contact an admin."));
+		await interaction.editReply({ ...Fail("I'm missing permissions in the ticket category, contact an admin."), components: [] });
 		return null;
 	}
 
@@ -214,13 +220,22 @@ async function FindStaffRoleIds(guild: Guild): Promise<string[]> {
 	return [modRoleId, adminRoleId].filter((id): id is string => !!id && guild.roles.cache.has(id));
 }
 
+type TicketPing = { roleId?: string; userId?: string };
+
 /**
- * The ticket ping role of the main server, other servers (or if it's deleted) ping their own staff role
- * @param staffRoleIds From FindStaffRoleIds, the admin role is last
+ * Who the welcome message pings, from what the owner picked
+ * A role that isn't set up (or was deleted) falls back to the next one, so a ticket that wanted a ping always gets one
  */
-function FindPingRoleId(guild: Guild, staffRoleIds: string[]): string | undefined {
-	if (!TICKET_PING_ROLE_ID) return undefined;
-	return guild.roles.cache.has(TICKET_PING_ROLE_ID) ? TICKET_PING_ROLE_ID : staffRoleIds.at(-1);
+async function FindTicketPing(guild: Guild, urgency: TicketUrgency): Promise<TicketPing> {
+	if (urgency === "none") return {};
+	if (urgency === "owner") return { userId: guild.ownerId };
+
+	const modRoleId = await GetServerConfig(guild.id, "modRoleId");
+	const adminRoleId = await GetServerConfig(guild.id, "adminRoleId");
+	// "mods" is the ticket ping role, other servers (or if it's deleted) ping their mod role
+	const order = urgency === "mods" ? [TICKET_PING_ROLE_ID, modRoleId, adminRoleId] : [adminRoleId, TICKET_PING_ROLE_ID, modRoleId];
+
+	return { roleId: order.find((id): id is string => !!id && guild.roles.cache.has(id)) };
 }
 
 // one open ticket each, so nobody can fill the category and ping the staff over and over
@@ -261,32 +276,41 @@ function BuildTicketOverwrites(guild: Guild, ownerId: string, staffRoleIds: stri
 	];
 }
 
-/** The first message of a ticket: explains what to do, pings the owner and the staff, and has the close and claim buttons */
-async function SendWelcomeMessage(channel: TextChannel, ownerId: string, pingRoleId: string | undefined) {
+/** The first message of a ticket: explains what to do, pings the owner and who they picked, and has the close and claim buttons */
+async function SendWelcomeMessage(channel: TextChannel, ownerId: string, urgency: TicketUrgency, ping: TicketPing) {
+	const choice = TICKET_URGENCIES[urgency];
+	const mention = ping.roleId ? ` <@&${ping.roleId}>` : ping.userId ? ` <@${ping.userId}>` : "";
+
 	const embed = new EmbedBuilder()
 		.setTitle("🎫 Ticket")
 		.setColor(COLORS.info)
 		.setDescription(
 			`Hi <@${ownerId}>, describe what you need help with.\n` +
 				`-# Verification issues go to administrators. A copy of the messages is saved for the staff when it's closed.`,
-		);
+		)
+		.addFields(HandledByField(null))
+		.setFooter({ text: `${choice.emoji} ${choice.label}` });
 
 	await channel
 		.send({
-			content: `<@${ownerId}>${pingRoleId ? ` <@&${pingRoleId}>` : ""}`,
+			content: `<@${ownerId}>${mention}`,
 			embeds: [embed],
 			components: BuildTicketRows(false),
-			// only the owner and the staff role, nobody else that ends up in the text
-			allowedMentions: { users: [ownerId], roles: pingRoleId ? [pingRoleId] : [] },
+			// only the owner and who they picked, nobody else that ends up in the text
+			allowedMentions: { users: ping.userId ? [ownerId, ping.userId] : [ownerId], roles: ping.roleId ? [ping.roleId] : [] },
 		})
 		.catch((error) => console.error("Could not send the welcome message in a ticket:", SafeError(error)));
 }
 
-export async function CreateTicket(interaction: ButtonInteraction): Promise<void> {
+/**
+ * Makes the ticket once the owner picked who to ping
+ * It runs from the buttons of that ephemeral question, so the answer replaces the question
+ */
+export async function CreateTicket(interaction: ButtonInteraction, urgency: TicketUrgency): Promise<void> {
 	const guild = interaction.guild;
 	if (!guild) return;
 
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+	await interaction.deferUpdate();
 
 	const setup = await FindTicketCategory(interaction, guild);
 	if (!setup) return;
@@ -296,13 +320,13 @@ export async function CreateTicket(interaction: ButtonInteraction): Promise<void
 
 	const existing = FindOpenTicket(guild, category.id, user.id);
 	if (existing) {
-		await interaction.editReply(Warn(`You already have a ticket open: <#${existing.id}>`));
+		await interaction.editReply({ ...Warn(`You already have a ticket open: <#${existing.id}>`), components: [] });
 		return;
 	}
 
 	const nextAllowed = ReserveTicketCooldown(user.id);
 	if (nextAllowed !== null) {
-		await interaction.editReply(Warn(`You can open a new ticket <t:${Math.ceil(nextAllowed / 1000)}:R>.`));
+		await interaction.editReply({ ...Warn(`You can open a new ticket <t:${Math.ceil(nextAllowed / 1000)}:R>.`), components: [] });
 		return;
 	}
 
@@ -311,7 +335,7 @@ export async function CreateTicket(interaction: ButtonInteraction): Promise<void
 	try {
 		if (guild.channels.cache.filter((existing) => existing.parentId === category.id).size >= MAX_CHANNELS_IN_CATEGORY) {
 			recentTickets.delete(user.id);
-			await interaction.editReply(Fail("Too many tickets are open right now, contact an admin."));
+			await interaction.editReply({ ...Fail("Too many tickets are open right now, contact an admin."), components: [] });
 			return;
 		}
 
@@ -327,18 +351,19 @@ export async function CreateTicket(interaction: ButtonInteraction): Promise<void
 			reason: `Ticket opened by ${user.username}`,
 		});
 
-		await SendWelcomeMessage(channel, user.id, FindPingRoleId(guild, staffRoleIds));
+		await SendWelcomeMessage(channel, user.id, urgency, await FindTicketPing(guild, urgency));
 
-		await interaction.editReply(Ok(`Ticket created: <#${channel.id}>`));
-		await SendLog(interaction.client, guild.id, `<@${user.id}> opened a ticket: <#${channel.id}>`);
+		const choice = TICKET_URGENCIES[urgency];
+		await interaction.editReply({ ...Ok(`Ticket created: <#${channel.id}>`), components: [] });
+		await SendLog(interaction.client, guild.id, `<@${user.id}> opened a ticket: <#${channel.id}> (${choice.emoji} ${choice.label})`);
 	} catch (error) {
 		console.error("Could not create a ticket:", SafeError(error));
 		if (channel) {
-			await interaction.editReply(Ok(`Ticket created: <#${channel.id}>`)).catch(() => null);
+			await interaction.editReply({ ...Ok(`Ticket created: <#${channel.id}>`), components: [] }).catch(() => null);
 			return;
 		}
 		recentTickets.delete(user.id);
-		await interaction.editReply(Fail("Couldn't create your ticket, contact a moderator.")).catch(() => null);
+		await interaction.editReply({ ...Fail("Couldn't create your ticket, contact a moderator."), components: [] }).catch(() => null);
 	}
 }
 
@@ -433,27 +458,29 @@ export async function BuildTranscriptFile(channel: TextChannel, by: User, label:
 export async function ChangeClaim(channel: TextChannel, member: GuildMember, claiming: boolean, panel?: Message | null): Promise<string | null> {
 	if (!(await IsStaff(member))) return "Only the staff can do that.";
 
-	const claimer = GetTicketClaimer(channel);
+	const message = panel ?? (await FindTicketPanel(channel));
+	const embed = message?.embeds[0];
+	if (!message || !embed) return "I couldn't find the first message of this ticket, so I can't save who handles it.";
+
+	const claimer = await GetTicketClaimer(channel, message);
 	if (claiming && claimer === member.id) return "You are already handling this ticket.";
 	if (claiming && claimer) return `<@${claimer}> is already handling this ticket.`;
 	if (!claiming && !claimer) return "Nobody is handling this ticket.";
 	if (!claiming && claimer !== member.id) return `<@${claimer}> is handling this ticket, only they can let go of it.`;
 
+	// the field is the saved claimer, the buttons say Claim or Unclaim
+	const updated = EmbedBuilder.from(embed).setFields(
+		...embed.fields.filter((field) => field.name !== HANDLED_BY),
+		HandledByField(claiming ? member.id : null),
+	);
+	// older tickets showed the claimer in the footer
+	if (embed.footer?.text.startsWith("Claimed by")) updated.setFooter(null);
+
 	try {
-		await SetTicketClaimer(channel, claiming ? member.id : null);
+		await message.edit({ embeds: [updated], components: BuildTicketRows(claiming) });
 	} catch (error) {
 		return `I couldn't change that: ${ExplainError(error)}`;
 	}
-
-	// the buttons say Claim or Unclaim, and the first message shows who is handling it
-	const message = panel ?? (await FindTicketPanel(channel));
-	const embed = message?.embeds[0];
-	await message
-		?.edit({
-			embeds: embed ? [EmbedBuilder.from(embed).setFooter(claiming ? { text: `Claimed by ${member.displayName}` } : null)] : undefined,
-			components: BuildTicketRows(claiming),
-		})
-		.catch(() => null);
 
 	await channel
 		.send({
@@ -486,7 +513,7 @@ async function FindTicketPanel(channel: TextChannel): Promise<Message | null> {
 export async function CloseTicket(channel: TextChannel, closedBy: User, reason?: string): Promise<string | null> {
 	try {
 		const ownerId = GetTicketOwner(channel);
-		const claimerId = GetTicketClaimer(channel);
+		const claimerId = await GetTicketClaimer(channel);
 		const logChannelId = await GetServerConfig(channel.guild.id, "logChannel");
 
 		if (logChannelId) {
@@ -537,12 +564,8 @@ export async function CloseTicket(channel: TextChannel, closedBy: User, reason?:
 				.catch(() => null);
 		}
 
-		try {
-			await channel.setName(channel.name.replace(/^ticket-/, "closed-"), `Ticket closed by ${closedBy.username}`);
-		} catch (error) {
-			return `The ticket is closed, but I couldn't rename it: ${ExplainError(error)}`;
-		}
-
+		// no rename: discord allows 2 name/topic edits per 10 minutes and waits for the next one,
+		// closing and opening a few times would hang for minutes. Closed is read from the permissions instead
 		return null;
 	} catch (error) {
 		console.error("Could not close the ticket:", SafeError(error));
@@ -577,12 +600,6 @@ export async function OpenTicket(channel: TextChannel, openedBy: User, reason?: 
 
 		// the log is only for the staff, it doesn't stop the ticket from opening
 		await SendLog(channel.client, channel.guild.id, `Ticket **${channel.name}** of <@${GetTicketOwner(channel)}> was opened by <@${openedBy.id}>.${reason ? ` Reason: ${reason}` : ""}`);
-
-		try {
-			await channel.setName(channel.name.replace(/^closed-/, "ticket-"), `Ticket opened by ${openedBy.username}`);
-		} catch (error) {
-			return `The ticket is opened, but I couldn't rename it: ${ExplainError(error)}`;
-		}
 
 		return null;
 	} catch (error) {

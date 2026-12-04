@@ -17,7 +17,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	if (!ticket) return;
 
 	const ownerId = GetTicketOwner(ticket);
-	const claimerId = GetTicketClaimer(ticket);
+	const claimerId = await GetTicketClaimer(ticket);
 
 	// the people that were added with /ticket add, the staff get in through their roles
 	const added = ticket.permissionOverwrites.cache

@@ -26,7 +26,7 @@ if (!process.env.TOKEN || !process.env.CLIENT_ID || !process.env.DATABASE_URL) {
 		`Missing environment variables: TOKEN, CLIENT_ID or DATABASE_URL ${!!process.env.TOKEN} ${!!process.env.CLIENT_ID} ${!!process.env.DATABASE_URL}`,
 	);
 }
-
+ 
 const client = new Client({
 	intents: [
 		GatewayIntentBits.Guilds,

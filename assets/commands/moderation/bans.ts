@@ -1,8 +1,9 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { EmbedBuilder } from "discord.js";
-import { FlattenActions, GetActiveBan, GetModProfiles } from "../../../utils/moderationManager.js";
+import { EmbedBuilder, MessageFlags, PermissionFlagsBits } from "discord.js";
 import { COLORS, Info } from "../../../utils/embeds.js";
-import { FormatAction, MakePages, PageFooter, SendPages, StartLookup } from "./shared.js";
+import { FlattenActions, GetActiveBan, GetModProfiles } from "../../../utils/moderationManager.js";
+import { HasPermission } from "../../../utils/permissions.js";
+import { FormatAction, MakePages, SendPages } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -18,12 +19,13 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 export default async function command(
 	interaction: ChatInputCommandInteraction,
 ) {
-	const guild = await StartLookup(interaction);
-	if (!guild) return;
+	if (!interaction.guild) return;
+	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+	if (!(await HasPermission(interaction, PermissionFlagsBits.ModerateMembers))) return;
 
 	const onlyActive = interaction.options.getBoolean("active") ?? false;
 
-	const profiles = await GetModProfiles(guild.id, ["softban"]);
+	const profiles = await GetModProfiles(interaction.guild.id, ["softban"]);
 
 	// the case number of every ban that is active right now
 	const BanKey = (userId: string, number: number) => `${userId}:${number}`;
@@ -53,6 +55,6 @@ export default async function command(
 			.setTitle(onlyActive ? "🔨 Active bans" : "🔨 Latest bans")
 			.setDescription(`🔴 active • ⚪ ended\n\n${text}`)
 			.setColor(COLORS.error)
-			.setFooter({ text: PageFooter(page, total, `${entries.length} entries`) }),
+			.setFooter({ text: `Page ${page + 1}/${total} • ${entries.length} entries` }),
 	);
 }

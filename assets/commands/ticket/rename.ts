@@ -1,14 +1,14 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags } from "discord.js";
-import { ExplainError } from "../../../utils/errorText.js";
+import { Slug } from "../../../features/tickets.js";
 import { Fail, Ok, Warn } from "../../../utils/embeds.js";
-import { Slug } from "../../../utils/tickets.js";
+import { ExplainError } from "../../../utils/errorText.js";
 import { GetTicket } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("rename")
-		.setDescription("Rename this ticket")
+		.setDescription("Rename this ticket (staff only)")
 		.addStringOption((option) => option.setName("name").setDescription("The new name").setMinLength(1).setMaxLength(50).setRequired(true));
 
 export default async function command(interaction: ChatInputCommandInteraction) {

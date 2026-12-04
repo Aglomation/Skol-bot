@@ -1,43 +1,44 @@
-import type { AutocompleteInteraction, ButtonInteraction, ChatInputCommandInteraction, Client, Interaction, StringSelectMenuInteraction } from "discord.js";
+import type { AutocompleteInteraction, ButtonInteraction, ChatInputCommandInteraction, Client, ContextMenuCommandInteraction, Interaction, StringSelectMenuInteraction } from "discord.js";
 import { Events, MessageFlags } from "discord.js";
 import { Fail } from "../utils/embeds.js";
+import { SafeError } from "../utils/errorText.js";
+
+const ERROR_TEXT = "Something went wrong, try again.";
 
 // buttons a command waits for itself with a collector, they have no handler here and that is fine
 const COLLECTOR_BUTTONS = ["privacy_deleteme_", "modprev", "modnext"];
-
-const ERROR_TEXT = "Something went wrong, try again.";
 
 export default {
     name: Events.InteractionCreate,
     once: false,
     async execute(interaction: Interaction, client: Client) {
         if (interaction.isChatInputCommand()) {
-            await HandleChatInputCommand(interaction, client);
+            await handleChatInputCommand(interaction, client);
+            return;
+        }
+
+        if (interaction.isContextMenuCommand()) {
+            await handleContextMenu(interaction, client);
             return;
         }
 
         if (interaction.isAutocomplete()) {
-            await HandleAutocomplete(interaction, client);
+            await handleAutocomplete(interaction, client);
             return;
         }
 
         if (interaction.isButton()) {
-            await HandleButton(interaction, client);
+            await handleButton(interaction, client);
             return;
         }
 
         if (interaction.isStringSelectMenu()) {
-            await HandleSelectMenu(interaction, client);
+            await handleSelectMenu(interaction, client);
         }
     },
 };
 
-// custom ids look like <handler>:<extra data>, only the first part picks the handler
-function HandlerId(customId: string): string {
-    return customId.split(":")[0];
-}
-
-async function HandleChatInputCommand(interaction: ChatInputCommandInteraction, client: Client) {
+async function handleChatInputCommand(interaction: ChatInputCommandInteraction, client: Client) {
     const command = client.commands.get(interaction.commandName);
 
     if (!command) {
@@ -48,7 +49,7 @@ async function HandleChatInputCommand(interaction: ChatInputCommandInteraction, 
     try {
         await command.execute(interaction);
     } catch (error) {
-        console.error(`[Error] Executing command ${interaction.commandName}:`, error);
+        console.error(`[Error] Executing command ${interaction.commandName}:`, SafeError(error));
 
         if (interaction.replied || interaction.deferred) {
             await interaction.editReply(Fail(ERROR_TEXT)).catch(() => null);
@@ -58,37 +59,60 @@ async function HandleChatInputCommand(interaction: ChatInputCommandInteraction, 
     }
 }
 
-async function HandleAutocomplete(interaction: AutocompleteInteraction, client: Client) {
+async function handleContextMenu(interaction: ContextMenuCommandInteraction, client: Client) {
+    const contextMenu = client.contextMenus.get(interaction.commandName);
+
+    if (!contextMenu) {
+        console.warn(`[Warning] No context menu matching ${interaction.commandName} was found.`);
+        return;
+    }
+
+    try {
+        await contextMenu.execute(interaction);
+    } catch (error) {
+        console.error(`[Error] Executing context menu ${interaction.commandName}:`, SafeError(error));
+
+        if (interaction.replied || interaction.deferred) {
+            await interaction.editReply(Fail(ERROR_TEXT)).catch(() => null);
+        } else {
+            await interaction.reply({ ...Fail(ERROR_TEXT), flags: MessageFlags.Ephemeral }).catch(() => null);
+        }
+    }
+}
+
+async function handleAutocomplete(interaction: AutocompleteInteraction, client: Client) {
     const standaloneAutocomplete = client.autocompletes.get(interaction.commandName);
 
     if (standaloneAutocomplete) {
         try {
             await standaloneAutocomplete.execute(interaction);
         } catch (error) {
-            console.error(`[Error] Executing standalone autocomplete for ${interaction.commandName}:`, error);
+            console.error(`[Error] Executing standalone autocomplete for ${interaction.commandName}:`, SafeError(error));
         }
         return;
     }
 
-    // no standalone file, so the command itself may handle its autocomplete
+    // Check the command file for autocomplete handler if no file found
     const command = client.commands.get(interaction.commandName);
     if (!command || typeof command.autocomplete !== "function") return;
 
     try {
         await command.autocomplete(interaction);
     } catch (error) {
-        console.error(`[Error] Executing command autocomplete for ${interaction.commandName}:`, error);
+        console.error(`[Error] Executing command autocomplete for ${interaction.commandName}:`, SafeError(error));
     }
 }
 
-async function HandleButton(interaction: ButtonInteraction, client: Client) {
-    const customId = HandlerId(interaction.customId);
+async function handleButton(interaction: ButtonInteraction, client: Client) {
+    const customId = interaction.customId.includes(":")
+        ? interaction.customId.split(":")[0]
+        : interaction.customId;
 
     if (COLLECTOR_BUTTONS.some((prefix) => customId.startsWith(prefix))) return;
 
     const buttonCommand = client.buttons.get(customId);
 
-    if (!buttonCommand) {
+    if (!buttonCommand){
         console.warn(`[Warning] No button handler found for ${customId}.`);
         return;
     }
@@ -96,13 +120,14 @@ async function HandleButton(interaction: ButtonInteraction, client: Client) {
     try {
         await buttonCommand.execute(interaction);
     } catch (error) {
-        console.error(`[Error] Executing button ${customId}:`, error);
+        console.error(`[Error] Executing button ${customId}:`, SafeError(error));
         await ReplyWithError(interaction);
     }
 }
 
-async function HandleSelectMenu(interaction: StringSelectMenuInteraction, client: Client) {
-    const customId = HandlerId(interaction.customId);
+async function handleSelectMenu(interaction: StringSelectMenuInteraction, client: Client) {
+    // custom ids look like <handler>:<step>:<earlier answers>, only the first part picks the handler
+    const customId = interaction.customId.split(":")[0];
 
     const selectMenu = client.selectMenus.get(customId);
 
@@ -114,18 +139,16 @@ async function HandleSelectMenu(interaction: StringSelectMenuInteraction, client
     try {
         await selectMenu.execute(interaction);
     } catch (error) {
-        console.error(`[Error] Executing select menu ${customId}:`, error);
+        console.error(`[Error] Executing select menu ${customId}:`, SafeError(error));
         await ReplyWithError(interaction);
     }
 }
 
 // so the user gets an answer instead of "This interaction failed"
 async function ReplyWithError(interaction: ButtonInteraction | StringSelectMenuInteraction) {
-    const message = Fail(ERROR_TEXT);
-
     if (interaction.replied || interaction.deferred) {
-        await interaction.editReply({ ...message, components: [] }).catch(() => null);
+        await interaction.editReply({ ...Fail(ERROR_TEXT), components: [] }).catch(() => null);
         return;
     }
-    await interaction.reply({ ...message, flags: MessageFlags.Ephemeral }).catch(() => null);
+    await interaction.reply({ ...Fail(ERROR_TEXT), flags: MessageFlags.Ephemeral }).catch(() => null);
 }

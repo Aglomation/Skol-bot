@@ -1,6 +1,6 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags, PermissionFlagsBits } from "discord.js";
-import { GetTempOwner } from "../../../utils/tempVoice.js";
+import { GetTempOwner } from "../../../features/tempVoice.js";
 import { Fail, Ok } from "../../../utils/embeds.js";
 import { GetOtherMember, GetTempChannel, IsOperator, WithChannelOption } from "./shared.js";
 

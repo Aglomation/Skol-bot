@@ -1,13 +1,11 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { EmbedBuilder } from "discord.js";
-import { BIRTHDAY_COLOR, GetNextBirthdays, GetSortedBirthdays } from "../../../utils/birthdayUtils.js";
+import { BIRTHDAY_COLOR, GetNextBirthdays, GetSortedBirthdays, NumToMonth, SET_YOURS_FOOTER } from "../../../features/birthdays.js";
+import { Info } from "../../../utils/embeds.js";
 import { GetDisplayName } from "../../../utils/memberUtils.js";
-import { NumToMonth } from "../../../utils/stringConvert.js";
-import { Warn } from "../../../utils/embeds.js";
-import { SET_YOURS_FOOTER } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
-    subcommand
+	subcommand
 		.setName("next")
 		.setDescription("Shows the next birthday")
 		.setDescriptionLocalizations({
@@ -18,13 +16,18 @@ export default async function next(
 	interaction: ChatInputCommandInteraction,
 ) {
 	if (!interaction.guild) return;
-	await interaction.deferReply();
-	const sortedList = await GetSortedBirthdays(interaction.guild);
+	await interaction.deferReply({});
+	const formattedList = await GetSortedBirthdays(interaction.guild);
+
+	if (!formattedList || formattedList.length === 0) {
+		await interaction.editReply(Info("No birthdays have been set yet."));
+		return;
+	}
 
 	// Finds the next upcoming birthday, if none are upcoming get the first one next year
-	const nextBirthdays = sortedList && sortedList.length > 0 ? GetNextBirthdays(sortedList) : null;
+	const nextBirthdays = GetNextBirthdays(formattedList);
 	if (!nextBirthdays) {
-		await interaction.editReply(Warn("No birthdays have been set yet."));
+		await interaction.editReply(Info("No birthdays have been set yet."));
 		return;
 	}
 
@@ -38,7 +41,6 @@ export default async function next(
 		.map((entry) => GetDisplayName(interaction.guild, entry.user.discordId))
 		.filter((name): name is string => Boolean(name));
 
-	const names = shared ? displayNames.join(", ") : displayNames[0] ?? "Someone";
 	const firstMemberId = group[0]?.user.discordId;
 	const embed = new EmbedBuilder()
 		.setTitle(`🎉 Next birthday${shared ? "s" : ""}: ${NumToMonth(month)} ${day}`)
@@ -49,7 +51,7 @@ export default async function next(
 		)
 		.setColor(BIRTHDAY_COLOR)
 		.setFooter({ text: SET_YOURS_FOOTER })
-		.setDescription(`**${names}** <t:${timestamp}:R>`);
+		.setDescription(`**${shared ? displayNames.join(", ") : (displayNames[0] ?? "Someone")}** <t:${timestamp}:R>`);
 
 	await interaction.editReply({
 		embeds: [embed],

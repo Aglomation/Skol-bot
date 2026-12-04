@@ -1,27 +1,24 @@
-import type {
-	ChatInputCommandInteraction,
-	GuildMember,
-	SlashCommandSubcommandBuilder,
-} from "discord.js";
-import {
-	PermissionFlagsBits,
-} from "discord.js";
+import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
+import { PermissionFlagsBits } from "discord.js";
+import { ParseDuration } from "../../../utils/duration.js";
 import { COLORS, Fail, Ok, Warn } from "../../../utils/embeds.js";
 import { SendLog } from "../../../utils/logChannel.js";
-import { AddModAction, TimeoutLength, UntilFromDuration } from "../../../utils/moderationManager.js";
-import { HasPermission } from "../../../utils/permissions.js";
-import { PurgeChannels } from "../../../utils/purgeMessages.js";
-import { ParseDuration } from "../../../utils/stringConvert.js";
-import { ModDm, SendModDm } from "../moderation/shared.js";
+import { TimeoutLength, UntilFromDuration } from "../../../utils/moderationManager.js";
+import { CheckHierarchy } from "../../../utils/permissions.js";
 import {
-	CountDeleted,
-	DeferForAnnounce,
+	CaseLabel,
 	DELETE_MESSAGES_CHOICES,
-	EndsText,
+	DescribeEnd,
+	DescribeEndForLog,
+	DM_FOOTER,
 	ExpiresAt,
-	IsDenied,
-	LogEndsText,
-	VisibleTextChannels,
+	FindChannelsToPurge,
+	INVALID_DURATION,
+	ModDm,
+	PurgeAndLog,
+	RecordCase,
+	SendDirectMessage,
+	StartModRequest,
 } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -60,81 +57,56 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 				.setRequired(false)
 		);
 
-export default async function command(
-	interaction: ChatInputCommandInteraction
-) {
-	await DeferForAnnounce(interaction);
-	if (!interaction.guild) {
-		await interaction.editReply(Fail("This command only works in a server."));
-		return;
-	}
+export default async function command(interaction: ChatInputCommandInteraction) {
+	// a timeout is the moderate members permission, "mute members" is the voice mute
+	const request = await StartModRequest(interaction, PermissionFlagsBits.ModerateMembers);
+	if (!request) return;
 
-	// a timeout is the moderate members permission, mute members is the voice mute
-	if (!(await HasPermission(interaction, PermissionFlagsBits.ModerateMembers))) return;
-
-	const user = interaction.options.getUser("user", true);
-	const member = interaction.options.getMember("user") as GuildMember | null;
-	const reason = interaction.options.getString("reason", true);
-	const duration = ParseDuration(interaction.options.getString("duration") || "");
-	const deleteMessagesDuration = ParseDuration(
-		interaction.options.getString("deletemessages", false) || "",
-	);
-
+	const { member, user, guild, reason } = request;
 	if (!member) {
 		await interaction.editReply(Fail("They aren't in this server."));
 		return;
 	}
 
-	if (await IsDenied(interaction, member)) return;
-
-	if (!duration) {
-		await interaction.editReply(Fail("Invalid duration. Use e.g. `30m`, `1h` or `inf`."));
+	const hierarchyError = CheckHierarchy(request.moderator, member);
+	if (hierarchyError) {
+		await interaction.editReply(Fail(hierarchyError));
 		return;
 	}
 
+	const durationMs = ParseDuration(interaction.options.getString("duration") ?? "");
+	if (!durationMs) {
+		await interaction.editReply(Fail(INVALID_DURATION));
+		return;
+	}
+	const purgeDurationMs = ParseDuration(interaction.options.getString("deletemessages") ?? "");
+
 	try {
-		// If the duration is longer than 28 days it needs to be refreshed later.
-		await member.timeout(TimeoutLength(UntilFromDuration(duration)), reason);
+		// a timeout can't be longer than 28 days, a longer mute is renewed by the bot later (TimeoutLength)
+		await member.timeout(TimeoutLength(UntilFromDuration(durationMs)), reason);
+		const expiresAt = ExpiresAt(durationMs);
 
-		const expiresAt = ExpiresAt(duration);
-
-		const dmSent = await SendModDm(
+		const dmSent = await SendDirectMessage(
 			user,
-			ModDm(COLORS.error, `🔇 Muted in ${interaction.guild.name}`, [
+			ModDm(COLORS.error, `🔇 Muted in ${guild.name}`, [
 				{ name: "Reason", value: reason },
-				{ name: "Ends", value: EndsText(expiresAt) },
-			], "You can't chat, react or talk in voice until then. Think it's a mistake? Reply here and the staff will see it."),
+				{ name: "Ends", value: DescribeEnd(expiresAt) },
+			], `You can't chat, react or talk in voice until then. ${DM_FOOTER}`),
 		);
 
-		// save it in the moderation history
-		const caseNumber = await AddModAction(user.id, interaction.guild.id, {
-			type: "mute",
-			by: interaction.user.id,
-			reason,
-			until: UntilFromDuration(duration),
-			...(dmSent ? {} : { dm: false }),
-		});
+		const caseNumber = await RecordCase(request, "mute", { dmSent, until: UntilFromDuration(durationMs) });
 
 		await interaction.editReply(
 			(caseNumber === null ? Warn : Ok)(
-				`**${user.tag}** was muted. (case #${caseNumber ?? "?"})` +
+				`**${user.tag}** was muted. (${CaseLabel(caseNumber)})` +
 					(caseNumber === null ? "\nCouldn't save it, so it won't be refreshed or put back if they rejoin." : ""),
 			),
 		);
+		await SendLog(interaction.client, guild.id, `${interaction.user.tag} has muted <@${user.id}> until: ${DescribeEndForLog(expiresAt)} for the reason: ${reason} (${CaseLabel(caseNumber)})`);
 
-		await SendLog(interaction.client, interaction.guild.id, `${interaction.user.tag} has muted <@${user.id}> until: ${LogEndsText(expiresAt)} for the reason: ${reason} (case #${caseNumber ?? "?"})`);
-
-		if (deleteMessagesDuration && deleteMessagesDuration > 0) {
-			const results = await PurgeChannels(
-				VisibleTextChannels(member),
-				user.id,
-				deleteMessagesDuration,
-			);
-
-			await SendLog(interaction.client, interaction.guild.id, `Deleted ${CountDeleted(results)} messages from <@${user.id}> as part of the mute.`);
-		}
-	} catch (err) {
-		console.error(err);
+		await PurgeAndLog(request, FindChannelsToPurge(member, purgeDurationMs), purgeDurationMs, "mute");
+	} catch (error) {
+		console.error(error);
 		await interaction.editReply(Fail("Couldn't mute them, check that my role is high enough."));
 	}
-};
+}

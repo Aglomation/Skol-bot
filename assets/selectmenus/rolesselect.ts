@@ -1,7 +1,7 @@
 import type { StringSelectMenuInteraction } from "discord.js";
 import { MessageFlags } from "discord.js";
+import { BuildStep, FinishRoles, SetPronouns } from "../../features/verify/flow.js";
 import { Fail } from "../../utils/embeds.js";
-import { BuildStep, FinishRoles, SetPronouns } from "../../utils/verifyFlow.js";
 
 // The /roles version of the verify menus, the custom id looks like rolesselect:<step>:<earlier answers>
 const selectMenu: SelectMenu = {

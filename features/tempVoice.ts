@@ -1,14 +1,11 @@
 import type { Client, GuildBasedChannel, GuildMember, VoiceChannel } from "discord.js";
 import { ChannelType, OverwriteType, PermissionFlagsBits } from "discord.js";
-import { GetServerConfig } from "./configManager.js";
-import { Notice } from "./embeds.js";
+import { GetServerConfig } from "../utils/configManager.js";
+import { Notice } from "../utils/embeds.js";
 
 // Who made which temporary channel, so an operator can't take it from them
 // This is only in memory, after a restart the owner of the older channels isn't known and that check is skipped
 const owners = new Map<string, string>();
-
-// the default name, the same one voiceStateUpdate gives a new channel
-export const DefaultName = (member: GuildMember) => `${member.displayName.slice(0, 90)}'s VC`;
 
 export function SetTempOwner(channelId: string, userId: string): void {
 	owners.set(channelId, userId);
@@ -55,9 +52,9 @@ export async function HandOverTempChannel(channel: VoiceChannel, leaver: GuildMe
 		await channel.permissionOverwrites.edit(leaver.id, { MoveMembers: null });
 		SetTempOwner(channel.id, next.id);
 
-		if (channel.name === DefaultName(leaver)) await channel.setName(DefaultName(next));
+		if (channel.name === `${leaver.displayName.slice(0, 90)}'s VC`) await channel.setName(`${next.displayName.slice(0, 90)}'s VC`);
 		await channel
-			.send({ content: `<@${next.id}>`, embeds: [Notice("info", "You're now the **owner** of this channel.")], allowedMentions: { users: [next.id] } })
+			.send({ content: `<@${next.id}>`, embeds: [Notice("info", "👑 You now own this channel.")], allowedMentions: { users: [next.id] } })
 			.catch(() => null);
 		return next;
 	} catch (error) {
@@ -69,8 +66,6 @@ export async function HandOverTempChannel(channel: VoiceChannel, leaver: GuildMe
 // Joining the main channel over and over would make a pile of channels
 const CREATE_COOLDOWN_MS = 5 * 1000;
 const lastCreated = new Map<string, number>();
-// old entries are only cleaned out once there are this many, it isn't worth doing on every join
-const CLEANUP_AT = 500;
 
 /**
  * @returns true if this user can get a new temporary channel now, and notes that they got one
@@ -78,7 +73,7 @@ const CLEANUP_AT = 500;
 export function CanCreateTempChannel(userId: string): boolean {
 	const now = Date.now();
 
-	if (lastCreated.size > CLEANUP_AT) {
+	if (lastCreated.size > 500) {
 		for (const [id, time] of lastCreated) {
 			if (now - time >= CREATE_COOLDOWN_MS) lastCreated.delete(id);
 		}

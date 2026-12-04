@@ -1,6 +1,6 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { EmbedBuilder, MessageFlags } from "discord.js";
-import { GetUpcoming } from "../../../utils/lfg.js";
+import { GetUpcoming } from "../../../features/lfg.js";
 import { COLORS, Info } from "../../../utils/embeds.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -11,7 +11,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 
 	const sessions = (await GetUpcoming(interaction.guild.id)).slice(0, 15);
 	if (sessions.length === 0) {
-		await interaction.reply({ ...Info("No sessions right now. Start one with `/lfg create`."), flags: MessageFlags.Ephemeral });
+		await interaction.reply({ ...Info("🎮 No sessions right now. Start one with `/lfg create`."), flags: MessageFlags.Ephemeral });
 		return;
 	}
 

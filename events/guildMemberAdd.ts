@@ -2,37 +2,38 @@ import type { Client, GuildMember, TextChannel } from "discord.js";
 import { EmbedBuilder, Events, PermissionFlagsBits } from "discord.js";
 import { GetServerConfig } from "../utils/configManager.js";
 import { COLORS } from "../utils/embeds.js";
+import { SafeError } from "../utils/errorText.js";
 import { SendLog } from "../utils/logChannel.js";
 import { GetActiveBan, GetActiveMute, TimeoutLength } from "../utils/moderationManager.js";
 import { GetProfileStrict } from "../utils/profileManager.js";
-
-const PROFILE_ATTEMPTS = 3;
 
 export default {
     name: Events.GuildMemberAdd,
     once: false,
     async execute(member: GuildMember, client: Client) {
-        const profile = await LoadProfile(member, client);
+        const profile = await loadProfile(member, client);
 
-        const isBanned = await HandleBanCheck(member, profile);
+        // Check if the user is banned
+        const isBanned = await handleBanCheck(member, profile);
         if (isBanned) return;
 
         // A timeout is gone when they leave, so a mute that is still going is put back
-        await HandleMuteCheck(member, profile);
+        await handleMuteCheck(member, profile);
 
-        await SendWelcomeMessage(member, client);
+        // If they aren't banned, send the welcome message
+        await sendWelcomeMessage(member, client);
     },
 };
 
 // The ban list is checked with this, so a database that is down for a moment must not let a banned user in without anyone knowing
 // It tries a few times, and if it still fails the moderators are told so they can check by hand
-async function LoadProfile(member: GuildMember, client: Client): Promise<UserProfile | null> {
-    for (let attempt = 1; attempt <= PROFILE_ATTEMPTS; attempt++) {
+async function loadProfile(member: GuildMember, client: Client): Promise<UserProfile | null> {
+    for (let attempt = 1; attempt <= 3; attempt++) {
         try {
             return await GetProfileStrict(member.id, member.guild.id);
         } catch (err) {
-            console.error(`Could not check the ban list for ${member.id} (attempt ${attempt}):`, err);
-            if (attempt < PROFILE_ATTEMPTS) await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
+            console.error(`Could not check the ban list for ${member.id} (attempt ${attempt}):`, SafeError(err));
+            if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
         }
     }
 
@@ -40,7 +41,7 @@ async function LoadProfile(member: GuildMember, client: Client): Promise<UserPro
     return null;
 }
 
-async function HandleBanCheck(member: GuildMember, profile: UserProfile | null): Promise<boolean> {
+async function handleBanCheck(member: GuildMember, profile: UserProfile | null): Promise<boolean> {
     // If there's no active ban (or profile), the user isn't banned
     if (!GetActiveBan(profile)) return false;
 
@@ -53,10 +54,10 @@ async function HandleBanCheck(member: GuildMember, profile: UserProfile | null):
         await SendLog(member.client, member.guild.id, `<@${member.id}> is on the ban list but I couldn't kick them, please do it by hand.`);
     }
 
-    return true;
+    return true; // User is banned
 }
 
-async function HandleMuteCheck(member: GuildMember, profile: UserProfile | null) {
+async function handleMuteCheck(member: GuildMember, profile: UserProfile | null) {
     const mute = GetActiveMute(profile);
     if (!mute) return;
 
@@ -64,18 +65,19 @@ async function HandleMuteCheck(member: GuildMember, profile: UserProfile | null)
         await member.timeout(TimeoutLength(mute.action.until), "Mute is still active, they left and joined again");
         await SendLog(member.client, member.guild.id, `<@${member.id}> joined while muted (case #${mute.number}), the mute was put back.`);
     } catch (err) {
-        console.error(`Failed to put the mute back on ${member.user.tag}:`, err);
+        console.error(`Failed to put the mute back on ${member.user.tag}:`, SafeError(err));
         await SendLog(member.client, member.guild.id, `<@${member.id}> joined while muted (case #${mute.number}) but I couldn't put the mute back, please do it by hand.`);
     }
 }
 
-async function SendWelcomeMessage(member: GuildMember, client: Client) {
+async function sendWelcomeMessage(member: GuildMember, client: Client) {
     const channel = client.channels.cache
         .get(await GetServerConfig(member.guild.id, "welcomeChannel") as string) as TextChannel | null;
 
     if (!client?.user || !channel?.permissionsFor(client.user)?.has(PermissionFlagsBits.SendMessages)) return;
 
-    const humanMemberCount = member.guild.members.cache.filter((mm) => !mm.user.bot).size;
+    // Filter out bots
+    const humanMemberCount = member.guild.members.cache.filter((guildMember) => !guildMember.user.bot).size;
 
     const embed = new EmbedBuilder()
         .setTitle("👋 Välkommen")

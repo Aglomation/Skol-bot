@@ -1,6 +1,7 @@
 import { eq, isNotNull } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { serverConfigTable } from "../db/schema.js";
+import { SafeError } from "./errorText.js";
 
 export type ServerConfig = typeof serverConfigTable.$inferSelect;
 export type ServerConfigKey = keyof ServerConfig;
@@ -73,7 +74,7 @@ export async function UpdateServerConfig(
 		else ClearServerConfigCache(id);
 	} catch (err: unknown) {
 		ClearServerConfigCache(id);
-		console.error("Error upserting server config:", err);
+		console.error("Error upserting server config:", SafeError(err));
 	}
 }
 
@@ -103,7 +104,7 @@ export async function GetFullServerConfig(id: string, force = false): Promise<Se
 				SaveToCache(id, config);
 				return config;
 			} catch (error) {
-				console.error("Error getting server config:", error);
+				console.error("Error getting server config:", SafeError(error));
 				return force ? null : (cached?.config ?? null);
 			} finally {
 				pending.delete(id);
@@ -132,25 +133,27 @@ export async function GetServerConfig<K extends ServerConfigKey>(id: string, key
 		}
 		return serverConfig[key] ?? null;
 	} catch (error) {
-		console.error("Error getting value by key:", error);
+		console.error("Error getting value by key:", SafeError(error));
 		return null;
 	}
 }
 
 /**
- * Find all server configs that have a value for this field
- * @param key The field to check
+ * Find all server configs that have a value in a specific field
+ * @param key The field to look at
+ * @returns An array of server configs that have a value there
  */
 export async function FindAllNonNullKeysConfig(
 	key: ServerConfigKey,
 ): Promise<ServerConfig[]> {
 	try {
-		return await db
+		const result = await db
 			.select()
 			.from(serverConfigTable)
 			.where(isNotNull(serverConfigTable[key]));
+		return result.length > 0 ? result : [];
 	} catch (error) {
-		console.error("Error finding all non-null keys:", error);
+		console.error("Error finding all non-null keys:", SafeError(error));
 		return [];
 	}
 }

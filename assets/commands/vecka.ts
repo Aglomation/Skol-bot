@@ -6,11 +6,7 @@ import { GetSwedenParts, SwedenToUtc } from "../../utils/swedenTime.js";
 type CalendarDate = { year: number; month: number; day: number };
 type Holiday = { name: string; date: CalendarDate };
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-// getUTCDay numbers
-const FRIDAY = 5;
-const SATURDAY = 6;
+const DAY_MS = 86400000;
 
 const ToUtc = ({ year, month, day }: CalendarDate) => Date.UTC(year, month - 1, day);
 
@@ -42,6 +38,8 @@ function GetWeekRange(date: CalendarDate): { start: CalendarDate; end: CalendarD
 	return { start: AddDays(date, 1 - weekday), end: AddDays(date, 7 - weekday) };
 }
 
+// Easter Sunday by the Meeus/Jones/Butcher algorithm
+// I stole this entire thing from google no idea how it works
 function GetEaster(year: number): CalendarDate {
 	const a = year % 19;
 	const b = Math.floor(year / 100);
@@ -82,9 +80,9 @@ function GetHolidays(year: number): Holiday[] {
 		{ name: "Kristi himmelsfärdsdag", date: AddDays(easter, 39) },
 		{ name: "Pingstdagen", date: AddDays(easter, 49) },
 		{ name: "Sveriges nationaldag", date: fixed(6, 6) },
-		{ name: "Midsommarafton", date: FindWeekday(year, 6, 19, FRIDAY) },
-		{ name: "Midsommardagen", date: FindWeekday(year, 6, 20, SATURDAY) },
-		{ name: "Alla helgons dag", date: FindWeekday(year, 10, 31, SATURDAY) },
+		{ name: "Midsommarafton", date: FindWeekday(year, 6, 19, 5) },
+		{ name: "Midsommardagen", date: FindWeekday(year, 6, 20, 6) },
+		{ name: "Alla helgons dag", date: FindWeekday(year, 10, 31, 6) },
 		{ name: "Julafton", date: fixed(12, 24) },
 		{ name: "Juldagen", date: fixed(12, 25) },
 		{ name: "Annandag jul", date: fixed(12, 26) },

@@ -12,7 +12,7 @@ const MAX_PAGES = 10;
 const DEFAULT_PURGE_MS = 60 * 60 * 1000;
 
 // discord only bulk deletes messages younger than 14 days
-const BULK_DELETE_LIMIT_MS = 14 * 24 * 60 * 60 * 1000;
+export const BULK_DELETE_LIMIT_MS = 14 * 24 * 60 * 60 * 1000;
 
 /**
  * The newest messages of a channel, newest first, fetched from discord (the cache only has what came in since the bot started)
@@ -46,10 +46,10 @@ export async function FetchRecentMessages(
 }
 
 /**
- * Deletes the messages of a user from the last while in a channel
- * @returns How many were deleted
+ * Deletes the messages of a user from the last while in a channel (14 days at most, discord doesn't bulk delete older ones)
+ * @returns How many messages were deleted
  */
-export async function PurgeMessages(
+async function PurgeMessages(
 	channel: GuildTextBasedChannel,
 	targetUserId: string,
 	deleteOlderThanMs = DEFAULT_PURGE_MS,
@@ -58,7 +58,7 @@ export async function PurgeMessages(
 		const cutoff = Date.now() - Math.min(deleteOlderThanMs, BULK_DELETE_LIMIT_MS);
 		const messages = await FetchRecentMessages(channel, (message) => message.author.id === targetUserId, Infinity, cutoff);
 
-		// sending more than PAGE_SIZE to bulkDelete fails and deletes nothing
+		// bulkDelete takes 100 messages at most, sending more fails and deletes nothing
 		let deleted = 0;
 		const ids = messages.map((message) => message.id);
 		for (let start = 0; start < ids.length; start += PAGE_SIZE) {
@@ -83,8 +83,8 @@ export async function PurgeChannels(
 ) {
 	const purgePromises = channels.map(async (channel) => {
 		// channels the bot can't read or clean up would only fill the console with errors
-		const me = channel.guild.members.me;
-		if (!me || !channel.permissionsFor(me)?.has(PURGE_PERMISSIONS)) return 0;
+		const botMember = channel.guild.members.me;
+		if (!botMember || !channel.permissionsFor(botMember)?.has(PURGE_PERMISSIONS)) return 0;
 
 		// nothing was sent in this channel in that time, so there is nothing to delete
 		if (channel.lastMessageId && SnowflakeUtil.timestampFrom(channel.lastMessageId) < Date.now() - deleteOlderThanMs) return 0;
@@ -92,5 +92,6 @@ export async function PurgeChannels(
 		return await PurgeMessages(channel, targetUserId, deleteOlderThanMs);
 	});
 
+	// deletes in parallel
 	return await Promise.all(purgePromises);
 }

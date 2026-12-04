@@ -1,8 +1,8 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags } from "discord.js";
-import { ExplainError } from "../../../utils/errorText.js";
-import { GetTempOwner, SetTempOwner } from "../../../utils/tempVoice.js";
+import { GetTempOwner, SetTempOwner } from "../../../features/tempVoice.js";
 import { Fail, Notice, Ok, Warn } from "../../../utils/embeds.js";
+import { ExplainError } from "../../../utils/errorText.js";
 import { GetTempChannel, WithChannelOption } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>

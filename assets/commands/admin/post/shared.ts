@@ -3,7 +3,7 @@ import { PermissionFlagsBits } from "discord.js";
 import { Fail } from "../../../../utils/embeds.js";
 
 /**
- * The channel the command was used in, if the bot can post there, replies if it can't
+ * The channel the command was used in, if the bot is allowed to post there, replies with why not if it isn't
  * Needs a deferred reply
  */
 export async function GetPostChannel(interaction: ChatInputCommandInteraction): Promise<GuildTextBasedChannel | null> {

@@ -1,9 +1,8 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { EmbedBuilder } from "discord.js";
-import { BIRTHDAY_COLOR, GetSortedBirthdays, HasBirthYear, IsBirthdayOn, TodayInSweden } from "../../../utils/birthdayUtils.js";
-import { GetDisplayName } from "../../../utils/memberUtils.js";
+import { BIRTHDAY_COLOR, GetSortedBirthdays, HasBirthYear, IsBirthdayOn, SET_YOURS_FOOTER, TodayInSweden } from "../../../features/birthdays.js";
 import { Info } from "../../../utils/embeds.js";
-import { SET_YOURS_FOOTER } from "./shared.js";
+import { GetDisplayName } from "../../../utils/memberUtils.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -22,7 +21,6 @@ export default async function today(interaction: ChatInputCommandInteraction) {
 		(entry) => entry.birthday && IsBirthdayOn(entry.birthday, date),
 	);
 
-	// the names come from the cache
 	await interaction.guild.members.fetch({ user: matches.map((entry) => entry.user.discordId) }).catch(() => null);
 
 	const lines = matches.flatMap(({ user, birthday }) => {

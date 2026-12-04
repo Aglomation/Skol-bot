@@ -1,8 +1,7 @@
 import type { GuildMember, StringSelectMenuInteraction } from "discord.js";
-import { BuildColorPicker, COLOR_SELECT_ID, GetColorRoles, GetCurrentColor, ParseChoice } from "../../utils/colorRoles.js";
+import { BuildColorPicker, BuildColorPickerWithError, COLOR_SELECT_ID, GetColorRoles, GetCurrentColor, ParseChoice } from "../../features/colorRoles.js";
 import { Fail } from "../../utils/embeds.js";
 import { IsVerified } from "../../utils/permissions.js";
-import { PickerWithError } from "../buttons/color.js";
 
 const selectMenu: SelectMenu = {
 	data: { customId: COLOR_SELECT_ID },
@@ -21,13 +20,14 @@ const selectMenu: SelectMenu = {
 			return;
 		}
 
+		const current = GetCurrentColor(member, colors);
 		const choice = ParseChoice(interaction.values[0], colors);
 		if (!choice) {
-			await interaction.update(PickerWithError(colors, member, "Den färgen finns inte längre, välj en annan."));
+			await interaction.update(BuildColorPickerWithError(colors, member, "Den färgen finns inte längre, välj en annan."));
 			return;
 		}
 
-		await interaction.update({ ...BuildColorPicker(colors, GetCurrentColor(member, colors), choice), content: "" });
+		await interaction.update({ ...BuildColorPicker(colors, current, choice), content: "" });
 	},
 };
 

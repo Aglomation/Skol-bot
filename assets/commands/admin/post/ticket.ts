@@ -7,24 +7,24 @@ import {
     MessageFlags,
     PermissionFlagsBits,
 } from "discord.js";
+import { TICKET_BUTTON_ID } from "../../../../features/tickets.js";
 import { GetServerConfig } from "../../../../utils/configManager.js";
 import { COLORS, Warn } from "../../../../utils/embeds.js";
 import { HasPermission } from "../../../../utils/permissions.js";
-import { TICKET_BUTTON_ID } from "../../../../utils/tickets.js";
 import { GetPostChannel } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
     subcommand
-		.setName('ticket')
+        .setName("ticket")
         .setDescription("Posts the ticket button into the current channel");
 
 export default async function command(
-	interaction: ChatInputCommandInteraction,
+    interaction: ChatInputCommandInteraction,
 ) {
     if (!interaction.guild) return;
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-	if (!(await HasPermission(interaction, PermissionFlagsBits.BanMembers))) return;
+    if (!(await HasPermission(interaction, PermissionFlagsBits.BanMembers))) return;
 
     const channel = await GetPostChannel(interaction);
     if (!channel) return;
@@ -68,9 +68,9 @@ export default async function command(
     ];
 
     if (warnings.length > 0) {
-        await interaction.editReply(Warn(`Ticket button posted, but:\n${warnings.map((w) => `- ${w}`).join("\n")}`));
+        await interaction.editReply(Warn(`Ticket button posted, but:\n${warnings.map((warning) => `- ${warning}`).join("\n")}`));
         return;
     }
 
     await interaction.deleteReply();
-};
+}

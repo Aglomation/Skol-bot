@@ -1,5 +1,6 @@
-import type { ChatInputCommandInteraction, GuildMember } from "discord.js";
-import { GetFullServerConfig } from "./configManager.js";
+import type { CommandInteraction, GuildMember } from "discord.js";
+import { PermissionFlagsBits } from "discord.js";
+import { GetFullServerConfig, GetServerConfig } from "./configManager.js";
 import { Fail } from "./embeds.js";
 
 /**
@@ -9,7 +10,7 @@ import { Fail } from "./embeds.js";
  * A server without a config does NOT skip it, so a missing config never opens up a command
  */
 export async function HasPermission(
-	interaction: ChatInputCommandInteraction,
+	interaction: CommandInteraction,
 	permission: bigint,
 ): Promise<boolean> {
 	if (!interaction.guild) return false;
@@ -40,10 +41,19 @@ export function CheckHierarchy(executor: GuildMember, target: GuildMember): stri
 	return null;
 }
 
-/**
- * Has the verified role of the server, false if the server has none set
- */
 export async function IsVerified(member: GuildMember): Promise<boolean> {
 	const config = await GetFullServerConfig(member.guild.id);
 	return !!config?.verifiedRoleId && member.roles.cache.has(config.verifiedRoleId);
+}
+
+/**
+ * Staff are the admins and the people with the mod or admin role of the server
+ */
+export async function IsStaff(member: GuildMember): Promise<boolean> {
+	if (member.permissions.has(PermissionFlagsBits.Administrator)) return true;
+
+	const modRoleId = await GetServerConfig(member.guild.id, "modRoleId");
+	const adminRoleId = await GetServerConfig(member.guild.id, "adminRoleId");
+
+	return [modRoleId, adminRoleId].some((id) => !!id && member.roles.cache.has(id));
 }

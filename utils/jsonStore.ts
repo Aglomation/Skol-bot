@@ -13,7 +13,10 @@ export function CreateJsonStore<T>(file: string, createEmpty: () => T) {
 		try {
 			return JSON.parse(await readFile(file, "utf-8")) as T;
 		} catch (error) {
-			if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) {
+			if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+				// after an update this line means the cache volume was not kept
+				console.log(`${file} doesn't exist yet, starting empty.`);
+			} else {
 				console.error(`Could not read ${file}, it was kept as ${file}.corrupt:`, error);
 				await rename(file, `${file}.corrupt`).catch(() => null);
 			}

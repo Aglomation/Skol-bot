@@ -4,10 +4,7 @@ import { Fail, Ok, Warn } from "../../../utils/embeds.js";
 import { ExplainError } from "../../../utils/errorText.js";
 import { SendLog } from "../../../utils/logChannel.js";
 import { HasPermission } from "../../../utils/permissions.js";
-import { FetchRecentMessages } from "../../../utils/purgeMessages.js";
-
-// discord doesn't bulk delete messages older than 14 days
-const BULK_DELETE_LIMIT_MS = 14 * 24 * 60 * 60 * 1000;
+import { BULK_DELETE_LIMIT_MS, FetchRecentMessages } from "../../../utils/purgeMessages.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -25,8 +22,8 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	if (!(await HasPermission(interaction, PermissionFlagsBits.ManageMessages))) return;
 
 	const channel = interaction.channel;
-	const me = interaction.guild.members.me;
-	if (!channel?.isTextBased() || channel.isDMBased() || !me || !channel.permissionsFor(me).has([PermissionFlagsBits.ManageMessages, PermissionFlagsBits.ReadMessageHistory])) {
+	const botMember = interaction.guild.members.me;
+	if (!channel?.isTextBased() || channel.isDMBased() || !botMember || !channel.permissionsFor(botMember).has([PermissionFlagsBits.ManageMessages, PermissionFlagsBits.ReadMessageHistory])) {
 		await interaction.editReply(Fail("I need **Manage Messages** and **Read Message History** in this channel."));
 		return;
 	}
@@ -35,7 +32,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	const user = interaction.options.getUser("user");
 
 	try {
-		// the newest first, straight from discord, pinned ones are left alone
+		// the newest first, straight from discord (the cache only has what came in since the bot started), pinned ones are left alone
 		const messages = await FetchRecentMessages(
 			channel,
 			(message) => !message.pinned && (!user || message.author.id === user.id),
@@ -54,6 +51,6 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		await interaction.editReply(Ok(`Deleted **${deleted.size}** message${deleted.size === 1 ? "" : "s"}${from}.`));
 		await SendLog(interaction.client, interaction.guild.id, `<@${interaction.user.id}> deleted ${deleted.size} messages${from} in <#${channel.id}>.`);
 	} catch (error) {
-		await interaction.editReply(Fail(`I couldn't delete the messages: ${ExplainError(error)}`));
+		await interaction.editReply(Fail(`Couldn't delete the messages: ${ExplainError(error)}`));
 	}
 }

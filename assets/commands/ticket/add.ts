@@ -1,5 +1,6 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags } from "discord.js";
+import { IsTicketClosed } from "../../../features/tickets.js";
 import { Fail, Notice, Ok } from "../../../utils/embeds.js";
 import { GetTicket } from "./shared.js";
 
@@ -13,7 +14,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	if (!interaction.guild) return;
 	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-	const ticket = await GetTicket(interaction);
+	const ticket = await GetTicket(interaction, false, true);
 	if (!ticket) return;
 
 	const user = interaction.options.getUser("user", true);
@@ -27,7 +28,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	try {
 		await ticket.permissionOverwrites.edit(target, {
 			ViewChannel: true,
-			SendMessages: true,
+			SendMessages: !IsTicketClosed(ticket),
 			ReadMessageHistory: true,
 			AttachFiles: true,
 			EmbedLinks: true,

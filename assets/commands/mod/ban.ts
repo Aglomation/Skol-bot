@@ -1,37 +1,29 @@
-import type {
-	ChatInputCommandInteraction,
-	Guild,
-	GuildMember,
-	SlashCommandSubcommandBuilder,
-	User,
-} from "discord.js";
-import {
-	MessageFlags,
-	PermissionFlagsBits,
-} from "discord.js";
+import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
+import { PermissionFlagsBits } from "discord.js";
+import { ParseDuration } from "../../../utils/duration.js";
 import { COLORS, Fail, Ok, Warn } from "../../../utils/embeds.js";
 import { SendLog } from "../../../utils/logChannel.js";
-import { AddModAction, GetActiveBan, SERVER_INVITE, UntilFromDuration } from "../../../utils/moderationManager.js";
-import { HasPermission } from "../../../utils/permissions.js";
+import { GetActiveBan, UntilFromDuration } from "../../../utils/moderationManager.js";
+import { CheckHierarchy } from "../../../utils/permissions.js";
 import { GetProfile } from "../../../utils/profileManager.js";
-import { PurgeChannels } from "../../../utils/purgeMessages.js";
-import { ParseDuration } from "../../../utils/stringConvert.js";
-import { ModDm, SendModDm } from "../moderation/shared.js";
+import type { ModRequest } from "./shared.js";
 import {
-	CountDeleted,
-	DeferForAnnounce,
 	DELETE_MESSAGES_CHOICES,
-	EndsText,
+	DescribeEnd,
+	DescribeEndForLog,
 	ExpiresAt,
-	IsDenied,
-	LogEndsText,
-	VisibleTextChannels,
+	FindChannelsToPurge,
+	INVALID_DURATION,
+	ModDm,
+	PurgeAndLog,
+	RecordCase,
+	SendDirectMessage,
+	SERVER_INVITE,
+	StartModRequest,
 } from "./shared.js";
 
-const DM_FOOTER = "Think it's a mistake? Reply here and the staff will see it.";
-
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
-    subcommand
+	subcommand
 		.setName("ban")
 		.setDescription("Bans a user from the server (ban)")
 		.addUserOption((option) =>
@@ -67,149 +59,63 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 				.setRequired(false)
 		);
 
-export default async function command(
-	interaction: ChatInputCommandInteraction
-) {
-	if (!interaction.guild) {
-		await interaction.reply({
-			...Fail("This command only works in a server."),
-			flags: MessageFlags.Ephemeral,
-		});
-		return;
-	}
-	await DeferForAnnounce(interaction);
-
-	if (!(await HasPermission(interaction, PermissionFlagsBits.BanMembers))) return;
-	const targetUser = interaction.options.getUser("user", true);
-	const targetMember = interaction.options.getMember(
-		"user",
-	) as GuildMember | null;
-	const reason = interaction.options.getString("reason", true);
-	const duration = ParseDuration(interaction.options.getString("duration") || "");
-	const deleteMessagesDuration = ParseDuration(
-		interaction.options.getString("deletemessages", false) || "",
-	);
-
-	if (await IsDenied(interaction, targetMember)) return;
-
-	if (!duration) {
-		await interaction.editReply(Fail("Invalid duration. Use e.g. `30m`, `1h` or `inf`."));
-		return;
-	}
-
-	// already banned, the new ban replaces the old one (the old one stays in the history)
-	const profile = await GetProfile(targetUser.id, interaction.guild.id);
-	if (GetActiveBan(profile)) {
-		await EditBan(interaction, interaction.guild, targetUser, targetMember, reason, duration);
-		return;
-	}
-
-	// no member means they arent in the server, thats fine, its a preban and they get kicked when they join
-	if (targetMember && !targetMember.kickable) {
-		await interaction.editReply(Fail("I can't ban them, their role is above mine or they own the server."));
-		return;
-	}
-
-	const expiresAt = ExpiresAt(duration);
-
-	try {
-		const dmSent = await SendModDm(
-			targetUser,
-			ModDm(COLORS.error, `🔨 Banned from ${interaction.guild.name}`, [
-				{ name: "Reason", value: reason },
-				{ name: "Ends", value: EndsText(expiresAt) },
-				...(expiresAt ? [{ name: "Rejoin", value: `When it ends: ${SERVER_INVITE}` }] : []),
-			], DM_FOOTER),
-			"ban",
-		);
-
-		// get the channels to purge before the kick, after it we cant check what they could see
-		const channelsToPurge =
-			targetMember && deleteMessagesDuration && deleteMessagesDuration > 0
-				? VisibleTextChannels(targetMember)
-				: [];
-
-		// save it in the moderation history (before the kick so they cant rejoin in between)
-		const caseNumber = await AddModAction(targetUser.id, interaction.guild.id, {
-			type: "softban",
-			by: interaction.user.id,
-			reason,
-			until: UntilFromDuration(duration),
-			...(dmSent ? {} : { dm: false }),
-		});
-
-		// without a saved case the ban doesn't exist, they would be able to join again
-		if (caseNumber === null) {
-			await interaction.editReply(Fail("Couldn't save the ban, so I didn't kick them. They may have gotten the DM, try again."));
-			return;
-		}
-
-		// Kicks instead of banning to avoid IP-ban
-		// the ban is saved, so if the kick fails they are kicked when they join the next time
-		let kickFailed = false;
-		if (targetMember) {
-			await targetMember.kick(reason).catch((err) => {
-				console.error(`Could not kick ${targetUser.tag} after saving the ban:`, err);
-				kickFailed = true;
-			});
-		}
-
-		await interaction.editReply(
-			(kickFailed ? Warn : Ok)(
-				`**${targetUser.tag}** was banned. (case #${caseNumber})` +
-					(targetMember ? "" : "\nNot in the server, they'll be kicked if they join.") +
-					(kickFailed ? "\nBan saved, but I couldn't kick them, do it by hand." : ""),
-			),
-		);
-
-		await SendLog(interaction.client, interaction.guild.id, `${interaction.user.tag} has banned <@${targetUser.id}> until: ${LogEndsText(expiresAt)} for the reason: ${reason} (case #${caseNumber})`);
-
-		if (channelsToPurge.length > 0 && deleteMessagesDuration) {
-			const results = await PurgeChannels(
-				channelsToPurge,
-				targetUser.id,
-				deleteMessagesDuration,
-			);
-
-			await SendLog(interaction.client, interaction.guild.id, `Deleted ${CountDeleted(results)} messages from <@${targetUser.id}> as part of the ban.`);
-		}
-	} catch (err) {
-		console.error(err);
-		await interaction.editReply(
-			Fail(`Couldn't ban them, check my permissions.\n\`${err instanceof Error ? err.message : String(err)}\``),
-		);
-	}
+/** A ban once the options are read and checked */
+type BanRequest = ModRequest & {
+	durationMs: number;
+	/** Unix seconds, null for a permanent ban */
+	expiresAt: number | null;
+	purgeDurationMs: number | null;
 };
 
-/**
- * Replaces the active ban with a new reason and end
- */
-async function EditBan(
-	interaction: ChatInputCommandInteraction,
-	guild: Guild,
-	targetUser: User,
-	targetMember: GuildMember | null,
-	reason: string,
-	duration: number,
-) {
-	const expiresAt = ExpiresAt(duration);
+export default async function command(interaction: ChatInputCommandInteraction) {
+	const request = await StartModRequest(interaction, PermissionFlagsBits.BanMembers);
+	if (!request) return;
 
-	// dm first so we know if it arrived before saving the case
-	const dmSent = await SendModDm(
-		targetUser,
+	const hierarchyError = request.member ? CheckHierarchy(request.moderator, request.member) : null;
+	if (hierarchyError) {
+		await interaction.editReply(Fail(hierarchyError));
+		return;
+	}
+
+	const durationMs = ParseDuration(interaction.options.getString("duration") ?? "");
+	if (!durationMs) {
+		await interaction.editReply(Fail(INVALID_DURATION));
+		return;
+	}
+
+	const ban: BanRequest = {
+		...request,
+		durationMs,
+		expiresAt: ExpiresAt(durationMs),
+		purgeDurationMs: ParseDuration(interaction.options.getString("deletemessages") ?? ""),
+	};
+
+	const profile = await GetProfile(ban.user.id, ban.guild.id);
+	if (GetActiveBan(profile)) {
+		await ChangeExistingBan(ban);
+	} else {
+		await CreateBan(ban);
+	}
+}
+
+/**
+ * The user is already banned, so the new duration and reason replace the old ones (the old ban stays in the history)
+ */
+async function ChangeExistingBan(ban: BanRequest) {
+	const { interaction, guild, user, member, reason, durationMs, expiresAt } = ban;
+
+	// the dm goes first so the case can say if it arrived
+	const dmSent = await SendDirectMessage(
+		user,
 		ModDm(COLORS.error, `🔨 Your ban on ${guild.name} was changed`, [
 			{ name: "New reason", value: reason },
-			{ name: "Now ends", value: EndsText(expiresAt) },
-		], DM_FOOTER),
-		"ban",
+			{ name: "Now ends", value: DescribeEnd(expiresAt) },
+		]),
 	);
 
-	const caseNumber = await AddModAction(targetUser.id, guild.id, {
-		type: "softban",
-		by: interaction.user.id,
-		reason,
-		until: UntilFromDuration(duration),
-		...(dmSent ? {} : { dm: false }),
+	const caseNumber = await RecordCase(ban, "softban", {
+		dmSent,
+		until: UntilFromDuration(durationMs),
 	});
 	if (caseNumber === null) {
 		await interaction.editReply(Fail("Couldn't save the change, the ban is unchanged. They may have gotten the DM, try again."));
@@ -217,21 +123,74 @@ async function EditBan(
 	}
 
 	// someone with an active ban shouldn't be in the server, it happens if they joined while the bot or the database was down
-	let stillInServer = "";
+	let stillInServerNote = "";
 	let kickFailed = false;
-	if (targetMember) {
-		stillInServer = await targetMember
-			.kick(reason)
-			.then(() => "\nThey were still in the server, so I kicked them.")
-			.catch(() => {
-				kickFailed = true;
-				return "\nThey're still in the server and I couldn't kick them, do it by hand.";
-			});
+	if (member) {
+		kickFailed = await member.kick(reason).then(() => false, () => true);
+		stillInServerNote = kickFailed
+			? "\nThey're still in the server and I couldn't kick them, do it by hand."
+			: "\nThey were still in the server, so I kicked them.";
 	}
 
 	await interaction.editReply(
-		(kickFailed ? Warn : Ok)(`**${targetUser.tag}** was already banned, ban updated. (case #${caseNumber})${stillInServer}`),
+		(kickFailed ? Warn : Ok)(`**${user.tag}** was already banned, ban updated. (case #${caseNumber})${stillInServerNote}`),
 	);
+	await SendLog(interaction.client, guild.id, `${interaction.user.tag} has edited the ban of <@${user.id}>, now until: ${DescribeEndForLog(expiresAt)} for the reason: ${reason} (case #${caseNumber})`);
+}
 
-	SendLog(interaction.client, guild.id, `${interaction.user.tag} has edited the ban of <@${targetUser.id}>, now until: ${LogEndsText(expiresAt)} for the reason: ${reason} (case #${caseNumber})`);
+/**
+ * Bans someone who isn't banned yet
+ * A "ban" here is a saved case plus a kick: the bot kicks anyone with an active ban when they join, which avoids a real (IP) ban
+ */
+async function CreateBan(ban: BanRequest) {
+	const { interaction, guild, user, member, reason, durationMs, expiresAt, purgeDurationMs } = ban;
+
+	// not in the server is fine, it is a ban in advance and they are kicked when they join
+	if (member && !member.kickable) {
+		await interaction.editReply(Fail("I can't ban them, their role is above mine or they own the server."));
+		return;
+	}
+
+	try {
+		const dmSent = await SendDirectMessage(
+			user,
+			ModDm(COLORS.error, `🔨 Banned from ${guild.name}`, [
+				{ name: "Reason", value: reason },
+				{ name: "Ends", value: DescribeEnd(expiresAt) },
+				...(expiresAt ? [{ name: "Rejoin", value: `When it ends: ${SERVER_INVITE}` }] : []),
+			]),
+		);
+
+		const channelsToPurge = FindChannelsToPurge(member, purgeDurationMs);
+
+		// saved before the kick, so they can't rejoin in between
+		const caseNumber = await RecordCase(ban, "softban", { dmSent, until: UntilFromDuration(durationMs) });
+		if (caseNumber === null) {
+			// without a saved case there is no ban, they would be able to join again
+			await interaction.editReply(Fail("Couldn't save the ban, so I didn't kick them. They may have gotten the DM, try again."));
+			return;
+		}
+
+		// the ban is saved, so if the kick fails they are kicked the next time they join
+		const kickFailed = member ? await member.kick(reason).then(() => false, (error) => {
+			console.error(`Could not kick ${user.tag} after saving the ban:`, error);
+			return true;
+		}) : false;
+
+		await interaction.editReply(
+			(kickFailed ? Warn : Ok)(
+				`**${user.tag}** was banned. (case #${caseNumber})` +
+					(member ? "" : "\nNot in the server, they'll be kicked if they join.") +
+					(kickFailed ? "\nBan saved, but I couldn't kick them, do it by hand." : ""),
+			),
+		);
+		await SendLog(interaction.client, guild.id, `${interaction.user.tag} has banned <@${user.id}> until: ${DescribeEndForLog(expiresAt)} for the reason: ${reason} (case #${caseNumber})`);
+
+		await PurgeAndLog(ban, channelsToPurge, purgeDurationMs, "ban");
+	} catch (error) {
+		console.error(error);
+		await interaction.editReply(
+			Fail(`Couldn't ban them, check my permissions.\n\`${error instanceof Error ? error.message : String(error)}\``),
+		);
+	}
 }

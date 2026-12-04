@@ -1,7 +1,7 @@
 import type { ChatInputCommandInteraction, GuildMember, SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags } from "discord.js";
-import { IsVerified } from "../../../utils/permissions.js";
-import { BuildStep } from "../../../utils/verifyFlow.js";
+import { BuildStep } from "../../../features/verify/flow.js";
+import { GetServerConfig } from "../../../utils/configManager.js";
 import { Fail } from "../../../utils/embeds.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -17,7 +17,9 @@ export default async function command(
 
 	// only verified members, the others use the verify button
 	const member = interaction.member as GuildMember;
-	if (!(await IsVerified(member))) {
+	const verifiedRoleId = await GetServerConfig(interaction.guild.id, "verifiedRoleId") as string | null;
+
+	if (!verifiedRoleId || !member.roles.cache.has(verifiedRoleId)) {
 		await interaction.editReply(Fail("Du måste vara verifierad."));
 		return;
 	}

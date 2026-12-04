@@ -1,10 +1,10 @@
 import type { Client, GuildTextBasedChannel } from "discord.js";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from "discord.js";
-import { COLORS } from "./embeds.js";
-import { CreateJsonStore } from "./jsonStore.js";
-import { ParseDuration } from "./stringConvert.js";
-import type { SwedenParts } from "./swedenTime.js";
-import { GetSwedenParts, SwedenToUtc } from "./swedenTime.js";
+import { ParseDuration } from "../utils/duration.js";
+import { COLORS } from "../utils/embeds.js";
+import { CreateJsonStore } from "../utils/jsonStore.js";
+import type { SwedenParts } from "../utils/swedenTime.js";
+import { GetSwedenParts, SwedenToUtc } from "../utils/swedenTime.js";
 
 export const LFG_BUTTON_ID = "lfg";
 
@@ -13,10 +13,6 @@ export const END_AFTER_MS = 3 * 60 * 60 * 1000;
 
 const KEEP_CLOSED_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_LISTED = 40;
-// keeps the pings well under discords 2000 character limit for a message
-const MAX_MENTIONS = 60;
-// discord shows 25 autocomplete choices at most
-const MAX_SUGGESTIONS = 25;
 const FILE = "./cache/lfg.json";
 
 // orange for a full session and gray for one that is over, the other states use the usual COLORS
@@ -115,7 +111,7 @@ export async function GetGameSuggestions(guildId: string, typed: string): Promis
 
 	return [...new Set([...known, ...DEFAULT_GAMES])]
 		.filter((game) => game.toLowerCase().includes(query))
-		.slice(0, MAX_SUGGESTIONS);
+		.slice(0, 25);
 }
 
 export function ApplySignup(session: LfgSession, userId: string, choice: Signup): { outcome: "going" | "waitlist" | "maybe" | "left"; promoted: string | null } {
@@ -209,7 +205,7 @@ export function BuildRows(session: LfgSession): ActionRowBuilder<ButtonBuilder>[
 }
 
 function Mentions(ids: string[]): string {
-	return ids.slice(0, MAX_MENTIONS).map((id) => `<@${id}>`).join(" ");
+	return ids.slice(0, 60).map((id) => `<@${id}>`).join(" ");
 }
 
 function GetChannel(client: Client, session: LfgSession): GuildTextBasedChannel | null {
@@ -218,18 +214,17 @@ function GetChannel(client: Client, session: LfgSession): GuildTextBasedChannel 
 	return channel as GuildTextBasedChannel;
 }
 
-// 10008 is discords "Unknown Message", the LFG post was deleted
 const IsUnknownMessage = (error: unknown) => typeof error === "object" && error !== null && "code" in error && error.code === 10008;
 
-async function EndSession(session: LfgSession, now = Date.now()): Promise<void> {
-	session.status = "ended";
-	session.closedAt = now;
-	await SaveSessions();
-}
-
-async function Say(channel: GuildTextBasedChannel, session: LfgSession, content: string, ids: string[]): Promise<void> {
+// the notice is an embed, the pings stay in the content because mentions in an embed don't notify anyone
+async function Say(channel: GuildTextBasedChannel, session: LfgSession, text: string, ids: string[]): Promise<void> {
 	await channel
-		.send({ content, allowedMentions: { users: ids.slice(0, MAX_MENTIONS) }, reply: { messageReference: session.id, failIfNotExists: false } })
+		.send({
+			content: Mentions(ids),
+			embeds: [new EmbedBuilder().setColor(COLORS.info).setDescription(text)],
+			allowedMentions: { users: ids.slice(0, 60) },
+			reply: { messageReference: session.id, failIfNotExists: false },
+		})
 		.catch((error) => console.error("Could not send the LFG message:", error));
 }
 
@@ -240,8 +235,13 @@ export async function RefreshMessage(client: Client, session: LfgSession): Promi
 	try {
 		await channel.messages.edit(session.id, { embeds: [BuildEmbed(session)], components: BuildRows(session) });
 	} catch (error) {
-		if (IsUnknownMessage(error)) await EndSession(session);
-		else console.error("Could not update the LFG message:", error);
+		if (IsUnknownMessage(error)) {
+			session.status = "ended";
+			session.closedAt = Date.now();
+			await SaveSessions();
+		} else {
+			console.error("Could not update the LFG message:", error);
+		}
 	}
 }
 
@@ -255,8 +255,8 @@ export async function StartSession(client: Client, session: LfgSession, now = Da
 
 	const channel = GetChannel(client, session);
 	if (channel) {
-		const maybeNote = session.maybe.length > 0 ? `\n${Mentions(session.maybe)} you can still join with the button.` : "";
-		await Say(channel, session, `🎮 Time to play **${session.game}**!\n${Mentions(session.going)}${maybeNote}`, [...session.going, ...session.maybe]);
+		const maybeNote = session.maybe.length > 0 ? "\n-# Maybe? You can still join with the button." : "";
+		await Say(channel, session, `🎮 Time to play **${session.game}**!${maybeNote}`, [...session.going, ...session.maybe]);
 	}
 	await RefreshMessage(client, session);
 }
@@ -268,7 +268,7 @@ export async function CancelSession(client: Client, session: LfgSession, byId: s
 
 	const channel = GetChannel(client, session);
 	const others = [...session.going, ...session.waitlist].filter((id) => id !== byId);
-	if (channel) await Say(channel, session, `🗑️ **${session.game}** was cancelled by <@${byId}>.${others.length > 0 ? `\n${Mentions(others)}` : ""}`, others);
+	if (channel) await Say(channel, session, `🗑️ **${session.game}** was cancelled by <@${byId}>.`, others);
 }
 
 export async function RemoveUserFromLfg(client: Client, guildId: string, userId: string): Promise<void> {
@@ -306,7 +306,9 @@ export async function RunLfgTick(client: Client, now = Date.now()): Promise<void
 
 			const channel = GetChannel(client, session);
 			if (!channel) {
-				await EndSession(session, now);
+				session.status = "ended";
+				session.closedAt = now;
+				await SaveSessions();
 				continue;
 			}
 
@@ -320,13 +322,15 @@ export async function RunLfgTick(client: Client, now = Date.now()): Promise<void
 				await SaveSessions();
 
 				const ids = [...session.going, ...session.maybe];
-				const maybeNote = session.maybe.length > 0 ? "\nMaybe? Press ✅ if you're coming." : "";
-				await Say(channel, session, `⏰ **${session.game}** starts <t:${Seconds(session.startsAt)}:R>!\n${Mentions(ids)}${maybeNote}`, ids);
+				const maybeNote = session.maybe.length > 0 ? "\n-# Maybe? Press ✅ if you're coming." : "";
+				await Say(channel, session, `⏰ **${session.game}** starts <t:${Seconds(session.startsAt)}:R>!${maybeNote}`, ids);
 				continue;
 			}
 
 			if (session.status === "started" && now >= (session.startedAt ?? session.startsAt) + END_AFTER_MS) {
-				await EndSession(session, now);
+				session.status = "ended";
+				session.closedAt = now;
+				await SaveSessions();
 				await RefreshMessage(client, session);
 			}
 		}

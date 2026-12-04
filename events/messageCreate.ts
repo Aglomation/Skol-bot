@@ -4,14 +4,15 @@ import type {
     Message,
 } from "discord.js";
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, Events } from "discord.js";
+import { IsSchoolEmail, MaskEmail } from "../features/emails.js";
+import { CompleteVerification, FORM_URL } from "../features/verify/flow.js";
 import { GetServerConfig } from "../utils/configManager.js";
-import { IsSchoolEmail } from "../utils/emails.js";
 import { COLORS } from "../utils/embeds.js";
+import { SafeError } from "../utils/errorText.js";
 import { SendLog, SendToChannel } from "../utils/logChannel.js";
 import { AddModAction } from "../utils/moderationManager.js";
 import { FindByValue, PROFILE_DUPLICATE, UpdateProfile } from "../utils/profileManager.js";
 import { PurgeChannels } from "../utils/purgeMessages.js";
-import { CompleteVerification, FORM_URL } from "../utils/verifyFlow.js";
 
 const CONFIG = {
     CHANNELS: {
@@ -24,15 +25,13 @@ const CONFIG = {
     }
 };
 
-// the verify code is put at the end, so the form opens with it filled in
-
 export default {
     name: Events.MessageCreate,
     once: false,
     async execute(message: Message, client: Client) {
         if (!message.guild) {
             if (message.author.id !== client.user?.id && !message.author.bot) {
-                await HandleDmLogging(message);
+                await handleDMLogging(message);
             }
             return;
         }
@@ -40,18 +39,18 @@ export default {
         // comes from the cache so it doesnt hit the database on every message
         const honeypotChannel = await GetServerConfig(message.guild.id, "honeypotChannel") as string | null;
         if (honeypotChannel && message.channel.id === honeypotChannel) {
-            await HandleHoneypot(message);
+            await handleHoneypot(message);
             return;
         }
 
         switch (message.channel.id) {
             // Might make this a server config option later
             case CONFIG.CHANNELS.AUTO_DELETE:
-                await HandleAutoDelete(message);
+                await handleAutoDelete(message);
                 break;
             // This only exists on the official server
             case CONFIG.CHANNELS.VERIFYBACKEND:
-                await HandleVerification(message);
+                await handleVerification(message);
                 break;
         }
     },
@@ -74,11 +73,12 @@ function IsDmFlooding(userId: string): boolean {
     return times.length > DM_LIMIT;
 }
 
-async function HandleDmLogging(message: Message) {
+async function handleDMLogging(message: Message) {
     if (IsDmFlooding(message.author.id)) return;
 
     // dms only goes to the private log channel, by its id (SendLog wants a server)
-    const text = `DM received from ${message.author.username} (${message.author.id}):\n${message.content}`;
+    const attachments = message.attachments.size > 0 ? `\n(${message.attachments.size} attachment(s))` : "";
+    const text = `DM received from ${message.author.username} (${message.author.id}):\n${message.content}${attachments}`;
     let logged = await SendToChannel(
         message.client,
         CONFIG.CHANNELS.PRIVATELOG,
@@ -88,22 +88,22 @@ async function HandleDmLogging(message: Message) {
 
     // a file that is too big for the bot to upload fails the whole message, then the text goes with links instead
     if (!logged && message.attachments.size > 0) {
+        // the links go first, a long message gets cut at the end
         const links = message.attachments.map((a) => a.url).join("\n");
-        logged = await SendToChannel(message.client, CONFIG.CHANNELS.PRIVATELOG, `${text}\n${links}`);
+        logged = await SendToChannel(message.client, CONFIG.CHANNELS.PRIVATELOG, `DM received from ${message.author.username} (${message.author.id}):\n${links}\n${message.content}`);
     }
 
     // the reaction shows that the staff will see it, so it only goes on when they will
     if (logged) await message.react("📩").catch(() => null);
 }
 
-async function HandleAutoDelete(message: Message) {
+async function handleAutoDelete(message: Message) {
     if (!message.member?.permissions.has("Administrator")) {
         await message.delete().catch(() => null);
     }
 }
 
 const HONEYPOT_WINDOW_MS = 60 * 1000;
-const HONEYPOT_MUTE_MS = 3 * 24 * 60 * 60 * 1000;
 const honeypotHandled = new Map<string, number>();
 
 // a spam bot sends many messages at once, they are all handled by the first one
@@ -117,7 +117,7 @@ function IsHoneypotHandled(key: string): boolean {
     return false;
 }
 
-async function HandleHoneypot(message: Message) {
+async function handleHoneypot(message: Message) {
     if (!message.guild) return;
     if (message.author.bot || message.webhookId) return;
 
@@ -134,7 +134,9 @@ async function HandleHoneypot(message: Message) {
 
     await SendLog(client, message.guild.id, `Honeypot triggered by <@${compromisedUserId}>! Wiping messages`);
 
-    const timedOut = await member?.timeout(HONEYPOT_MUTE_MS, "Honeypot triggered").catch(() => null);
+    // Quarantine and delete
+    const muteTime = 3 * 24 * 60 * 60 * 1000;
+    const timedOut = await member?.timeout(muteTime, "Honeypot triggered").catch(() => null);
 
     // save it in the moderation history, the bot is the one that did it
     if (timedOut) {
@@ -142,105 +144,124 @@ async function HandleHoneypot(message: Message) {
             type: "mute",
             by: client.user?.id ?? null,
             reason: "Honeypot triggered",
-            until: Date.now() + HONEYPOT_MUTE_MS,
+            until: Date.now() + muteTime,
         });
     } else {
         await SendLog(client, message.guild.id, `I couldn't time out <@${compromisedUserId}>, their messages are still wiped.`);
     }
     await message.delete().catch(() => null);
 
-    const channels = message.guild.channels.cache
-        .filter((c) => c.isTextBased())
-        .map((c) => c as GuildTextBasedChannel);
-    const results = await PurgeChannels(channels, compromisedUserId);
-    const totalDeleted = results.reduce((acc, curr) => acc + curr, 0);
+    // Purge logic
+    const textChannels = message.guild.channels.cache
+        .filter((channel) => channel.isTextBased())
+        .map((channel) => channel as GuildTextBasedChannel);
+    const deletedPerChannel = await PurgeChannels(textChannels, compromisedUserId);
+    const totalDeleted = deletedPerChannel.reduce((total, count) => total + count, 0);
 
-    // +1 for the honeypot message itself, it was deleted above
-    await SendLog(client, message.guild.id, `Honeypot wipe complete. Wiped ${totalDeleted + 1} messages from <@${compromisedUserId}>.`);
+    await SendLog(client, message.guild.id, `Honeypot wipe complete. Wiped ${totalDeleted+1} messages from <@${compromisedUserId}>.`);
 }
 
-// the form posts "<email>$$<verify code>" here through a webhook
-async function HandleVerification(message: Message) {
-    // anyone who can type here could fake a verification, only the form webhook counts
-    if (message.webhookId !== CONFIG.WEBHOOKS.VERIFYBACKEND) return;
-    if (!message.guild) return;
-    const client = message.client;
+/** The answer of the form in the channel is replied to, so the moderators see what became of it */
+const replyToFormAnswer = (message: Message, text: string) => message.reply(text).catch(() => null);
+
+type FormAnswer = { profile: UserProfile; email: string };
+
+/**
+ * Reads the message the verification form sends ("email$$code") and checks it
+ * @returns who it is for and which email, null if something is wrong (the message is replied to with what)
+ */
+async function checkFormAnswer(message: Message): Promise<FormAnswer | null> {
+    const [rawEmail, verifyCode] = message.content.replace(/\s+/g, "").split("$$");
+
+    if (!rawEmail || !verifyCode) {
+        await replyToFormAnswer(message, "Invalid formatting, didn't include two parts split by $$");
+        return null;
+    }
+
+    const profile = await FindByValue("verifycode", verifyCode);
+    if (!profile) {
+        await replyToFormAnswer(message, "Invalid verification code.");
+        return null;
+    }
+
+    if (!profile.discordId) {
+        await replyToFormAnswer(message, "Verification code found but no ID was tied to it");
+        return null;
+    }
+
+    if (profile.email) {
+        await replyToFormAnswer(message, `This user already has an email tied to their account.\n[${MaskEmail(profile.email)}]`);
+        return null;
+    }
+
+    // lowercase so Name@lbs.se and name@lbs.se count as the same email
+    const email = rawEmail.toLowerCase();
+
+    // checks for valid email while allowing subdomains
+    if (!IsSchoolEmail(email)) {
+        await sendInvalidEmailNotice(message, profile.discordId, email, verifyCode);
+        return null;
+    }
+
+    return { profile, email };
+}
+
+/** Saves the email, and gives the member their roles. The form's message is deleted if it all worked */
+async function saveEmailAndGiveRoles(message: Message, { profile, email }: FormAnswer) {
+    const saved = await UpdateProfile(profile.discordId, profile.serverId, { email });
+    if (saved === PROFILE_DUPLICATE) {
+        // the email is unique, so another account already uses it, nobody gets verified on it twice
+        await replyToFormAnswer(message, `This email is already linked to another account.\n[${MaskEmail(email)}]`);
+        await sendEmailInUseNotice(message.client, profile.serverId, profile.discordId);
+        return;
+    }
+    if (saved !== null) {
+        await replyToFormAnswer(message, "Could not save the email, check the console.");
+        return;
+    }
+
+    const guild = message.client.guilds.cache.get(profile.serverId);
+    const member = await guild?.members.fetch(profile.discordId).catch(() => null);
+    if (!member) {
+        await replyToFormAnswer(message, "The email was saved, but the user isn't in the server so no roles were given.");
+        return;
+    }
+
+    // the answers from the verify questions are only kept in memory, they are taken out in here
+    const completed = await CompleteVerification(member, email);
+    if (!completed) {
+        // the message stays so the moderators see it
+        await replyToFormAnswer(message, "The email was saved, but I couldn't give the roles (check that my role is above them). The user can press the verify button again to get them.");
+        return;
+    }
+
+    await message.delete().catch(() => null);
+}
+
+async function handleVerification(message: Message) {
+    if (message.webhookId !== CONFIG.WEBHOOKS.VERIFYBACKEND || !message.guild) return;
 
     try {
-        const [rawEmail, verify] = message.content.replace(/\s+/g, "").split("$$");
-
-        if (!rawEmail || !verify) {
-            await message.reply("Invalid formatting, didn't include two parts split by $$").catch(() => null);
-            return;
-        }
-
-        const profile = await FindByValue("verifycode", verify);
-        if (!profile) {
-            await message.reply("Invalid verification code.").catch(() => null);
-            return;
-        }
-
-        const userId = profile.discordId;
-        if (!userId) {
-            await message.reply("Verification code found but no ID was tied to it").catch(() => null);
-            return;
-        }
-
-        if (profile.email) {
-            await message.reply(`This user already has an email tied to their account.\n[${profile.email}]`).catch(() => null);
-            return;
-        }
-
-        // lowercase so Name@lbs.se and name@lbs.se count as the same email
-        const email = rawEmail.toLowerCase();
-
-        // checks for valid email while allowing subdomains
-        if (!IsSchoolEmail(email)) {
-            await SendInvalidEmailNotice(message, userId, email, verify);
-            return;
-        }
-
-        const saved = await UpdateProfile(userId, profile.serverId, { email });
-        if (saved === PROFILE_DUPLICATE) {
-            // the email is unique, so another account already uses it, nobody gets verified on it twice
-            await message.reply(`This email is already linked to another account.\n[${email}]`).catch(() => null);
-            await SendEmailInUseNotice(client, profile.serverId, userId);
-            return;
-        }
-        if (saved !== null) {
-            await message.reply("Could not save the email, check the console.").catch(() => null);
-            return;
-        }
-
-        const guild = client.guilds.cache.get(profile.serverId);
-        const member = await guild?.members.fetch(userId).catch(() => null);
-        if (!member) {
-            await message.reply("The email was saved, but the user isn't in the server so no roles were given.").catch(() => null);
-            return;
-        }
-
-        // the answers from the verify questions are only kept in memory, they are taken out in here
-        const completed = await CompleteVerification(member, email);
-        if (!completed) {
-            // the message stays so the moderators see it
-            await message.reply("The email was saved, but I couldn't give the roles (check that my role is above them). The user can press the verify button again to get them.").catch(() => null);
-            return;
-        }
-        await message.delete().catch(() => null);
-
+        const answer = await checkFormAnswer(message);
+        if (answer) await saveEmailAndGiveRoles(message, answer);
     } catch (error) {
-        console.error("Error processing verification webhook:", error);
+        console.error("Error processing verification webhook:", SafeError(error));
     }
 }
 
-async function SendInvalidEmailNotice(message: Message, userId: string, email: string, verifyCode: string) {
+async function sendInvalidEmailNotice(message: Message, userId: string, email: string, verifyCode: string) {
     await message.reply(`Sending dm to <@${userId}> about invalid email`).catch(() => null);
     const supportChannel = await GetServerConfig(message.guild?.id || "", "supportChannel") as string | undefined;
+
+    // a + is an alias of another address, which is not allowed, and the reason is not the ending
+    const reason = email.includes("+")
+        ? `\`${email}\` innehåller ett +, använd mailen utan + och försök igen.`
+        : `\`${email}\` slutar inte på **@lbs.se**, byt konto och försök igen.`;
 
     const embed = new EmbedBuilder()
         .setTitle("❌ Ogiltig LBS-mail")
         .setDescription(
-            `\`${email}\` slutar inte på **@lbs.se**, byt konto och försök igen.` +
+            reason +
             (supportChannel ? `\n-# Problem? Skapa en ticket i <#${supportChannel}>.` : "")
         )
         .setColor(COLORS.error);
@@ -260,7 +281,7 @@ async function SendInvalidEmailNotice(message: Message, userId: string, email: s
     }
 }
 
-async function SendEmailInUseNotice(client: Client, serverId: string, userId: string) {
+async function sendEmailInUseNotice(client: Client, serverId: string, userId: string) {
     const guild = client.guilds.cache.get(serverId);
     const supportChannel = await GetServerConfig(serverId, "supportChannel");
 

@@ -1,8 +1,9 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { EmbedBuilder } from "discord.js";
-import { GetActiveBan, GetActiveMute, GetModProfiles } from "../../../utils/moderationManager.js";
+import { EmbedBuilder, MessageFlags, PermissionFlagsBits } from "discord.js";
 import { Info } from "../../../utils/embeds.js";
-import { MakePages, PageFooter, SendPages, StartLookup, TYPE_INFO, UntilText } from "./shared.js";
+import { GetActiveBan, GetActiveMute, GetModProfiles } from "../../../utils/moderationManager.js";
+import { HasPermission } from "../../../utils/permissions.js";
+import { MakePages, SendPages, Time, TYPE_INFO } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -12,10 +13,11 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 export default async function command(
 	interaction: ChatInputCommandInteraction,
 ) {
-	const guild = await StartLookup(interaction);
-	if (!guild) return;
+	if (!interaction.guild) return;
+	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+	if (!(await HasPermission(interaction, PermissionFlagsBits.ModerateMembers))) return;
 
-	const profiles = await GetModProfiles(guild.id, ["mute", "softban"]);
+	const profiles = await GetModProfiles(interaction.guild.id, ["mute", "softban"]);
 
 	const lines: { at: number; text: string }[] = [];
 	for (const profile of profiles) {
@@ -25,7 +27,7 @@ export default async function command(
 		if (ban) {
 			lines.push({
 				at: ban.action.at,
-				text: `🔨 <@${profile.userId}> • banned ${UntilText(ban.action.until)} (case #${ban.number})\n> ${ban.action.reason.slice(0, 200)}\n`,
+				text: `🔨 <@${profile.userId}> • banned ${ban.action.until ? `until ${Time(ban.action.until)}` : "forever"} (case #${ban.number})\n> ${ban.action.reason.slice(0, 200)}\n`,
 			});
 		}
 
@@ -33,7 +35,7 @@ export default async function command(
 		if (mute) {
 			lines.push({
 				at: mute.action.at,
-				text: `🔇 <@${profile.userId}> • muted ${UntilText(mute.action.until)} (case #${mute.number})\n> ${mute.action.reason.slice(0, 200)}\n`,
+				text: `🔇 <@${profile.userId}> • muted ${mute.action.until ? `until ${Time(mute.action.until)}` : "forever"} (case #${mute.number})\n> ${mute.action.reason.slice(0, 200)}\n`,
 			});
 		}
 	}
@@ -52,6 +54,6 @@ export default async function command(
 			.setTitle("🔒 Active mutes and bans")
 			.setDescription(text)
 			.setColor(TYPE_INFO.mute.color)
-			.setFooter({ text: PageFooter(page, total, `${lines.length} active`, "from the bot's history") }),
+			.setFooter({ text: `Page ${page + 1}/${total} • ${lines.length} active • from the bot's history` }),
 	);
 }

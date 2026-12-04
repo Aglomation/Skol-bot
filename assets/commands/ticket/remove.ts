@@ -1,7 +1,7 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags } from "discord.js";
+import { GetTicketOwner } from "../../../features/tickets.js";
 import { Fail, Notice, Ok, Warn } from "../../../utils/embeds.js";
-import { GetTicketOwner } from "../../../utils/tickets.js";
 import { GetTicket } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>

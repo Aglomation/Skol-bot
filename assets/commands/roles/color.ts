@@ -1,8 +1,8 @@
 import type { ChatInputCommandInteraction, GuildMember, SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags } from "discord.js";
-import { BuildColorPicker, GetColorRoles, GetCurrentColor } from "../../../utils/colorRoles.js";
-import { IsVerified } from "../../../utils/permissions.js";
+import { BuildColorPicker, GetColorRoles, GetCurrentColor } from "../../../features/colorRoles.js";
 import { Fail, Warn } from "../../../utils/embeds.js";
+import { IsVerified } from "../../../utils/permissions.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand.setName("color").setDescription("Change your color");

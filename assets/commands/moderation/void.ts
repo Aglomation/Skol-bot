@@ -1,11 +1,11 @@
 import type { ChatInputCommandInteraction, GuildMember, SlashCommandSubcommandBuilder } from "discord.js";
-import { MessageFlags, PermissionFlagsBits } from "discord.js";
+import { EmbedBuilder, MessageFlags, PermissionFlagsBits } from "discord.js";
 import { COLORS, Fail, Ok, Warn } from "../../../utils/embeds.js";
 import { SendLog } from "../../../utils/logChannel.js";
 import { GetActiveMute, VoidModAction } from "../../../utils/moderationManager.js";
 import { CheckHierarchy, HasPermission } from "../../../utils/permissions.js";
 import { GetProfile } from "../../../utils/profileManager.js";
-import { ModDm, SendModDm, TYPE_INFO } from "./shared.js";
+import { TYPE_INFO } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -91,15 +91,18 @@ export default async function command(
 	await interaction.editReply(
 		(timeoutFailed ? Warn : Ok)(`Voided case **#${caseNumber}** (${label}) for **${user.tag}**.${extra}`),
 	);
-	await SendModDm(
-		user,
-		ModDm(COLORS.success, `🧹 Case voided in ${interaction.guild.name}`, [
+	const dm = new EmbedBuilder()
+		.setColor(COLORS.success)
+		.setTitle(`🧹 Case voided in ${interaction.guild.name}`)
+		.addFields(
 			{ name: "Case", value: `#${caseNumber} (${label})`, inline: true },
 			{ name: "Voided by", value: interaction.user.tag, inline: true },
 			{ name: "Reason", value: reason },
-		], "It no longer counts in your history. Questions? Reply here and the staff will see it."),
-		"voided case",
-	);
+		)
+		.setFooter({ text: "It no longer counts in your history. Questions? Reply here and the staff will see it." });
+	await user.send({ embeds: [dm] }).catch(() => {
+		console.warn(`Could not send DM to ${user.tag} (${user.id}) about their voided case.`);
+	});
 
 	await SendLog(interaction.client, interaction.guild.id, `${interaction.user.tag} voided case #${caseNumber} (${label}) for <@${user.id}> for the reason: ${reason}`);
 }

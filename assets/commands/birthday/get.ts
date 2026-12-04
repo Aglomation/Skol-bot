@@ -1,14 +1,12 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { EmbedBuilder, MessageFlags } from "discord.js";
-import { BIRTHDAY_COLOR, FormatBirthday } from "../../../utils/birthdayUtils.js";
+import { BIRTHDAY_COLOR, FormatBirthday, SET_YOURS_FOOTER } from "../../../features/birthdays.js";
+import { Warn } from "../../../utils/embeds.js";
 import { GetDisplayName } from "../../../utils/memberUtils.js";
 import { GetProfile } from "../../../utils/profileManager.js";
-import { Warn } from "../../../utils/embeds.js";
-import { SET_YOURS_FOOTER } from "./shared.js";
-
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
-    subcommand
+	subcommand
 		.setName("get")
 		.setDescription("Gets your birthday")
 		.setDescriptionLocalizations({
@@ -21,7 +19,6 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 				.setRequired(false),
 		);
 
-
 export default async function get(
 	interaction: ChatInputCommandInteraction,
 ) {
@@ -32,11 +29,13 @@ export default async function get(
 		interaction.guild?.id as string
 	);
 
-	const birthday = profile?.birthday;
+	const birthday = profile?.birthday as UserProfile["birthday"] | null;
 
 	// 0 is a real date (1970-01-01)
-	if (birthday == null)
-		return await interaction.editReply(Warn("That user hasn't set their birthday yet."));
+	if (birthday == null) {
+		await interaction.editReply(Warn("That user hasn't set their birthday yet."));
+		return;
+	}
 
 	// the name is only found for members the bot has cached
 	const name = GetDisplayName(interaction.guild, user.id) ?? user.displayName;

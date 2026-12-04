@@ -1,17 +1,26 @@
 import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { userProfileTable } from "../db/schema.js";
+import { SafeError } from "./errorText.js";
 import { GetActiveBan } from "./moderationManager.js";
-
-export type UserProfile = typeof userProfileTable.$inferSelect;
-export type UserProfileKey = keyof UserProfile;
 
 // What UpdateProfile returns, null means it saved
 export const PROFILE_DUPLICATE = 1; // a unique value (email or verify code) is already used by someone else
 export const PROFILE_FAILED = 2; // something else went wrong, it is in the console
 
 /**
- * Update a user's profile, if not exist make one
+ * Postgres says 23505 for a unique violation, drizzle wraps that error in its own so the code is on the cause
+ */
+function IsUniqueViolation(error: unknown): boolean {
+	for (let current = error, depth = 0; current instanceof Error && depth < 5; depth++) {
+		if ((current as Error & { code?: string }).code === "23505") return true;
+		current = current.cause;
+	}
+	return false;
+}
+
+/**
+ * Saves the given fields of a profile, the profile is made if it doesn't exist yet
  * @returns null if it saved, otherwise PROFILE_DUPLICATE or PROFILE_FAILED
  */
 export async function UpdateProfile(
@@ -24,30 +33,27 @@ export async function UpdateProfile(
 			.values({
 				discordId,
 				serverId,
-				...newData
+				...newData,
 			})
 			.onConflictDoUpdate({
 				target: [userProfileTable.discordId, userProfileTable.serverId],
-				set: newData
+				set: newData,
 			});
-		return null;
 	} catch (err: unknown) {
-		// 23505 is the postgres code for a unique_violation
-		const isDuplicate = err instanceof Error && ((err as Error & { code?: string }).code === "23505" || err.message.includes("unique constraint"));
-		if (isDuplicate) {
+		if (IsUniqueViolation(err)) {
 			console.warn("Unique constraint violation in UpdateProfile.");
 			return PROFILE_DUPLICATE;
 		}
 
-		console.error("Error upserting profile:", err);
+		console.error("Error upserting profile:", SafeError(err));
 		return PROFILE_FAILED;
 	}
+	return null;
 }
 
 /**
- * Get a single profile, throws if the database fails
- * Use this when a database that is down must not look the same as a user without a profile (like the ban list)
- * @returns The user's profile object, or null if they don't have one
+ * A user's profile, null if they don't have one
+ * Throws if the database fails: use this when a database that is down must not look the same as a user without a profile (like the ban list)
  */
 export async function GetProfileStrict(userId: string, serverId: string): Promise<UserProfile | null> {
 	const result = await db
@@ -55,29 +61,24 @@ export async function GetProfileStrict(userId: string, serverId: string): Promis
 		.from(userProfileTable)
 		.where(and(eq(userProfileTable.discordId, userId), eq(userProfileTable.serverId, serverId)))
 		.limit(1);
-	return result.length > 0 ? result[0] : null;
+	return result[0] ?? null;
 }
 
 /**
- * Get a single profile
- * @param userId The ID of the user whose profile to retrieve
- * @returns The user's profile object, or null if not found (also when the database fails, it is in the console)
+ * A user's profile, null if they don't have one or if the database fails (it is in the console)
  */
 export async function GetProfile(userId: string, serverId: string): Promise<UserProfile | null> {
 	try {
 		return await GetProfileStrict(userId, serverId);
 	} catch (error) {
-		console.error("Error getting profile:", error);
+		console.error("Error getting profile:", SafeError(error));
 		return null;
 	}
 }
 
 /**
- * Find a user by a specific profile field
- * @param key The profile field to search by
- * @param value The value to search for
- * @param serverId Only look in this server, leave empty to look in all of them
- * @returns The user profile matching the search
+ * The first profile where a field has the value (null looks for an empty field)
+ * @param serverId Only look in this server, leave out to look in all of them
  */
 export async function FindByValue(
 	key: UserProfileKey,
@@ -93,30 +94,33 @@ export async function FindByValue(
 			.from(userProfileTable)
 			.where(serverId ? and(condition, eq(userProfileTable.serverId, serverId)) : condition)
 			.limit(1);
-		return result.length > 0 ? result[0] : null;
+		return result[0] ?? null;
 	} catch (error) {
-		console.error("Error finding user by value:", error);
+		console.error("Error finding user by value:", SafeError(error));
 		return null;
 	}
 }
 
 /**
- * Find all users that have a value for this profile field
- * @param key The profile field to check
- * @param serverId Only look in this server, leave empty to look in all of them
+ * Every profile that has a value in the field
+ * @param serverId Only look in this server, leave out to look in all of them
  */
 export async function FindAllNonNullKeys(
 	key: UserProfileKey,
 	serverId?: string,
 ): Promise<UserProfile[]> {
 	try {
-		const hasValue = isNotNull(userProfileTable[key]);
-		return await db
+		const result = await db
 			.select()
 			.from(userProfileTable)
-			.where(serverId ? and(hasValue, eq(userProfileTable.serverId, serverId)) : hasValue);
+			.where(
+				serverId
+					? and(isNotNull(userProfileTable[key]), eq(userProfileTable.serverId, serverId))
+					: isNotNull(userProfileTable[key]),
+			);
+		return result;
 	} catch (error) {
-		console.error("Error finding all non-null keys:", error);
+		console.error("Error finding all non-null keys:", SafeError(error));
 		return [];
 	}
 }

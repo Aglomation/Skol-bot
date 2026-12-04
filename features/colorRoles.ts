@@ -1,6 +1,6 @@
 import type { Guild, GuildMember, Role } from "discord.js";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, StringSelectMenuBuilder } from "discord.js";
-import { COLORS } from "./embeds.js";
+import { COLORS, Notice } from "../utils/embeds.js";
 
 export type ColorOption = {
 	roleId: string;
@@ -11,19 +11,17 @@ export type ColorOption = {
 export type ColorChoice = ColorOption | "none";
 export type ColorResult = "ok" | "gone" | "missing-permission" | "failed";
 export type ColorRoles = { separator: Role; options: ColorOption[] };
-type PickerRow = ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>;
 
 export const COLOR_SELECT_ID = "colorselect";
 export const COLOR_BUTTON_ID = "color";
 
-// a menu holds 25 options, one of them is "Ingen färg"
 const MAX_COLORS = 24;
 
 const COLOR_HEADER = /^-{3,}\s*(colou?rs?|färg(er)?)\s*-{3,}$/i;
 const SEPARATOR = /^-{3,}[^{}]*-{3,}$/;
 const LABEL = /\{(.+?)\}/;
 
-const HexText = (hex: number) => (hex === 0 ? "Ingen färg" : `#${hex.toString(16).padStart(6, "0").toUpperCase()}`);
+export const HexText = (hex: number) => (hex === 0 ? "Ingen färg" : `#${hex.toString(16).padStart(6, "0").toUpperCase()}`);
 
 /**
  * Finds the color roles on the server, the {Name} roles under the Color separator until the next separator
@@ -37,13 +35,14 @@ export function GetColorRoles(guild: Guild): ColorRoles | null {
 	const options: ColorOption[] = [];
 	for (const role of roles.slice(start + 1)) {
 		const name = role.name.trim();
+		const color = role.colors.primaryColor;
 		if (SEPARATOR.test(name)) break;
 
 		const label = name.match(LABEL)?.[1].trim();
 
-		// anyone can pick a color, so a role with permissions (or a bot role) would hand those out
+		// Safety check to make sure said color role doesnt have any perms
 		if (!label || role.managed || role.permissions.bitfield !== 0n) continue;
-		options.push({ roleId: role.id, label: label.slice(0, 100), hex: role.colors.primaryColor });
+		options.push({ roleId: role.id, label: label.slice(0, 100), hex: color });
 	}
 
 	if (options.length === 0) return null;
@@ -120,23 +119,29 @@ export function BuildColorPicker(colors: ColorRoles, current: ColorOption | null
 			{ label: "Ingen färg", value: "none", description: "Ta bort din färg", default: selected === "none" },
 		);
 
-	// while a color is previewed it can be applied or cancelled, otherwise all colors can be shown
-	const buttons =
-		preview !== null
-			? [
+	const rows: ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>[] = [
+		new ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>().addComponents(menu),
+	];
+
+	if (preview !== null) {
+		const key = preview === "none" ? "none" : preview.roleId;
+		rows.push(
+			new ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>().addComponents(
 				new ButtonBuilder()
-					.setCustomId(`${COLOR_BUTTON_ID}:apply:${preview === "none" ? "none" : preview.roleId}`)
+					.setCustomId(`${COLOR_BUTTON_ID}:apply:${key}`)
 					.setLabel(preview === "none" ? "Ta bort färg" : "Använd")
 					.setStyle(preview === "none" ? ButtonStyle.Danger : ButtonStyle.Success)
 					.setEmoji(preview === "none" ? "🗑️" : "✅"),
 				new ButtonBuilder().setCustomId(`${COLOR_BUTTON_ID}:cancel`).setLabel("Avbryt").setStyle(ButtonStyle.Secondary).setEmoji("✖️"),
-			]
-			: [new ButtonBuilder().setCustomId(`${COLOR_BUTTON_ID}:preview`).setLabel("Visa alla färger").setStyle(ButtonStyle.Primary).setEmoji("🔍")];
-
-	const rows: PickerRow[] = [
-		new ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>().addComponents(menu),
-		new ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>().addComponents(...buttons),
-	];
+			),
+		);
+	} else {
+		rows.push(
+			new ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>().addComponents(
+				new ButtonBuilder().setCustomId(`${COLOR_BUTTON_ID}:preview`).setLabel("Visa alla färger").setStyle(ButtonStyle.Primary).setEmoji("🔍"),
+			),
+		);
+	}
 
 	return { embeds: [embed], components: rows };
 }
@@ -147,4 +152,10 @@ export function BuildColorDone(color: ColorOption | null) {
 		.setDescription(color ? `🎨 Din färg är nu **${color.label}**.` : "🗑️ Din färg är borttagen.");
 
 	return { embeds: [embed], components: [] };
+}
+
+/** The picker again with the problem as an error embed above it, for the color button and the color select menu */
+export function BuildColorPickerWithError(colors: ColorRoles, member: GuildMember, text: string) {
+	const picker = BuildColorPicker(colors, GetCurrentColor(member, colors));
+	return { ...picker, content: "", embeds: [Notice("error", text), ...picker.embeds] };
 }

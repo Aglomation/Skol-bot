@@ -23,6 +23,9 @@ export const DELETE_MESSAGES_CHOICES = [
 	{ name: "12 Hours", value: "12h" },
 	{ name: "1 Day", value: "24h" },
 	{ name: "2 Days", value: "48h" },
+	{ name: "3 Days", value: "72h" },
+	{ name: "1 Week", value: "168h" },
+	{ name: "2 Weeks", value: "336h" },
 ];
 
 /** What every moderation command knows once it has read the command: who does what to whom, and why. */
@@ -154,5 +157,5 @@ export async function PurgeAndLog(
 
 	const deletedPerChannel = await PurgeChannels(channels, request.user.id, purgeDurationMs);
 	const total = deletedPerChannel.reduce((sum, count) => sum + count, 0);
-	await SendLog(request.interaction.client, request.guild.id, `Deleted ${total} messages from <@${request.user.id}> as part of the ${action}.`);
+	await SendLog(request.interaction.client, request.guild.id, `Deleted ${total} message${total === 1 ? "" : "s"} from <@${request.user.id}> as part of the ${action}.`);
 }

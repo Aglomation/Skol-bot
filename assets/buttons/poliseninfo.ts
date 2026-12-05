@@ -124,7 +124,7 @@ const button: Button = {
         }
         const event = (await LoadPolisenCache()).find((item) => item.id === id);
         if (!event) {
-            await interaction.editReply(Fail("Event not found, contact Vera."));
+            await interaction.editReply(Fail("That event is too old, I don't have it saved anymore."));
             return;
         }
 

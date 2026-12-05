@@ -3,6 +3,7 @@ import { MessageFlags } from "discord.js";
 import { Slug } from "../../../features/tickets.js";
 import { Fail, Ok, Warn } from "../../../utils/embeds.js";
 import { ExplainError } from "../../../utils/errorText.js";
+import { NoteRename, RenameBlockedUntil } from "../../../utils/renameLimit.js";
 import { GetTicket } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -24,9 +25,15 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		await interaction.editReply(Warn("It already has that name."));
 		return;
 	}
+	const blockedUntil = RenameBlockedUntil(ticket.id);
+	if (blockedUntil) {
+		await interaction.editReply(Warn(`Discord only allows 2 renames every 10 minutes, try again ${blockedUntil}.`));
+		return;
+	}
 
 	try {
 		await ticket.setName(name, `Renamed by ${interaction.user.username}`);
+		NoteRename(ticket.id);
 		await interaction.editReply(Ok(`✏️ Renamed to **${name}**`));
 	} catch (error) {
 		await interaction.editReply(Fail(`Couldn't rename the ticket: ${ExplainError(error)}`));

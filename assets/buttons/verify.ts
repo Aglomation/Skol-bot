@@ -7,7 +7,7 @@ import { COLORS, Fail } from "../../utils/embeds.js";
 import { SendLog } from "../../utils/logChannel.js";
 import { GetActiveBan } from "../../utils/moderationManager.js";
 import { GetProfileStrict } from "../../utils/profileManager.js";
-import { getPrivacyPolicyEmbeds } from "../commands/privacy/policy.js";
+import { SendPrivacyPolicy } from "../commands/privacy/policy.js";
 
 const TRY_AGAIN_TEXT = "Något gick fel, försök igen om en stund.";
 
@@ -83,10 +83,8 @@ const button: Button = {
 		if (interaction.customId === "verify:privacy") {
 			const userLocale = interaction.locale;
 			const language = userLocale.startsWith("sv") ? "sv" : "en";
-			const embeds = getPrivacyPolicyEmbeds(language);
-
-			await interaction.editReply({ content: "", embeds, components: [] });
-			return
+			await SendPrivacyPolicy(interaction, language);
+			return;
 		}
 
 		if (interaction.customId === "verify:rules") {

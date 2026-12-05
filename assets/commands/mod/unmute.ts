@@ -2,7 +2,7 @@ import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from 
 import { PermissionFlagsBits } from "discord.js";
 import { COLORS, Fail, Ok, Warn } from "../../../utils/embeds.js";
 import { SendLog } from "../../../utils/logChannel.js";
-import { GetActiveMute } from "../../../utils/moderationManager.js";
+import { GetActiveMute, NoteBotTimeoutChange } from "../../../utils/moderationManager.js";
 import { CheckHierarchy } from "../../../utils/permissions.js";
 import { GetProfile } from "../../../utils/profileManager.js";
 import { CaseLabel, ModDm, RecordCase, SendDirectMessage, StartModRequest } from "./shared.js";
@@ -36,8 +36,8 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 
 	// someone who left can still have a mute going (it is put back when they join), this is how it is cleared
 	const profile = await GetProfile(user.id, guild.id);
-	if (!member && !GetActiveMute(profile)) {
-		await interaction.editReply(Warn("They aren't in the server and have no active mute."));
+	if (!GetActiveMute(profile) && !member?.isCommunicationDisabled()) {
+		await interaction.editReply(Warn(member ? "They aren't muted." : "They aren't in the server and have no active mute."));
 		return;
 	}
 
@@ -48,6 +48,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	}
 
 	try {
+		NoteBotTimeoutChange(guild.id, user.id);
 		await member?.timeout(null, `Unmuted by ${interaction.user.tag} for the reason: ${reason}`);
 
 		const dmSent = await SendDirectMessage(

@@ -1,7 +1,7 @@
-import type { ChatInputCommandInteraction, GuildMember, SlashCommandSubcommandBuilder, User } from "discord.js";
+import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder, User } from "discord.js";
 import { MessageFlags, PermissionFlagsBits } from "discord.js";
-import { IsEmail, IsTeacherEmail } from "../../../../features/emails.js";
-import { CompleteVerification } from "../../../../features/verify/flow.js";
+import { IsEmail } from "../../../../features/emails.js";
+import { CompleteVerification, RemoveVerifiedRoles } from "../../../../features/verify/flow.js";
 import { Fail, Ok, Warn } from "../../../../utils/embeds.js";
 import { SendLog } from "../../../../utils/logChannel.js";
 import { HasPermission } from "../../../../utils/permissions.js";
@@ -32,8 +32,7 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 
 /**
  * Why an admin can't verify someone with this email, null if they can
- * The teacher role comes from the email and a typed email isn't checked by the form, so only an admin can use a teacher email
- * (it also can't be saved without the role, the verify button would hand the role out later)
+ * Any email works (alumni don't have a school one), a teacher email gives the teacher role like the form does
  */
 function FindEmailProblem(email: string): string | null {
     // a + makes an alias of another address, the same mailbox could get a second account
@@ -74,7 +73,15 @@ async function FreeUpEmail(interaction: ChatInputCommandInteraction, guildId: st
         return false;
     }
 
-    await SendLog(interaction.client, guildId, `<@${interaction.user.id}> removed the email of <@${existingProfile.discordId}> to verify <@${user.id}> with it.`);
+    // the other account isn't verified anymore, so it doesn't keep the roles either
+    const oldMember = await interaction.guild?.members.fetch(existingProfile.discordId).catch(() => null);
+    const rolesRemoved = oldMember ? await RemoveVerifiedRoles(oldMember) : true;
+    await SendLog(
+        interaction.client,
+        guildId,
+        `<@${interaction.user.id}> removed the email of <@${existingProfile.discordId}> to verify <@${user.id}> with it.` +
+            (rolesRemoved ? "" : " Their verified roles couldn't be removed, do it by hand."),
+    );
     return true;
 }
 
@@ -119,10 +126,16 @@ export default async function command(
     if (member && completed) {
         reply = Ok(`**${user.tag}** is verified.`);
     } else if (member) {
-        reply = Warn("Email saved, but I couldn't give the roles (is my role above them?). They can press the verify button.");
+        reply = Warn("Email saved, but I couldn't give the roles. Move my role above the verified role and run this again.");
     }
 
     await interaction.editReply(reply);
 
-    await SendLog(interaction.client, guild.id, `<@${user.id}> has been manually verified by <@${interaction.user.id}>.`);
+    await SendLog(
+        interaction.client,
+        guild.id,
+        completed
+            ? `<@${user.id}> has been manually verified by <@${interaction.user.id}>.`
+            : `<@${interaction.user.id}> saved an email for <@${user.id}>, but no roles were given.`,
+    );
 }

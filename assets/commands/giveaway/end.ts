@@ -1,9 +1,8 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { MessageFlags, PermissionFlagsBits } from "discord.js";
-import { FindGiveaway, FinishGiveaway, IsActive } from "../../../features/giveaway.js";
+import { MessageFlags } from "discord.js";
+import { CanManageGiveaway, FindGiveaway, FinishGiveaway, IsActive } from "../../../features/giveaway.js";
 import { Fail, Ok, Warn } from "../../../utils/embeds.js";
 import { ExplainError } from "../../../utils/errorText.js";
-import { HasPermission } from "../../../utils/permissions.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -26,10 +25,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		await interaction.editReply(Warn("That giveaway already ended. Use `/giveaway reroll` for a new winner."));
 		return;
 	}
-	if (interaction.user.id !== giveaway.ownerId && !(await HasPermission(interaction, PermissionFlagsBits.Administrator))) {
-		await interaction.editReply(Fail("You can't end a giveaway you didn't start."));
-		return;
-	}
+	if (!(await CanManageGiveaway(interaction, giveaway, "end"))) return;
 	try {
 		const winners = await FinishGiveaway(interaction.client, giveaway);
 		if (winners === null) {

@@ -2,6 +2,7 @@ import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from 
 import { PermissionFlagsBits } from "discord.js";
 import { ParseDuration } from "../../../utils/duration.js";
 import { COLORS, Fail, Ok, Warn } from "../../../utils/embeds.js";
+import { ExplainError } from "../../../utils/errorText.js";
 import { SendLog } from "../../../utils/logChannel.js";
 import { GetActiveBan, UntilFromDuration } from "../../../utils/moderationManager.js";
 import { CheckHierarchy } from "../../../utils/permissions.js";
@@ -126,7 +127,7 @@ async function ChangeExistingBan(ban: BanRequest) {
 	let stillInServerNote = "";
 	let kickFailed = false;
 	if (member) {
-		kickFailed = await member.kick(reason).then(() => false, () => true);
+		kickFailed = await member.kick(`Banned by ${interaction.user.tag} for the reason: ${reason}`).then(() => false, () => true);
 		stillInServerNote = kickFailed
 			? "\nThey're still in the server and I couldn't kick them, do it by hand."
 			: "\nThey were still in the server, so I kicked them.";
@@ -172,7 +173,7 @@ async function CreateBan(ban: BanRequest) {
 		}
 
 		// the ban is saved, so if the kick fails they are kicked the next time they join
-		const kickFailed = member ? await member.kick(reason).then(() => false, (error) => {
+		const kickFailed = member ? await member.kick(`Banned by ${interaction.user.tag} for the reason: ${reason}`).then(() => false, (error) => {
 			console.error(`Could not kick ${user.tag} after saving the ban:`, error);
 			return true;
 		}) : false;
@@ -180,7 +181,7 @@ async function CreateBan(ban: BanRequest) {
 		await interaction.editReply(
 			(kickFailed ? Warn : Ok)(
 				`**${user.tag}** was banned. (case #${caseNumber})` +
-					(member ? "" : "\nNot in the server, they'll be kicked if they join.") +
+					(member ? "" : `\nNot in the server, they'll be kicked if they join.${purgeDurationMs ? " No messages were deleted." : ""}`) +
 					(kickFailed ? "\nBan saved, but I couldn't kick them, do it by hand." : ""),
 			),
 		);
@@ -190,7 +191,7 @@ async function CreateBan(ban: BanRequest) {
 	} catch (error) {
 		console.error(error);
 		await interaction.editReply(
-			Fail(`Couldn't ban them, check my permissions.\n\`${error instanceof Error ? error.message : String(error)}\``),
+			Fail(`Couldn't ban them: ${ExplainError(error)}`),
 		);
 	}
 }

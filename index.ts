@@ -7,7 +7,9 @@ import dotenv from "dotenv";
 import { sql } from "drizzle-orm";
 import { db } from "./db/client.js";
 import { serverConfigTable } from "./db/schema.js";
+import { MarkStopped } from "./features/startup.js";
 import { SafeError } from "./utils/errorText.js";
+import { FlushStores } from "./utils/jsonStore.js";
 import { RecordTaskRun, RegisterTask } from "./utils/taskStatus.js";
 
 // How the bot starts: see startBot() at the bottom. Everything under assets/ and events/ is found by looking in those
@@ -181,14 +183,16 @@ async function StartRepeatingTasks() {
 				RecordTaskRun(name);
 			} catch (error) {
 				console.error(`[Error] Repeating task ${file}:`, SafeError(error));
-				RecordTaskRun(name, error);
+				// a database error message has the whole query in it, with emails, /admin status shows this one
+				RecordTaskRun(name, SafeError(error));
 			}
 		};
 
 		const { clockTime, repeating, time, immediate } = task.data;
 		if (clockTime) ScheduleDaily(clockTime, run);
 		if (repeating && time) setInterval(run, time);
-		if (immediate) await run();
+		// not awaited, one slow task at start (like reading every lbs.se page) mustn't hold back the reminders
+		if (immediate) void run();
 	}
 }
 
@@ -214,5 +218,19 @@ client.once("clientReady", () => {
 // logs instead of crashing, the bot should keep running if one thing fails
 client.on("error", (error) => console.error("[Error] Discord client:", error));
 process.on("unhandledRejection", (reason) => console.error("[Error] Unhandled rejection:", SafeError(reason)));
+
+// a redeploy stops the old bot with SIGTERM, the saves that are still running get to finish first (at most 5 seconds)
+let stopping = false;
+async function Shutdown(signal: string) {
+	if (stopping) return;
+	stopping = true;
+	console.log(`${signal}: saving and stopping.`);
+
+	await Promise.race([Promise.all([FlushStores(), MarkStopped()]), new Promise((resolve) => setTimeout(resolve, 5000))]);
+	await client.destroy().catch(() => null);
+	process.exit(0);
+}
+process.once("SIGTERM", () => void Shutdown("SIGTERM"));
+process.once("SIGINT", () => void Shutdown("SIGINT"));
 
 startBot().catch(console.error);

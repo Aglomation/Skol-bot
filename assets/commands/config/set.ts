@@ -44,7 +44,14 @@ export default async function command(
 		const value = setting.type === "role"
 			? interaction.options.getRole(setting.name)
 			: interaction.options.getChannel(setting.name);
-		if (value) changes[setting.key] = value.id;
+		if (!value) continue;
+		// @everyone is everyone, and a bot's own role can't be given to people
+		// (only for roles, an old server's first channel can have the same id as the server)
+		if (setting.type === "role" && (value.id === interaction.guild.id || ("managed" in value && value.managed))) {
+			await interaction.editReply(Warn(`**${setting.label}** can't be ${value.id === interaction.guild.id ? "@everyone" : "a role that belongs to a bot or integration"}, pick another role.`));
+			return;
+		}
+		changes[setting.key] = value.id;
 	}
 
 	if (Object.keys(changes).length === 0) {

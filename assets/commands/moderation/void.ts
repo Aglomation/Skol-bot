@@ -2,10 +2,14 @@ import type { ChatInputCommandInteraction, GuildMember, SlashCommandSubcommandBu
 import { EmbedBuilder, MessageFlags, PermissionFlagsBits } from "discord.js";
 import { COLORS, Fail, Ok, Warn } from "../../../utils/embeds.js";
 import { SendLog } from "../../../utils/logChannel.js";
-import { GetActiveMute, VoidModAction } from "../../../utils/moderationManager.js";
+import type { ModActionType } from "../../../utils/moderationManager.js";
+import { GetActiveMute, NoteBotTimeoutChange, VoidModAction } from "../../../utils/moderationManager.js";
 import { CheckHierarchy, HasPermission } from "../../../utils/permissions.js";
 import { GetProfile } from "../../../utils/profileManager.js";
 import { TYPE_INFO } from "./shared.js";
+
+// the cases the user was told about when they happened, so they are told when one is voided too
+const PUNISHMENTS: ModActionType[] = ["warn", "mute", "kick", "softban"];
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -65,6 +69,14 @@ export default async function command(
 		return;
 	}
 
+	// without the unmute or unban the mute or ban would count again, but nothing in discord would change
+	if (entry.type === "unmute" || entry.type === "unban") {
+		await interaction.editReply(
+			Fail(`Voiding an ${entry.type} would turn the ${entry.type === "unmute" ? "mute" : "ban"} back on. Use \`/mod ${entry.type === "unmute" ? "mute" : "ban"}\` instead.`),
+		);
+		return;
+	}
+
 	const wasActiveMute = GetActiveMute(profile)?.number === caseNumber;
 	const label = TYPE_INFO[entry.type].label;
 
@@ -79,11 +91,12 @@ export default async function command(
 	let timeoutFailed = false;
 	if (wasActiveMute) {
 		const member = await interaction.guild.members.fetch(user.id).catch(() => null);
+		NoteBotTimeoutChange(interaction.guild.id, user.id);
 		const removed = await member?.timeout(null, `Mute voided by ${interaction.user.tag}`).then(() => true).catch(() => false);
 		if (!member) extra = "\nNot in the server, no timeout to remove.";
 		else if (removed) extra = "\nTheir timeout was removed too.";
 		else {
-			extra = "\nCouldn't remove their timeout, use /unmute if they're still muted.";
+			extra = "\nCouldn't remove their timeout, use `/mod unmute` if they're still muted.";
 			timeoutFailed = true;
 		}
 	}
@@ -91,6 +104,12 @@ export default async function command(
 	await interaction.editReply(
 		(timeoutFailed ? Warn : Ok)(`Voided case **#${caseNumber}** (${label}) for **${user.tag}**.${extra}`),
 	);
+	// only a punishment is worth telling them about, a note is never shown to them
+	if (!PUNISHMENTS.includes(entry.type)) {
+		await SendLog(interaction.client, interaction.guild.id, `${interaction.user.tag} voided case #${caseNumber} (${label}) for <@${user.id}> for the reason: ${reason}`);
+		return;
+	}
+
 	const dm = new EmbedBuilder()
 		.setColor(COLORS.success)
 		.setTitle(`🧹 Case voided in ${interaction.guild.name}`)

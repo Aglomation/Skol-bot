@@ -21,7 +21,7 @@ const contextMenu: ContextMenu = {
 			await interaction.editReply(Warn("Already ended, use `Giveaway: Reroll` to draw a new winner."));
 			return;
 		}
-		if (!(await CanManageGiveaway(interaction, giveaway))) return;
+		if (!(await CanManageGiveaway(interaction, giveaway, "end"))) return;
 
 		try {
 			const winners = await FinishGiveaway(interaction.client, giveaway);

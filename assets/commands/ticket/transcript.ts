@@ -26,6 +26,10 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		await interaction.editReply(Warn(`Someone just asked for this, try again <t:${Math.ceil((Date.now() + wait) / 1000)}:R>.`));
 		return;
 	}
+	// old entries go, a deleted ticket would stay in here forever
+	for (const [id, time] of lastRequest) {
+		if (Date.now() - time >= COOLDOWN_MS) lastRequest.delete(id);
+	}
 	lastRequest.set(ticket.id, Date.now());
 
 	try {

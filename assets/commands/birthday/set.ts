@@ -5,7 +5,7 @@ import type {
 } from "discord.js";
 import { EmbedBuilder, MessageFlags } from "discord.js";
 import type { BirthdayDate } from "../../../features/birthdays.js";
-import { AgeToday, AnnounceBirthdays, CompareDates, FormatBirthday, HIDDEN_YEAR, TodayInSweden } from "../../../features/birthdays.js";
+import { AgeToday, AnnounceBirthdays, CompareDates, FormatBirthday, GiveBirthdayRole, HIDDEN_YEAR, TodayInSweden } from "../../../features/birthdays.js";
 import { GetServerConfig } from "../../../utils/configManager.js";
 import { COLORS, Fail } from "../../../utils/embeds.js";
 import { GetProfile, PROFILE_FAILED, UpdateProfile } from "../../../utils/profileManager.js";
@@ -88,7 +88,7 @@ export default async function set(interaction: ChatInputCommandInteraction) {
 	const teacherRoleId = await GetServerConfig(interaction.guild.id, "teacherRoleId");
 	const isTeacher = !!teacherRoleId && (interaction.member as GuildMember).roles.cache.has(teacherRoleId);
 	if ((age > MAX_STUDENT_AGE || age < MIN_STUDENT_AGE) && !isTeacher) {
-		await interaction.editReply(Fail("Invalid year. Wrong? Open a ticket."));
+		await interaction.editReply(Fail("That year doesn't look right. If it really is your birthday, open a ticket."));
 		return;
 	}
 
@@ -106,6 +106,8 @@ export default async function set(interaction: ChatInputCommandInteraction) {
 	// only theirs, everyone else already got theirs
 	if (CompareDates(birthday, today) === 0) {
 		const profile = await GetProfile(interaction.user.id, interaction.guild.id);
-		if (profile) await AnnounceBirthdays(interaction.client, interaction.guild, [profile]);
+		// the birthday is saved already, a message that didn't go out shouldn't look like the command failed
+		if (profile) await AnnounceBirthdays(interaction.client, interaction.guild, [profile]).catch((error) => console.error("Could not announce a birthday:", error));
+		await GiveBirthdayRole(interaction.member as GuildMember);
 	}
 }

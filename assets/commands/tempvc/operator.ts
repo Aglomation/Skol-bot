@@ -1,7 +1,8 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
+import type { ChatInputCommandInteraction, GuildMember, SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags, PermissionFlagsBits } from "discord.js";
 import { GetTempOwner } from "../../../features/tempVoice.js";
 import { Fail, Ok } from "../../../utils/embeds.js";
+import { ExplainError } from "../../../utils/errorText.js";
 import { GetOtherMember, GetTempChannel, IsOperator, WithChannelOption } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -30,8 +31,16 @@ export default async function command(
 	if (!member) return;
 	const user = member.user;
 
+	// operators can kick and move people, so only the owner picks them (or a moderator)
+	const owner = GetTempOwner(channel.id);
+	const caller = interaction.member as GuildMember;
+	if (owner && owner !== interaction.user.id && !caller.permissions.has(PermissionFlagsBits.MoveMembers)) {
+		await interaction.editReply(Fail("Only the owner can change who is an operator."));
+		return;
+	}
+
 	// an operator could otherwise take the channel from the person who made it
-	if (user.id === GetTempOwner(channel.id)) {
+	if (user.id === owner) {
 		await interaction.editReply(Fail("You can't change the owner's operator status."));
 		return;
 	}
@@ -57,6 +66,6 @@ export default async function command(
 		);
 	} catch (error) {
 		console.error("Failed to update temporary channel operator:", error);
-		await interaction.editReply(Fail("I couldn't change that."));
+		await interaction.editReply(Fail(`Couldn't change it: ${ExplainError(error)}`));
 	}
 }

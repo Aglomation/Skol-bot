@@ -124,7 +124,7 @@ async function ShowLeaderboard(interaction: ChatInputCommandInteraction, guild: 
 		() => null,
 	);
 	if (!schools) {
-		await interaction.editReply(Fail("No school data in the cache."));
+		await interaction.editReply(Fail("The school list hasn't loaded yet, try again in a minute."));
 		return;
 	}
 
@@ -161,11 +161,8 @@ const command: Command = {
 				.addChoices(
 					{ name: "Nuvarande", value: "current" },
 					{ name: "Total", value: "all" },
-					{ name: "Åk 26", value: "åk26" },
-					{ name: "Åk 25", value: "åk25" },
-					{ name: "Åk 24", value: "åk24" },
-					{ name: "Åk 23", value: "åk23" },
-					{ name : "Åk 22", value: "åk22" },
+					// from the year roles, so a new year shows up here by itself
+					...STUDENT_YEARS.map((year) => ({ name: `Åk ${year.key}`, value: `åk${year.key}` })),
 				)
 		)
 		.addIntegerOption((option) =>

@@ -2,6 +2,7 @@ import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from 
 import { MessageFlags } from "discord.js";
 import { GetTicketOwner } from "../../../features/tickets.js";
 import { Fail, Notice, Ok, Warn } from "../../../utils/embeds.js";
+import { ExplainError } from "../../../utils/errorText.js";
 import { GetTicket } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -33,7 +34,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		await overwrite.delete();
 	} catch (error) {
 		console.error("Could not remove someone from a ticket:", error);
-		await interaction.editReply(Fail("Couldn't remove them, check the console."));
+		await interaction.editReply(Fail(`Couldn't remove them: ${ExplainError(error)}`));
 		return;
 	}
 

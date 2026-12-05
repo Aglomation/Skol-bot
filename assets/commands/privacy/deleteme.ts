@@ -12,11 +12,9 @@ import {
     ComponentType,
     MessageFlags,
 } from "discord.js";
-import { RemoveUserFromGiveaways } from "../../../features/giveaway.js";
-import { RemoveUserFromLfg } from "../../../features/lfg.js";
-import { GetServerConfig } from "../../../utils/configManager.js";
+import { DeleteMemberData as DeleteAllData } from "../../../features/privacy.js";
+import { RemoveVerifiedRoles } from "../../../features/verify/flow.js";
 import { Fail, Info, Ok, Warn } from "../../../utils/embeds.js";
-import { DeletePersonalData } from "../../../utils/profileManager.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
     subcommand
@@ -71,24 +69,19 @@ async function DeleteMemberData(interaction: ChatInputCommandInteraction, guild:
     try {
         // the access is removed first, if that fails nothing has been deleted yet
         const member = await guild.members.fetch(userId).catch(() => null);
-        // the teacher role came from the email, so it goes too
-        const roleIds = [await GetServerConfig(guild.id, "verifiedRoleId"), await GetServerConfig(guild.id, "teacherRoleId")].filter(
-            (id): id is string => !!id && !!member?.roles.cache.has(id),
-        );
-        if (member && roleIds.length > 0) {
-            await member.roles.remove(roleIds);
+        if (member && !(await RemoveVerifiedRoles(member))) {
+            await interaction.editReply({ ...Fail("I couldn't remove your verified role, so nothing was deleted. Open a ticket and the staff will help."), components: [] });
+            return;
         }
 
         // moderation history is kept as the privacy policy allows, a full delete needs an admin
-        const keptHistory = await DeletePersonalData(userId, guild.id);
-        await RemoveUserFromLfg(interaction.client, guild.id, userId);
-        await RemoveUserFromGiveaways(guild.id, userId);
+        const keptHistory = await DeleteAllData(interaction.client, guild.id, userId);
 
         await interaction.editReply({
             ...Ok(
                 "Your data is deleted and your access to the server is removed." +
                     (keptHistory ? "\n-# Your moderation history is kept, as the privacy policy says." : "") +
-                    "\n-# Tickets and the staff's log channels aren't cleared automatically, ask an admin for that.",
+                    "\n-# Tickets and the staff's log channels aren't cleared automatically, open a ticket if you want that.",
                 "🗑️ Data deleted",
             ),
             components: [],
@@ -96,7 +89,7 @@ async function DeleteMemberData(interaction: ChatInputCommandInteraction, guild:
     } catch (error) {
         console.error("Error occurred while handling deletion request:", error);
         await interaction.editReply({
-            ...Fail("Couldn't delete your data, try again or contact an admin."),
+            ...Fail("Couldn't delete your data, try again in a moment or open a ticket."),
             components: [],
         });
     }

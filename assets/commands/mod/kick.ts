@@ -1,6 +1,7 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { PermissionFlagsBits } from "discord.js";
 import { COLORS, Fail, Ok, Warn } from "../../../utils/embeds.js";
+import { ExplainError } from "../../../utils/errorText.js";
 import { SendLog } from "../../../utils/logChannel.js";
 import { CheckHierarchy } from "../../../utils/permissions.js";
 import { CaseLabel, ModDm, RecordCase, SendDirectMessage, SERVER_INVITE, StartModRequest } from "./shared.js";
@@ -71,6 +72,6 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		await SendLog(interaction.client, guild.id, `${interaction.user.tag} has kicked <@${user.id}> for the reason: ${reason} (${CaseLabel(caseNumber)})`);
 	} catch (error) {
 		console.error(error);
-		await interaction.editReply(Fail(`Couldn't kick them: ${error instanceof Error ? error.message : String(error)}`));
+		await interaction.editReply(Fail(`Couldn't kick them: ${ExplainError(error)}`));
 	}
 }

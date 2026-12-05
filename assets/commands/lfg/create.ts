@@ -1,5 +1,5 @@
 import type { ChatInputCommandInteraction, GuildMember, SlashCommandSubcommandBuilder } from "discord.js";
-import { MessageFlags } from "discord.js";
+import { MessageFlags, PermissionFlagsBits } from "discord.js";
 import type { LfgSession } from "../../../features/lfg.js";
 import { AddSession, BuildEmbed, BuildRows, ParseWhen, REMIND_BEFORE_MS } from "../../../features/lfg.js";
 import { Fail } from "../../../utils/embeds.js";
@@ -30,7 +30,25 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	const refuse = (text: string) => interaction.reply({ ...Fail(text), flags: MessageFlags.Ephemeral });
 
 	if (!(await IsVerified(member))) {
-		await refuse("Du måste vara verifierad.");
+		await refuse("Du måste verifiera dig först, tryck på verify-knappen.");
+		return;
+	}
+
+	// the reminders and "time to play" are posted in this channel later, not as an answer
+	const channel = interaction.channel;
+	const me = interaction.guild.members.me;
+	if (!channel || channel.isDMBased() || !channel.permissionsFor(member)?.has(PermissionFlagsBits.SendMessages)) {
+		await refuse("You can't send messages here, use it in a channel you can write in.");
+		return;
+	}
+	if (!me || !channel.permissionsFor(me)?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks])) {
+		await refuse("I can't post in this channel, so nobody would get the reminders. Use it in another channel.");
+		return;
+	}
+
+	const game = interaction.options.getString("game", true).trim();
+	if (!game) {
+		await refuse("Write which game you want to play.");
 		return;
 	}
 
@@ -52,7 +70,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		guildId: interaction.guild.id,
 		channelId: interaction.channelId,
 		hostId: member.id,
-		game: interaction.options.getString("game", true).trim(),
+		game,
 		note: interaction.options.getString("note")?.trim() || null,
 		startsAt: Math.max(startsAt, now),
 		maxPlayers: interaction.options.getInteger("players"),

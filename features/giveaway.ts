@@ -1,10 +1,11 @@
 import { randomInt } from "node:crypto";
 import type { Client, CommandInteraction, Guild, GuildMember, GuildTextBasedChannel } from "discord.js";
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, DiscordAPIError, EmbedBuilder, PermissionFlagsBits, RESTJSONErrorCodes } from "discord.js";
-import { COLORS, Info } from "../utils/embeds.js";
+import { COLORS, Fail, Info } from "../utils/embeds.js";
 import { CreateJsonStore } from "../utils/jsonStore.js";
 import { SendLog } from "../utils/logChannel.js";
 import { HasPermission } from "../utils/permissions.js";
+import { DiscordTime } from "../utils/format.js";
 
 // People enter a giveaway by pressing the button on its message, the button shows how many have entered
 // Discord doesn't keep a list of who pressed a button, so the ids of the people are saved in cache/giveaways.json together with what is needed
@@ -98,11 +99,15 @@ export async function GetGiveawayChoices(guildId: string, kind: "active" | "ende
 }
 
 /**
- * The host and the admins can look at who entered, and end or reroll a giveaway
+ * The host and the admins can look at who entered, and end, extend, reroll or cancel a giveaway
  * Needs a deferred reply, it answers when the person isn't allowed
+ * @param action What they tried, for the answer ("end", "reroll"...)
  */
-export async function CanManageGiveaway(interaction: CommandInteraction, giveaway: Giveaway): Promise<boolean> {
-	return interaction.user.id === giveaway.ownerId || (await HasPermission(interaction, PermissionFlagsBits.Administrator));
+export async function CanManageGiveaway(interaction: CommandInteraction, giveaway: Giveaway, action = "manage"): Promise<boolean> {
+	if (interaction.user.id === giveaway.ownerId) return true;
+	if (await HasPermission(interaction, PermissionFlagsBits.Administrator)) return true;
+	await interaction.editReply(Fail(`Only the host and the admins can ${action} this giveaway.`));
+	return false;
 }
 
 function LeftText(ms: number): string {
@@ -114,7 +119,6 @@ function LeftText(ms: number): string {
 }
 
 const Mentions = (ids: string[]): string => ids.map((id) => `<@${id}>`).join(", ");
-const Stamp = (ms: number, style: "R" | "f"): string => `<t:${Math.floor(ms / 1000)}:${style}>`;
 
 /**
  * The message of a giveaway, the same function makes it when it starts and when it has ended
@@ -124,12 +128,12 @@ export function BuildGiveawayMessage(giveaway: Giveaway) {
 		? [
 				"Press the button to enter, press it again to leave.",
 				"",
-				`**Ends:** ${Stamp(giveaway.endsAt, "R")} (${Stamp(giveaway.endsAt, "f")})`,
+				`**Ends:** ${DiscordTime(giveaway.endsAt, "R")} (${DiscordTime(giveaway.endsAt, "f")})`,
 				`**Hosted by:** <@${giveaway.ownerId}>`,
 				`**Winners:** ${giveaway.winnerCount}`,
 			]
 		: [
-				`**Ended:** ${Stamp(giveaway.endedAt ?? giveaway.endsAt, "R")}`,
+				`**Ended:** ${DiscordTime(giveaway.endedAt ?? giveaway.endsAt, "R")}`,
 				`**Winners:** ${giveaway.winnerIds.length > 0 ? Mentions(giveaway.winnerIds) : "Nobody, there were no valid entries"}`,
 				`**Entries:** ${giveaway.entrants.length}`,
 				`**Hosted by:** <@${giveaway.ownerId}>`,
@@ -219,6 +223,8 @@ export async function ToggleGiveawayEntry(giveaway: Giveaway, member: GuildMembe
 	// the time is up, the winners are drawn by the next check (at most 15 seconds later)
 	if (now >= giveaway.endsAt) return { state: "blocked", reason: "This giveaway is over, winners are drawn in a moment." };
 	if (giveaway.roleId && !member.roles.cache.has(giveaway.roleId)) return { state: "blocked", reason: `Only members with <@&${giveaway.roleId}> can enter.` };
+	// the host is never drawn, so entering would only make the count wrong
+	if (member.id === giveaway.ownerId) return { state: "blocked", reason: "You started this giveaway, so you can't enter it." };
 
 	// everything up to the save happens without waiting, so two presses at the same moment can't both think they were first
 	const entered = giveaway.entrants.includes(member.id);

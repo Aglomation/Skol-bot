@@ -1,6 +1,7 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags, PermissionFlagsBits } from "discord.js";
 import { Fail, Info, Ok } from "../../../utils/embeds.js";
+import { ExplainError } from "../../../utils/errorText.js";
 import { GetTempChannel, WithChannelOption } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -46,9 +47,14 @@ export default async function command(
 			Connect: !enabled,
 		});
 
-		await interaction.editReply(Ok(`${enabled ? "🔒" : "🔓"} Whitelist **${enabled ? "on" : "off"}** in <#${channel.id}>`));
+		await interaction.editReply(
+			Ok(
+				`${enabled ? "🔒" : "🔓"} Whitelist **${enabled ? "on" : "off"}** in <#${channel.id}>` +
+					(enabled ? "\n-# Only invited people and operators can join now, invite with `/tempvc invite`." : ""),
+			),
+		);
 	} catch (error) {
 		console.error("Failed to update temporary channel whitelist:", error);
-		await interaction.editReply(Fail("I couldn't change that."));
+		await interaction.editReply(Fail(`Couldn't change it: ${ExplainError(error)}`));
 	}
 }

@@ -9,6 +9,7 @@ import {
 import { GetServerConfig } from "../../utils/configManager.js";
 import { COLORS, Fail, Notice, Ok, Warn } from "../../utils/embeds.js";
 import { SafeError } from "../../utils/errorText.js";
+import { IsVerified } from "../../utils/permissions.js";
 import { GetProfile, PROFILE_DUPLICATE, UpdateProfile } from "../../utils/profileManager.js";
 import { IsTeacherEmail } from "../emails.js";
 import type { VerifyOption } from "./options.js";
@@ -55,7 +56,7 @@ export function TakePendingRoles(guildId: string, userId: string): PendingRoles 
 	return { roleIds: pending.roleIds, asked: pending.asked };
 }
 
-const ROLES_FAILED = "Jag kunde inte ge dig rollerna, kontakta en administratör.";
+const ROLES_FAILED = "Kunde inte ge dig rollerna, botens roll är nog för låg. Skapa en ticket så fixar staff det.";
 
 // a DM about their roles after verifying, their DMs might be closed so a failure is ignored
 async function SendRolesWarning(member: GuildMember, text: string): Promise<void> {
@@ -68,7 +69,7 @@ async function SendRolesWarning(member: GuildMember, text: string): Promise<void
 export async function NotifyNoRoleAnswers(member: GuildMember): Promise<void> {
 	await SendRolesWarning(
 		member,
-		"Du är verifierad! Dina val av roller sparas inte (integritet) och försvann vid en omstart av boten, skapa en support-ticket.",
+		"Du är verifierad! 🎉 Välj stad, klass och år med `/roles all`, dina svar från förut finns inte kvar.",
 	);
 }
 
@@ -76,7 +77,7 @@ export async function NotifyNoRoleAnswers(member: GuildMember): Promise<void> {
  * For when they got verified but some of their roles couldn't be given (the bots role is probably too low)
  */
 async function NotifyRolesFailed(member: GuildMember): Promise<void> {
-	await SendRolesWarning(member, "Du är verifierad! Jag kunde inte ge dig alla roller, använd `/roles all` eller skapa en support-ticket.");
+	await SendRolesWarning(member, "Du är verifierad! 🎉 Men jag kunde inte ge dig alla roller, testa `/roles all`. Funkar det inte, skapa en ticket.");
 }
 
 // the groups in ROLE_GROUPS
@@ -211,10 +212,8 @@ function AskedGroups(pronounKeys: string[]): number[] {
 async function GetVerifiedMember(interaction: StringSelectMenuInteraction | ButtonInteraction): Promise<GuildMember | null> {
 	if (!interaction.guild) return null;
 	const member = interaction.member as GuildMember | null;
-	const verifiedRoleId = await GetServerConfig(interaction.guild.id, "verifiedRoleId") as string | null;
-
-	if (!member || !verifiedRoleId || !member.roles.cache.has(verifiedRoleId)) {
-		await interaction.update({ ...Fail("Du måste vara verifierad för att ändra dina roller."), components: [] });
+	if (!member || !(await IsVerified(member))) {
+		await interaction.update({ ...Fail("Du måste verifiera dig först, tryck på verify-knappen."), components: [] });
 		return null;
 	}
 	return member;
@@ -273,6 +272,24 @@ async function GiveTeacherRole(member: GuildMember, email: string): Promise<void
 	if (teacherRole) await member.roles.add(teacherRole);
 }
 
+/**
+ * Takes away what verifying gave: the verified role, and the teacher role since that came from the email
+ * @returns false if the bot couldn't (its role is probably too low)
+ */
+export async function RemoveVerifiedRoles(member: GuildMember): Promise<boolean> {
+	const roleIds = [await GetServerConfig(member.guild.id, "verifiedRoleId"), await GetServerConfig(member.guild.id, "teacherRoleId")].filter(
+		(id): id is string => !!id && member.roles.cache.has(id),
+	);
+	if (roleIds.length === 0) return true;
+	return await member.roles.remove(roleIds).then(
+		() => true,
+		(error) => {
+			console.error("Could not remove the verified roles:", SafeError(error));
+			return false;
+		},
+	);
+}
+
 /** Gives the verified role if the server has one, throws if the bot can't (its role is probably too low) */
 async function GiveVerifiedRole(member: GuildMember): Promise<void> {
 	const verifiedRoleId = await GetServerConfig(member.guild.id, "verifiedRoleId");
@@ -327,16 +344,21 @@ async function RestoreVerifiedMember(
 	const member = interaction.member as GuildMember | null;
 	if (!member) return;
 
-	await GiveVerifiedRole(member);
+	try {
+		await GiveVerifiedRole(member);
+		// a teacher that left and came back gets the teacher role again, same as when they first verified
+		await GiveTeacherRole(member, email);
+	} catch (error) {
+		console.error("Could not give the roles back to a verified member:", SafeError(error));
+		await interaction.update({ ...Fail(ROLES_FAILED), components: [] });
+		return;
+	}
 	const rolesGiven = await ApplyVerifyRoles(member, roleIds, asked);
-
-	// a teacher that left and came back gets the teacher role again, same as when they first verified
-	await GiveTeacherRole(member, email);
 
 	await interaction.update({
 		...(rolesGiven ? Ok : Warn)(
 			`Kopplad till **${email}**.` +
-				(rolesGiven ? "" : "\nKunde inte ge alla dina roller, använd `/roles all` eller skapa en ticket."),
+				(rolesGiven ? "" : "\nKunde inte ge dig alla roller, testa `/roles all`. Funkar det inte, skapa en ticket."),
 			"Verifierad",
 		),
 		components: [],

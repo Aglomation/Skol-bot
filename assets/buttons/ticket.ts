@@ -8,8 +8,11 @@ import {
 	CreateTicket,
 	GetTicketClaimer,
 	GetTicketForMember,
+	IsTicketClosed,
 	IsTicketUrgency,
 	OpenTicket,
+	SetCloseReason,
+	TakeCloseReason,
 	TICKET_BUTTON_ID,
 	TICKET_URGENCIES,
 } from "../../features/tickets.js";
@@ -30,7 +33,7 @@ async function AskWhoToPing(interaction: ButtonInteraction) {
 	);
 
 	await interaction.reply({
-		...Info("Who should be pinged?\n-# No rush pings nobody, the staff see it when they can.", "🎫 New ticket"),
+		...Info("Who should be pinged?\n-# No rush pings nobody, the staff see it when they can. Verification problems: pick Admins.", "🎫 New ticket"),
 		components: [row],
 		flags: MessageFlags.Ephemeral,
 	});
@@ -38,6 +41,8 @@ async function AskWhoToPing(interaction: ButtonInteraction) {
 
 /** The close button: asks "are you sure" before anything happens */
 async function AskToClose(interaction: ButtonInteraction, guildId: string) {
+	// the button has no reason, an old one from /ticket close shouldn't come along
+	SetCloseReason(interaction.user.id, interaction.channelId, null);
 	await interaction.reply({
 		...Warn(await CloseQuestion(guildId)),
 		components: [CloseConfirmRow()],
@@ -46,7 +51,8 @@ async function AskToClose(interaction: ButtonInteraction, guildId: string) {
 }
 
 async function ReopenTicket(interaction: ButtonInteraction, ticket: TextChannel) {
-	await interaction.update({ ...Info("Opening the ticket..."), components: [] });
+	// the "closed" message stays as it is, opening takes its buttons away
+	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
 	const error = await OpenTicket(ticket, interaction.user);
 	await interaction.editReply(error ? Fail(error) : Ok("Ticket opened.")).catch(() => null);
@@ -56,11 +62,16 @@ async function ReopenTicket(interaction: ButtonInteraction, ticket: TextChannel)
 async function CloseConfirmed(interaction: ButtonInteraction, ticket: TextChannel) {
 	await interaction.update({ ...Info("Closing the ticket..."), components: [] });
 
-	const error = await CloseTicket(ticket, interaction.user);
+	const error = await CloseTicket(ticket, interaction.user, TakeCloseReason(interaction.user.id, ticket.id));
 	await interaction.editReply(error ? Fail(error) : Ok("Ticket closed.")).catch(() => null);
 }
 
 async function DeleteTicket(interaction: ButtonInteraction, guildId: string, ticket: TextChannel) {
+	// an open ticket has no saved copy of the messages yet, closing it makes one
+	if (!IsTicketClosed(ticket)) {
+		await interaction.reply({ ...Warn("Close the ticket first, that saves a copy of the messages. Then it can be deleted."), flags: MessageFlags.Ephemeral });
+		return;
+	}
 	await interaction.reply({ ...Info("Deleting the ticket..."), flags: MessageFlags.Ephemeral });
 
 	try {
@@ -124,6 +135,7 @@ const button: Button = {
 			case "delete":
 				return await DeleteTicket(interaction, interaction.guild.id, ticket);
 			case "cancel":
+				SetCloseReason(interaction.user.id, ticket.id, null);
 				await interaction.update({ ...Info("The ticket stays open."), components: [] });
 				return;
 			case "claim":

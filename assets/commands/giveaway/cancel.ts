@@ -1,9 +1,8 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { MessageFlags, PermissionFlagsBits } from "discord.js";
-import { CancelGiveaway, FindGiveaway, IsActive } from "../../../features/giveaway.js";
+import { MessageFlags } from "discord.js";
+import { CancelGiveaway, CanManageGiveaway, FindGiveaway, IsActive } from "../../../features/giveaway.js";
 import { Fail, Ok } from "../../../utils/embeds.js";
 import { SendLog } from "../../../utils/logChannel.js";
-import { HasPermission } from "../../../utils/permissions.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -22,10 +21,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		await interaction.editReply(Fail("No running giveaway like that, pick one from the list."));
 		return;
 	}
-	if (interaction.user.id !== giveaway.ownerId && !(await HasPermission(interaction, PermissionFlagsBits.Administrator))) {
-		await interaction.editReply(Fail("You can't cancel a giveaway you didn't start."));
-		return;
-	}
+	if (!(await CanManageGiveaway(interaction, giveaway, "cancel"))) return;
 	await CancelGiveaway(interaction.client, giveaway);
 	await interaction.editReply(Ok("🗑️ Giveaway cancelled."));
 	await SendLog(interaction.client, interaction.guild.id, `${interaction.user.tag} cancelled the giveaway for **${giveaway.prize}**.`);

@@ -39,11 +39,9 @@ export default async function command(
 		return;
 	}
 
-	await UpdateServerConfig(interaction.guild.id, { [setting.key]: null } as ServerSettings);
-
-	const saved = await GetFullServerConfig(interaction.guild.id, true);
-	if (saved?.[setting.key]) {
-		await interaction.editReply(Fail(`Couldn't clear **${setting.label}**.`));
+	const cleared = await UpdateServerConfig(interaction.guild.id, { [setting.key]: null } as ServerSettings);
+	if (!cleared) {
+		await interaction.editReply(Fail(`Couldn't clear **${setting.label}**, the database didn't answer. Try again in a moment.`));
 		return;
 	}
 

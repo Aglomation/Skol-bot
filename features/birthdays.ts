@@ -1,6 +1,7 @@
-import type { Client, Guild, TextChannel } from "discord.js";
+import type { Client, Guild, GuildMember, TextChannel } from "discord.js";
 import { EmbedBuilder, PermissionFlagsBits } from "discord.js";
 import { GetServerConfig } from "../utils/configManager.js";
+import { CreateJsonStore } from "../utils/jsonStore.js";
 import { GetDisplayName } from "../utils/memberUtils.js";
 import { FindAllNonNullKeys } from "../utils/profileManager.js";
 import { GetSwedenParts } from "../utils/swedenTime.js";
@@ -157,11 +158,12 @@ const formatBirthdayLine = (guild: Guild | null, member: UserProfile, currentYea
 	const birthdayDate = new Date((member.birthday as number) * 1000);
 	if (birthdayDate.getUTCFullYear() === HIDDEN_YEAR) return `${name} ${mention}`;
 
-	return `${name} ${mention} - ${currentYear - birthdayDate.getUTCFullYear()} Years old`;
+	return `${name} ${mention} - ${currentYear - birthdayDate.getUTCFullYear()} years old`;
 };
 
-// "server:user:month-day" of everyone that already got their message today, so setting a birthday on the day itself can't post it twice
-const announced = new Set<string>();
+// "server:user" of everyone that already got their message today, so setting a birthday on the day itself can't post it twice
+// In a file, so the check when the bot starts doesn't post them again after a restart
+const announcedStore = CreateJsonStore<{ day: string; keys: string[] }>("./cache/birthdaysAnnounced.json", () => ({ day: "", keys: [] }));
 
 /**
  * Sends the happy birthday message for these members in the birthday channel of the server
@@ -169,18 +171,20 @@ const announced = new Set<string>();
  */
 export async function AnnounceBirthdays(client: Client, guild: Guild, members: UserProfile[]): Promise<void> {
 	const today = TodayInSweden();
-	const day = `${today.month}-${today.day}`;
+	const day = `${today.year}-${today.month}-${today.day}`;
 
 	// forget the ones from earlier days
-	for (const key of announced) {
-		if (!key.endsWith(`:${day}`)) announced.delete(key);
+	const announced = await announcedStore.Get();
+	if (announced.day !== day) {
+		announced.day = day;
+		announced.keys = [];
 	}
 
 	const channelId = await GetServerConfig(guild.id, "birthdayChannel");
 	const birthdayChannel = channelId ? client.channels.cache.get(channelId) as TextChannel | undefined : undefined;
-	if (!client.user || !birthdayChannel?.permissionsFor(client.user)?.has(PermissionFlagsBits.SendMessages)) return;
+	if (!client.user || !birthdayChannel?.permissionsFor(client.user)?.has([PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks])) return;
 
-	const todaysBirthdays = members.filter((member) => !announced.has(`${guild.id}:${member.discordId}:${day}`));
+	const todaysBirthdays = members.filter((member) => !announced.keys.includes(`${guild.id}:${member.discordId}`));
 	if (todaysBirthdays.length === 0) return;
 
 	todaysBirthdays.sort((a, b) => {
@@ -204,7 +208,47 @@ export async function AnnounceBirthdays(client: Client, guild: Guild, members: U
 		allowedMentions: { users: [] },
 	});
 
-	for (const member of todaysBirthdays) announced.add(`${guild.id}:${member.discordId}:${day}`);
+	for (const member of todaysBirthdays) announced.keys.push(`${guild.id}:${member.discordId}`);
+	await announcedStore.Save();
 
 	response.react("🎉").catch(() => null);
+}
+
+/** The birthday role of the server, undefined if there is none or the bot can't give it (its role is below it) */
+async function GetBirthdayRole(guild: Guild) {
+	const roleId = await GetServerConfig(guild.id, "birthdayRoleId");
+	const role = roleId ? guild.roles.cache.get(roleId) : undefined;
+	if (role && !role.editable) {
+		console.warn(`The birthday role in ${guild.id} is above the bot's role, so it can't be given.`);
+		return undefined;
+	}
+	return role;
+}
+
+/** Gives the birthday role to someone who set their birthday on the day itself */
+export async function GiveBirthdayRole(member: GuildMember): Promise<void> {
+	const role = await GetBirthdayRole(member.guild);
+	if (role && !member.roles.cache.has(role.id)) await member.roles.add(role, "Happy birthday").catch((error) => console.error("Could not give the birthday role:", error));
+}
+
+/**
+ * Gives the birthday role to everyone whose birthday is today, and takes it from everyone else that has it
+ * Runs at midnight and when the bot starts
+ * @param birthdayIds The members with their birthday today
+ */
+export async function UpdateBirthdayRoles(guild: Guild, birthdayIds: string[]): Promise<void> {
+	const role = await GetBirthdayRole(guild);
+	if (!role) return;
+
+	// the role is read from the cache, so the ones from yesterday have to be in it
+	if (guild.members.cache.size < guild.memberCount) await guild.members.fetch().catch((error) => console.error("Could not fetch the members for the birthday role:", error));
+
+	const today = new Set(birthdayIds);
+	for (const member of role.members.values()) {
+		if (!today.has(member.id)) await member.roles.remove(role, "The birthday is over").catch((error) => console.error("Could not take the birthday role:", error));
+	}
+	for (const id of birthdayIds) {
+		const member = guild.members.cache.get(id);
+		if (member && !member.roles.cache.has(role.id)) await member.roles.add(role, "Happy birthday").catch((error) => console.error("Could not give the birthday role:", error));
+	}
 }

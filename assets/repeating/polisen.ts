@@ -125,7 +125,7 @@ function FindNewAndUpdated(apiEvents: PolisenEvent[], cachedEvents: PolisenEvent
 /** The events polisen.se lists now, null if it can't be reached (it is in the console) */
 async function FetchPolisenEvents(): Promise<PolisenEvent[] | null> {
     const events = await axios
-        .get(API_URL, { headers: { "User-Agent": GetUserAgent() } })
+        .get(API_URL, { headers: { "User-Agent": GetUserAgent() }, timeout: 15000 })
         .then((response) => response.data)
         .catch((error) => {
             console.error("Error fetching polisen data:", error.message);

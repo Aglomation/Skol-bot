@@ -262,6 +262,8 @@ export async function StartSession(client: Client, session: LfgSession, now = Da
 }
 
 export async function CancelSession(client: Client, session: LfgSession, byId: string): Promise<void> {
+	// set before anything is awaited, so a second press sees it is over and nobody is told twice
+	if (session.status !== "open" && session.status !== "started") return;
 	session.status = "cancelled";
 	session.closedAt = Date.now();
 	await SaveSessions();

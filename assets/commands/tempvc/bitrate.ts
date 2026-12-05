@@ -1,6 +1,7 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { GuildPremiumTier, MessageFlags } from "discord.js";
 import { Fail, Ok } from "../../../utils/embeds.js";
+import { ExplainError } from "../../../utils/errorText.js";
 import { GetTempChannel, WithChannelOption } from "./shared.js";
 
 // the highest bitrate each boost level allows
@@ -57,6 +58,6 @@ export default async function command(
 		await interaction.editReply(Ok(`🎚️ Bitrate set to **${bitrate / 1000} kbps** in <#${channel.id}>`));
 	} catch (error) {
 		console.error("Failed to update temporary channel bitrate:", error);
-		await interaction.editReply(Fail("I couldn't change that."));
+		await interaction.editReply(Fail(`Couldn't change it: ${ExplainError(error)}`));
 	}
 }

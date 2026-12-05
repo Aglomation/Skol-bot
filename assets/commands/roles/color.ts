@@ -13,7 +13,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 
 	const member = interaction.member as GuildMember;
 	if (!(await IsVerified(member))) {
-		await interaction.editReply(Fail("Du måste vara verifierad."));
+		await interaction.editReply(Fail("Du måste verifiera dig först, tryck på verify-knappen."));
 		return;
 	}
 

@@ -33,7 +33,7 @@ const button: Button = {
 
 		if (action === "start" || action === "cancel") {
 			if (!isHost && !(await IsStaff(member))) {
-				await refuse("Only the host can do that.");
+				await refuse("Only the host or the staff can do that.");
 				return;
 			}
 
@@ -43,8 +43,11 @@ const button: Button = {
 				return;
 			}
 
+			// CancelSession marks it cancelled before its first await, so a second click can't cancel it again (and ping everyone twice)
+			// it isn't awaited yet so discord gets its answer right away, the save and the message to the players come after
+			const cancelling = CancelSession(interaction.client, session, member.id);
 			await interaction.update({ embeds: [BuildEmbed({ ...session, status: "cancelled" })], components: [] });
-			await CancelSession(interaction.client, session, member.id);
+			await cancelling;
 			return;
 		}
 

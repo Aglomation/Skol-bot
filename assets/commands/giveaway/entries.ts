@@ -20,7 +20,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		await interaction.editReply(Fail("Giveaway not found, pick one from the list.\n-# Ended giveaways are kept for 7 days."));
 		return;
 	}
-	if (!(await CanManageGiveaway(interaction, giveaway))) return;
+	if (!(await CanManageGiveaway(interaction, giveaway, "see the entries of"))) return;
 
 	await interaction.editReply(BuildEntriesReply(giveaway));
 }

@@ -2,8 +2,9 @@ import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from 
 import { PermissionFlagsBits } from "discord.js";
 import { ParseDuration } from "../../../utils/duration.js";
 import { COLORS, Fail, Ok, Warn } from "../../../utils/embeds.js";
+import { ExplainError } from "../../../utils/errorText.js";
 import { SendLog } from "../../../utils/logChannel.js";
-import { TimeoutLength, UntilFromDuration } from "../../../utils/moderationManager.js";
+import { NoteBotTimeoutChange, TimeoutLength, UntilFromDuration } from "../../../utils/moderationManager.js";
 import { CheckHierarchy } from "../../../utils/permissions.js";
 import {
 	CaseLabel,
@@ -39,7 +40,7 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 			option
 				.setName("duration")
 				.setDescription(
-					"Duration of the mute (s, m, h, d, w, mo, y, inf) [mutes >28d gets refreshed until <28d]",
+					"How long, like 1h, 3d or inf. Over 28d is renewed by the bot",
 				)
 				.setRequired(true),
 		)
@@ -74,6 +75,12 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		return;
 	}
 
+	// discord never times out admins, the timeout would fail with a confusing error
+	if (!member.moderatable) {
+		await interaction.editReply(Fail("I can't time them out, they're an admin or their role is above mine."));
+		return;
+	}
+
 	const durationMs = ParseDuration(interaction.options.getString("duration") ?? "");
 	if (!durationMs) {
 		await interaction.editReply(Fail(INVALID_DURATION));
@@ -83,7 +90,8 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 
 	try {
 		// a timeout can't be longer than 28 days, a longer mute is renewed by the bot later (TimeoutLength)
-		await member.timeout(TimeoutLength(UntilFromDuration(durationMs)), reason);
+		NoteBotTimeoutChange(guild.id, user.id);
+		await member.timeout(TimeoutLength(UntilFromDuration(durationMs)), `Muted by ${interaction.user.tag} for the reason: ${reason}`);
 		const expiresAt = ExpiresAt(durationMs);
 
 		const dmSent = await SendDirectMessage(
@@ -107,6 +115,6 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		await PurgeAndLog(request, FindChannelsToPurge(member, purgeDurationMs), purgeDurationMs, "mute");
 	} catch (error) {
 		console.error(error);
-		await interaction.editReply(Fail("Couldn't mute them, check that my role is high enough."));
+		await interaction.editReply(Fail(`Couldn't mute them: ${ExplainError(error)}`));
 	}
 }

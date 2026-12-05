@@ -61,8 +61,9 @@ export async function GetOtherMember(interaction: ChatInputCommandInteraction): 
 	const user = interaction.options.getUser("user", true);
 	const member = await interaction.guild?.members.fetch(user.id).catch(() => null);
 
-	if (!member || user.bot || user.id === interaction.user.id) {
-		await interaction.editReply(Fail("Invalid user."));
+	const problem = user.bot ? "Bots can't be picked." : user.id === interaction.user.id ? "Pick someone else, not yourself." : !member ? "They aren't in the server." : null;
+	if (problem || !member) {
+		await interaction.editReply(Fail(problem ?? "They aren't in the server."));
 		return null;
 	}
 	return member;

@@ -10,7 +10,7 @@ const selectMenu: SelectMenu = {
 
 		const member = interaction.member as GuildMember;
 		if (!(await IsVerified(member))) {
-			await interaction.update({ ...Fail("Du måste vara verifierad för att välja en färg."), components: [] });
+			await interaction.update({ ...Fail("Du måste verifiera dig först, tryck på verify-knappen."), components: [] });
 			return;
 		}
 

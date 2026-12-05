@@ -49,7 +49,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		const from = user ? ` from <@${user.id}>` : "";
 
 		await interaction.editReply(Ok(`Deleted **${deleted.size}** message${deleted.size === 1 ? "" : "s"}${from}.`));
-		await SendLog(interaction.client, interaction.guild.id, `<@${interaction.user.id}> deleted ${deleted.size} messages${from} in <#${channel.id}>.`);
+		await SendLog(interaction.client, interaction.guild.id, `<@${interaction.user.id}> deleted ${deleted.size} message${deleted.size === 1 ? "" : "s"}${from} in <#${channel.id}>.`);
 	} catch (error) {
 		await interaction.editReply(Fail(`Couldn't delete the messages: ${ExplainError(error)}`));
 	}

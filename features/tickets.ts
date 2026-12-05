@@ -286,7 +286,7 @@ async function SendWelcomeMessage(channel: TextChannel, ownerId: string, urgency
 		.setColor(COLORS.info)
 		.setDescription(
 			`Hi <@${ownerId}>, describe what you need help with.\n` +
-				`-# Verification issues go to administrators. A copy of the messages is saved for the staff when it's closed.`,
+				`-# A copy of the messages is saved for the staff when it's closed.`,
 		)
 		.addFields(HandledByField(null))
 		.setFooter({ text: `${choice.emoji} ${choice.label}` });
@@ -335,7 +335,9 @@ export async function CreateTicket(interaction: ButtonInteraction, urgency: Tick
 	try {
 		if (guild.channels.cache.filter((existing) => existing.parentId === category.id).size >= MAX_CHANNELS_IN_CATEGORY) {
 			recentTickets.delete(user.id);
-			await interaction.editReply({ ...Fail("Too many tickets are open right now, contact an admin."), components: [] });
+			await interaction.editReply({ ...Fail("There are too many tickets right now, ask a moderator in the chat instead."), components: [] });
+			// discord allows 50 channels in a category, closed tickets count too
+			await SendLog(interaction.client, guild.id, `<@${user.id}> couldn't open a ticket, the ticket category is full. Delete some closed tickets with their 🗑️ button.`);
 			return;
 		}
 
@@ -373,7 +375,28 @@ export async function CreateTicket(interaction: ButtonInteraction, urgency: Tick
 export async function CloseQuestion(guildId: string): Promise<string> {
 	const logChannelId = await GetServerConfig(guildId, "logChannel");
 
-	return `Close this ticket? Nobody can write in it after.${logChannelId ? "" : "\n-# No log channel is set, so no copy is saved."}`;
+	return `Close this ticket? Only the staff can write in it after, and they can open it again.${logChannelId ? "" : "\n-# No log channel is set, so no copy is saved."}`;
+}
+
+// the reason of /ticket close waits here until the confirm button is pressed, as long as the buttons work (15 minutes)
+const CLOSE_REASON_TTL_MS = 15 * 60 * 1000;
+const closeReasons = new Map<string, { reason: string; expires: number }>();
+
+export function SetCloseReason(userId: string, channelId: string, reason: string | null): void {
+	// reasons that were never confirmed go
+	for (const [oldKey, saved] of closeReasons) {
+		if (saved.expires <= Date.now()) closeReasons.delete(oldKey);
+	}
+	const key = `${userId}:${channelId}`;
+	if (reason) closeReasons.set(key, { reason, expires: Date.now() + CLOSE_REASON_TTL_MS });
+	else closeReasons.delete(key);
+}
+
+export function TakeCloseReason(userId: string, channelId: string): string | undefined {
+	const key = `${userId}:${channelId}`;
+	const saved = closeReasons.get(key);
+	closeReasons.delete(key);
+	return saved && saved.expires > Date.now() ? saved.reason : undefined;
 }
 
 export function CloseConfirmRow(): ActionRowBuilder<ButtonBuilder> {
@@ -456,6 +479,18 @@ export async function BuildTranscriptFile(channel: TextChannel, by: User, label:
  * @returns null if it worked, otherwise why it didn't
  */
 export async function ChangeClaim(channel: TextChannel, member: GuildMember, claiming: boolean, panel?: Message | null): Promise<string | null> {
+	// two staff pressing claim at once would both see "nobody" and both take it
+	const key = `claim:${channel.id}`;
+	if (busy.has(key)) return "Someone else is changing who handles this ticket, try again in a moment.";
+	busy.add(key);
+	try {
+		return await ClaimNow(channel, member, claiming, panel);
+	} finally {
+		busy.delete(key);
+	}
+}
+
+async function ClaimNow(channel: TextChannel, member: GuildMember, claiming: boolean, panel?: Message | null): Promise<string | null> {
 	if (!(await IsStaff(member))) return "Only the staff can do that.";
 
 	const message = panel ?? (await FindTicketPanel(channel));
@@ -505,12 +540,20 @@ async function FindTicketPanel(channel: TextChannel): Promise<Message | null> {
 	return first && first.author.id === channel.client.user.id && first.components.length > 0 ? first : null;
 }
 
+// tickets being closed or opened right now, a double click would log and DM it twice
+const busy = new Set<string>();
+const BUSY_TEXT = "This ticket is being closed or opened right now, wait a moment.";
+
 /**
- * Saves a copy of the messages in the log channel and deletes the ticket
- * The ticket is only deleted if the copy was saved, or if there is no log channel
+ * Saves a copy of the messages in the log channel and closes the ticket: only the staff can write in it after
+ * The ticket is only closed if the copy was saved, or if there is no log channel
  * @returns Why it couldn't be closed, null if it was
  */
 export async function CloseTicket(channel: TextChannel, closedBy: User, reason?: string): Promise<string | null> {
+	if (IsTicketClosed(channel)) return "This ticket is already closed.";
+	if (busy.has(channel.id)) return BUSY_TEXT;
+	busy.add(channel.id);
+
 	try {
 		const ownerId = GetTicketOwner(channel);
 		const claimerId = await GetTicketClaimer(channel);
@@ -522,7 +565,7 @@ export async function CloseTicket(channel: TextChannel, closedBy: User, reason?:
 			const saved = await SendToChannel(
 				channel.client,
 				logChannelId,
-				`Ticket **${channel.name}** of <@${ownerId}> was closed by <@${closedBy.id}>.`,
+				`Ticket **${channel.name}** of <@${ownerId}> was closed by <@${closedBy.id}>.${reason ? `\nReason: ${reason}` : ""}`,
 				[file],
 			);
 			if (!saved) return "I couldn't save a copy of the messages in the log channel, so the ticket is still open.";
@@ -539,7 +582,7 @@ export async function CloseTicket(channel: TextChannel, closedBy: User, reason?:
 				new EmbedBuilder()
 					.setColor(COLORS.error)
 					.setTitle("🔒 Ticket closed")
-					.setDescription(`Closed by <@${closedBy.id}>.`),
+					.setDescription(`Closed by <@${closedBy.id}>.${reason ? `\nReason: ${reason}` : ""}`),
 			],
 			components: BuildClosedRows(),
 			allowedMentions: { parse: [] },
@@ -549,7 +592,7 @@ export async function CloseTicket(channel: TextChannel, closedBy: User, reason?:
 		const canRate = !!logChannelId && !!ownerId;
 		if (ownerId && (ownerId !== closedBy.id || canRate)) {
 			const owner = await channel.client.users.fetch(ownerId).catch(() => null);
-			const why = reason ?? (ownerId === closedBy.id ? "You closed it." : `Closed by **${closedBy.username}**. Need more help? Open a new one.`);
+			const why = ownerId === closedBy.id ? "You closed it." : `Closed by **${closedBy.username}**${reason ? `: ${reason}` : ""}.\nNeed more help? Open a new ticket.`;
 
 			await owner
 				?.send({
@@ -570,6 +613,8 @@ export async function CloseTicket(channel: TextChannel, closedBy: User, reason?:
 	} catch (error) {
 		console.error("Could not close the ticket:", SafeError(error));
 		return `Could not close the ticket: ${ExplainError(error)}`;
+	} finally {
+		busy.delete(channel.id);
 	}
 }
 
@@ -579,6 +624,8 @@ export async function CloseTicket(channel: TextChannel, closedBy: User, reason?:
  */
 export async function OpenTicket(channel: TextChannel, openedBy: User, reason?: string): Promise<string | null> {
 	if (!IsTicketClosed(channel)) return "This ticket is already open.";
+	if (busy.has(channel.id)) return BUSY_TEXT;
+	busy.add(channel.id);
 
 	try {
 		// the people can write again, reactions go back to what the channel says (what closing took away)
@@ -598,6 +645,9 @@ export async function OpenTicket(channel: TextChannel, openedBy: User, reason?: 
 			allowedMentions: { parse: [] },
 		});
 
+		// the delete and open buttons of the "closed" message don't fit anymore
+		await RemoveClosedButtons(channel);
+
 		// the log is only for the staff, it doesn't stop the ticket from opening
 		await SendLog(channel.client, channel.guild.id, `Ticket **${channel.name}** of <@${GetTicketOwner(channel)}> was opened by <@${openedBy.id}>.${reason ? ` Reason: ${reason}` : ""}`);
 
@@ -605,5 +655,22 @@ export async function OpenTicket(channel: TextChannel, openedBy: User, reason?: 
 	} catch (error) {
 		console.error("Could not open the ticket:", SafeError(error));
 		return `Could not open the ticket: ${ExplainError(error)}`;
+	} finally {
+		busy.delete(channel.id);
+	}
+}
+
+/** Takes the buttons off the bot's "Ticket closed" messages, for a ticket that was opened again */
+async function RemoveClosedButtons(channel: TextChannel): Promise<void> {
+	const recent = await channel.messages.fetch({ limit: 50 }).catch(() => null);
+	if (!recent) return;
+
+	const closedMessages = recent.filter(
+		(message) =>
+			message.author.id === channel.client.user.id &&
+			message.components.some((row) => "components" in row && row.components.some((part) => "customId" in part && part.customId === `${TICKET_BUTTON_ID}:open`)),
+	);
+	for (const message of closedMessages.values()) {
+		await message.edit({ components: [] }).catch(() => null);
 	}
 }

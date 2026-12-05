@@ -1,6 +1,8 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags } from "discord.js";
-import { Fail, Ok } from "../../../utils/embeds.js";
+import { Fail, Ok, Warn } from "../../../utils/embeds.js";
+import { ExplainError } from "../../../utils/errorText.js";
+import { NoteRename, RenameBlockedUntil } from "../../../utils/renameLimit.js";
 import { GetTempChannel, WithChannelOption } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -27,12 +29,21 @@ export default async function command(
 	if (!channel) return;
 
 	const name = interaction.options.getString("name", true);
+	if (channel.name === name) {
+		await interaction.editReply(Warn("It already has that name."));
+		return;
+	}
+	const blockedUntil = RenameBlockedUntil(channel.id);
+	if (blockedUntil) {
+		await interaction.editReply(Warn(`Discord only allows 2 renames every 10 minutes, try again ${blockedUntil}.`));
+		return;
+	}
 
 	try {
 		await channel.setName(name);
+		NoteRename(channel.id);
 		await interaction.editReply(Ok(`✏️ Renamed to **${name}**`));
 	} catch (error) {
-		console.error("Failed to update temporary channel name:", error);
-		await interaction.editReply(Fail("I couldn't change that."));
+		await interaction.editReply(Fail(`Couldn't rename it: ${ExplainError(error)}`));
 	}
 }

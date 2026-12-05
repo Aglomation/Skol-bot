@@ -36,6 +36,7 @@ export const SETTINGS: Setting[] = [
 	{ name: "teacher_role", key: "teacherRoleId", label: "Teacher role", description: "Given to verified teachers", type: "role" },
 	{ name: "mod_role", key: "modRoleId", label: "Mod role", description: "The moderator role", type: "role" },
 	{ name: "admin_role", key: "adminRoleId", label: "Admin role", description: "The admin role", type: "role" },
+	{ name: "birthday_role", key: "birthdayRoleId", label: "Birthday role", description: "Given to members on their birthday, taken back the day after", type: "role" },
 ];
 
 /**

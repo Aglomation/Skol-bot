@@ -16,7 +16,7 @@ const contextMenu: ContextMenu = {
 			await interaction.editReply(Fail("That message isn't a giveaway, or it ended more than 7 days ago."));
 			return;
 		}
-		if (!(await CanManageGiveaway(interaction, giveaway))) return;
+		if (!(await CanManageGiveaway(interaction, giveaway, "see the entries of"))) return;
 
 		await interaction.editReply(BuildEntriesReply(giveaway));
 	},

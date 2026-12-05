@@ -22,7 +22,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 
 	const user = interaction.options.getUser("user", true);
 	if (user.bot || user.id === interaction.user.id) {
-		await interaction.editReply(Fail("Invalid user."));
+		await interaction.editReply(Fail(user.bot ? "A bot can't own a channel." : "Pick someone else, not yourself."));
 		return;
 	}
 

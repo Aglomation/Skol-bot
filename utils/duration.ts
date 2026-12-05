@@ -22,7 +22,8 @@ const UNIT_MS: Record<string, number> = {
 export function ParseDuration(input: string): number | null {
 	if (!input || input === "0") return null;
 
-	const cleaned = String(input).replace(/[()\s]/g, "");
+	// phones write Inf or 1H, the units are the same in any case
+	const cleaned = String(input).toLowerCase().replace(/[()\s]/g, "");
 
 	const validFormat = /^(?:inf|\d+(?:ms|s|m|h|d|w|mo|y))+$/.test(cleaned);
 	if (!validFormat) return null;

@@ -1,12 +1,15 @@
-import type { ChatInputCommandInteraction, EmbedBuilder } from "discord.js";
+import type { CommandInteraction, User } from "discord.js";
 import {
 	ActionRowBuilder,
 	ButtonBuilder,
 	ButtonStyle,
 	ComponentType,
+	EmbedBuilder,
 } from "discord.js";
-import { COLORS } from "../../../utils/embeds.js";
+import { COLORS, Fail, Info } from "../../../utils/embeds.js";
 import type { ModAction, ModActionType, NumberedAction } from "../../../utils/moderationManager.js";
+import { GetActiveBan, GetActiveMute } from "../../../utils/moderationManager.js";
+import { GetProfileStrict } from "../../../utils/profileManager.js";
 
 export const TYPE_INFO: Record<ModActionType, { emoji: string; label: string; color: number }> = {
 	warn: { emoji: "⚠️", label: "Warn", color: 0xFFA500 },
@@ -102,7 +105,7 @@ export function MakePages(lines: string[], maxChars = 3000, maxLines = 6): strin
  * Sends the pages with previous/next buttons, they stop working after 2 minutes
  */
 export async function SendPages(
-	interaction: ChatInputCommandInteraction,
+	interaction: CommandInteraction,
 	pages: string[],
 	makeEmbed: (text: string, page: number, total: number) => EmbedBuilder,
 ): Promise<void> {
@@ -145,4 +148,65 @@ export async function SendPages(
 	collector.on("end", async () => {
 		await interaction.editReply({ components: [buttons(true)] }).catch(() => null);
 	});
+}
+
+/**
+ * The moderation history of a user with page buttons, for /moderation history and the right-click menu
+ * Needs a deferred reply
+ * @param type Only show this type
+ * @param showVoided Also show the voided cases
+ */
+export async function ShowHistory(
+	interaction: CommandInteraction,
+	user: User,
+	guildId: string,
+	type: ModActionType | null = null,
+	showVoided = false,
+): Promise<void> {
+	const profile = await GetProfileStrict(user.id, guildId).catch(() => undefined);
+	if (profile === undefined) {
+		await interaction.editReply(Fail("Couldn't read the database, try again in a moment."));
+		return;
+	}
+	const actions = profile?.moderation ?? [];
+
+	if (actions.length === 0) {
+		await interaction.editReply(Info(`**${user.tag}** has no moderation history.`));
+		return;
+	}
+
+	// the case number is the position in the full list, so number before filtering
+	const entries: NumberedAction[] = actions
+		.map((action, index) => ({ number: index + 1, action }))
+		.filter((entry) => (showVoided || !entry.action.voided) && (!type || entry.action.type === type))
+		.reverse();
+
+	if (entries.length === 0) {
+		await interaction.editReply(Info(`Nothing to show for **${user.tag}** with those filters.`));
+		return;
+	}
+
+	// short summary at the top
+	const counts = CountByType(actions);
+	const summary = (["warn", "mute", "kick", "softban", "note"] as const)
+		.filter((type) => counts[type] > 0)
+		.map((type) => `${TYPE_INFO[type].emoji} ${counts[type]} ${TYPE_INFO[type].label.toLowerCase()}${counts[type] === 1 ? "" : "s"}`)
+		.join(" • ");
+
+	const status: string[] = [];
+	const mute = GetActiveMute(profile);
+	const ban = GetActiveBan(profile);
+	if (mute) status.push(`🔇 **Muted** ${mute.action.until ? `until ${Time(mute.action.until)}` : "forever"} (case #${mute.number})`);
+	if (ban) status.push(`🔨 **Banned** ${ban.action.until ? `until ${Time(ban.action.until)}` : "forever"} (case #${ban.number})`);
+
+	const header = [summary || "No actions", ...status].join("\n");
+	const pages = MakePages(entries.map((entry) => FormatAction(entry)));
+
+	await SendPages(interaction, pages, (text, page, total) =>
+		new EmbedBuilder()
+			.setAuthor({ name: `History for ${user.tag}`, iconURL: user.displayAvatarURL() })
+			.setDescription(`${header}\n\n${text}`)
+			.setColor(ban ? COLORS.error : mute ? TYPE_INFO.mute.color : COLORS.info)
+			.setFooter({ text: `Page ${page + 1}/${total} • ${entries.length} entries • ${user.id}` }),
+	);
 }

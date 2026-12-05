@@ -3,7 +3,7 @@ import { PermissionFlagsBits } from "discord.js";
 import { COLORS, Fail, Ok, Warn } from "../../../utils/embeds.js";
 import { SendLog } from "../../../utils/logChannel.js";
 import { GetActiveBan } from "../../../utils/moderationManager.js";
-import { GetProfile } from "../../../utils/profileManager.js";
+import { GetProfileStrict } from "../../../utils/profileManager.js";
 import { ModDm, RecordCase, SendDirectMessage, SERVER_INVITE, StartModRequest } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -26,7 +26,12 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	if (!request) return;
 
 	const { user, guild, reason } = request;
-	if (!GetActiveBan(await GetProfile(user.id, guild.id))) {
+	const profile = await GetProfileStrict(user.id, guild.id).catch(() => undefined);
+	if (profile === undefined) {
+		await interaction.editReply(Fail("Couldn't read the database, try again in a moment."));
+		return;
+	}
+	if (!GetActiveBan(profile)) {
 		await interaction.editReply(Warn("They aren't on the ban list."));
 		return;
 	}

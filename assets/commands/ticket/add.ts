@@ -2,6 +2,7 @@ import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from 
 import { MessageFlags } from "discord.js";
 import { IsTicketClosed } from "../../../features/tickets.js";
 import { Fail, Notice, Ok } from "../../../utils/embeds.js";
+import { ExplainError } from "../../../utils/errorText.js";
 import { GetTicket } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -35,7 +36,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		});
 	} catch (error) {
 		console.error("Could not add someone to a ticket:", error);
-		await interaction.editReply(Fail("Couldn't add them, check the console."));
+		await interaction.editReply(Fail(`Couldn't add them: ${ExplainError(error)}`));
 		return;
 	}
 

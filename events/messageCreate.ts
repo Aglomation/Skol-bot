@@ -5,6 +5,7 @@ import type {
 } from "discord.js";
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, Events } from "discord.js";
 import { IsSchoolEmail, MaskEmail } from "../features/emails.js";
+import { OnChannelMessage } from "../features/sticky.js";
 import { CompleteVerification, FORM_URL } from "../features/verify/flow.js";
 import { GetServerConfig } from "../utils/configManager.js";
 import { COLORS } from "../utils/embeds.js";
@@ -42,6 +43,9 @@ export default {
             await handleHoneypot(message);
             return;
         }
+
+        // a sticky message is posted again under new messages
+        await OnChannelMessage(message);
 
         switch (message.channel.id) {
             // Might make this a server config option later
@@ -171,7 +175,9 @@ type FormAnswer = { profile: UserProfile; email: string };
  * @returns who it is for and which email, null if something is wrong (the message is replied to with what)
  */
 async function checkFormAnswer(message: Message): Promise<FormAnswer | null> {
-    const [rawEmail, verifyCode] = message.content.replace(/\s+/g, "").split("$$");
+    const [rawEmail, typedCode] = message.content.replace(/\s+/g, "").split("$$");
+    // the codes are lowercase, a phone can make the first letter big when it is typed in
+    const verifyCode = typedCode?.toLowerCase();
 
     if (!rawEmail || !verifyCode) {
         await replyToFormAnswer(message, "Invalid formatting, didn't include two parts split by $$");
@@ -272,7 +278,8 @@ async function sendInvalidEmailNotice(message: Message, userId: string, email: s
         .setStyle(ButtonStyle.Link)
         .setURL(`${FORM_URL}${verifyCode}`);
 
-    const member = message.guild?.members.cache.get(userId);
+    // fetched, a member that hasn't talked since the bot started isn't in the cache
+    const member = await message.guild?.members.fetch(userId).catch(() => null);
     if (member) {
         await member.send({
             embeds: [embed],

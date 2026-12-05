@@ -1,5 +1,6 @@
 import type { GuildMember, VoiceChannel, VoiceState } from "discord.js";
 import { ChannelType, EmbedBuilder, Events, PermissionFlagsBits } from "discord.js";
+import { CheckListeners } from "../features/radio/player.js";
 import { CanCreateTempChannel, ForgetTempChannel, HandOverTempChannel, IsTempChannel, SetTempOwner } from "../features/tempVoice.js";
 import { GetServerConfig } from "../utils/configManager.js";
 import { COLORS } from "../utils/embeds.js";
@@ -89,6 +90,9 @@ export default {
     async execute(oldState: VoiceState, newState: VoiceState) {
         // muting, deafening and streaming also end up here, only joining, leaving and moving matters
         if (oldState.channelId === newState.channelId) return;
+
+        // the radio leaves a while after the last listener did
+        CheckListeners(newState.guild);
 
         const guildId = newState.guild.id;
         // the channel people join to get a channel of their own, and the category the channels are made in

@@ -1,10 +1,9 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { MessageFlags, PermissionFlagsBits } from "discord.js";
-import { ExtendGiveaway, FindGiveaway, IsActive } from "../../../features/giveaway.js";
+import { MessageFlags } from "discord.js";
+import { CanManageGiveaway, ExtendGiveaway, FindGiveaway, IsActive } from "../../../features/giveaway.js";
 import { FormatDuration, ParseDuration } from "../../../utils/duration.js";
 import { Fail, Ok, Warn } from "../../../utils/embeds.js";
 import { SendLog } from "../../../utils/logChannel.js";
-import { HasPermission } from "../../../utils/permissions.js";
 
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -34,10 +33,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		return;
 	}
 
-	if (interaction.user.id !== giveaway.ownerId && !(await HasPermission(interaction, PermissionFlagsBits.Administrator))) {
-		await interaction.editReply(Fail("You can't extend a giveaway you didn't start."));
-		return;
-	}
+	if (!(await CanManageGiveaway(interaction, giveaway, "extend"))) return;
 
 	// the new end is saved even when the message couldn't be edited, the message just shows the old time
 	const edited = await ExtendGiveaway(interaction.client, giveaway, durationMs);

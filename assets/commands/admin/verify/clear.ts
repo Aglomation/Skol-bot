@@ -1,7 +1,7 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags, PermissionFlagsBits } from "discord.js";
-import { GetServerConfig } from "../../../../utils/configManager.js";
-import { Fail, Ok } from "../../../../utils/embeds.js";
+import { RemoveVerifiedRoles } from "../../../../features/verify/flow.js";
+import { Fail, Ok, Warn } from "../../../../utils/embeds.js";
 import { SendLog } from "../../../../utils/logChannel.js";
 import { HasPermission } from "../../../../utils/permissions.js";
 import { GetProfileStrict, PROFILE_FAILED, UpdateProfile } from "../../../../utils/profileManager.js";
@@ -9,7 +9,7 @@ import { GetProfileStrict, PROFILE_FAILED, UpdateProfile } from "../../../../uti
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
     subcommand
         .setName("clear")
-        .setDescription("Removes the email and the verify roles from the selected user")
+        .setDescription("Removes the email of a user and the verified and teacher roles, they have to verify again")
         .addUserOption((option) =>
             option
                 .setName("user")
@@ -54,14 +54,13 @@ export default async function command(
         return;
     }
 
-    const roleIds = [
-        await GetServerConfig(interaction.guild.id, "verifiedRoleId"),
-        await GetServerConfig(interaction.guild.id, "teacherRoleId"),
-    ].filter((id): id is string => !!id && member.roles.cache.has(id));
+    if (!(await RemoveVerifiedRoles(member))) {
+        await interaction.editReply(Warn(`Email cleared for **${user.tag}**, but I couldn't remove their roles. Move my role above the verified role, or remove them by hand.`));
+        await SendLog(interaction.client, interaction.guild.id, `<@${interaction.user.id}> cleared the email of <@${user.id}>, but the roles couldn't be removed.`);
+        return;
+    }
 
-    if (roleIds.length > 0) await member.roles.remove(roleIds);
-
-    await interaction.editReply(Ok(`Email and verify roles cleared for **${user.tag}**.`));
+    await interaction.editReply(Ok(`Email, verified and teacher roles cleared for **${user.tag}**.`));
 
     await SendLog(interaction.client, interaction.guild.id, `<@${interaction.user.id}> cleared the email and verify roles of <@${user.id}>.`);
 }

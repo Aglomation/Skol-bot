@@ -35,6 +35,7 @@ export const serverConfigTable = pgTable("server_config", {
 	policeChannel: varchar("police_channel", { length: 255 }),
 	honeypotChannel: varchar("honeypot_channel", { length: 255 }),
 	birthdayChannel: varchar("birthday_channel", { length: 255 }),
+	birthdayRoleId: varchar("birthday_role_id", { length: 255 }),
 	welcomeChannel: varchar("welcome_channel", { length: 255 }),
 	supportChannel: varchar("support_channel", { length: 255 }),
 	ticketCategory: varchar("ticket_category", { length: 255 }),

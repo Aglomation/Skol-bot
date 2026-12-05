@@ -20,6 +20,7 @@ import { IsStaff } from "../../utils/permissions.js";
 import { GetSrNowPlaying, type RadioSource } from "./catalog.js";
 import { OpenIcyStream, StationError } from "./icy.js";
 import { GetStationNowPlaying } from "./stations.js";
+import { CleanTitle, GetShoutcastTitle } from "./titles.js";
 import { SaveProgress } from "./listeners.js";
 import { Cut } from "../../utils/format.js";
 
@@ -38,9 +39,14 @@ const TICK_MS = 15 * 1000;
 const MAX_RESTARTS = 5;
 const RESTART_WINDOW_MS = 10 * 60 * 1000;
 const RESTART_DELAY_MS = 3000;
+// the 🎶 button shows this many of the last songs
+const MAX_SONGS = 10;
+// what the 💤 button steps through, in minutes, after the last one it turns off
+const SLEEP_STEPS = [30, 60, 90];
 const PROGRESS_BAR_LENGTH = 16;
 
 type NowPlaying = { title: string | null; program: string | null; image: string | null; next: string | null; nextAt: number | null };
+export type PlayedSong = { title: string; station: string; at: number };
 
 type Session = {
 	guildId: string;
@@ -69,6 +75,12 @@ type Session = {
 	/** When the sleep timer stops the radio, null if there is none */
 	sleepAt: number | null;
 	sleepTimer: NodeJS.Timeout | null;
+	/** The last songs, newest first, only in memory */
+	songs: PlayedSong[];
+	/** The live station from before the last switch, for the ↩️ button */
+	previous: RadioSource | null;
+	/** An old Shoutcast stream whose titles fetch can't read, they come from the server's status page instead */
+	titlesFromServer: boolean;
 	stopping: boolean;
 };
 
@@ -142,18 +154,21 @@ async function PlayFrom(session: Session, startAt: number): Promise<void> {
 	session.offset = session.source.kind === "episode" ? startAt : 0;
 
 	let input: string | Readable = session.source.streamUrl;
-	if (session.source.kind === "web") {
+	// live streams are opened here first, so a station that is down gives a clear error and not a crashing ffmpeg
+	if (session.source.kind === "web" || session.source.kind === "sr") {
 		const download = new AbortController();
 		session.download = download;
 		const source = session.source;
+		session.titlesFromServer = false;
 		input = await OpenIcyStream(source.streamUrl, download.signal, (title) => {
-			// Bauer and ILikeRadio have better titles (with the cover) in their API
-			if (session.source !== source || source.provider === "bauer" || source.provider === "khz") return;
-			session.nowPlaying = { ...session.nowPlaying, title };
+			// SR, Bauer and ILikeRadio have better titles (with the cover) in their API
+			if (session.source !== source || source.kind === "sr" || source.provider === "bauer" || source.provider === "khz") return;
+			SetNowPlaying(session, { ...session.nowPlaying, title: CleanTitle(title, source.name) });
 			RefreshPanel(session);
 		}).catch((error: unknown) => {
-			// old Shoutcast servers answer "ICY 200 OK", which fetch can't read but ffmpeg can (without the song titles then)
+			// old Shoutcast servers answer "ICY 200 OK", which fetch can't read but ffmpeg can, the titles come from their status page then
 			if (error instanceof StationError) throw error;
+			session.titlesFromServer = source.kind === "web";
 			return source.streamUrl;
 		});
 		// stopped or switched while the station was answering
@@ -189,7 +204,7 @@ async function OnStreamEnded(session: Session, ended: AudioResource): Promise<vo
 	session.restarts = [...session.restarts.filter((time) => now - time < RESTART_WINDOW_MS), now];
 	if (session.restarts.length > MAX_RESTARTS) {
 		console.error(`The radio stream of ${source.name} kept dropping, stopping it.`);
-		await StopRadio(session.guildId);
+		await StopWithNotice(session, "The stream kept dropping.");
 		return;
 	}
 
@@ -198,8 +213,8 @@ async function OnStreamEnded(session: Session, ended: AudioResource): Promise<vo
 		if (sessions.get(session.guildId) !== session || session.stopping || session.source !== source) return;
 		PlayFrom(session, resumeAt).catch((error) => {
 			// a station that doesn't answer anymore leaves a silent radio otherwise
-			console.error("Could not restart the radio stream:", error);
-			StopRadio(session.guildId).catch(() => null);
+			console.error(`Could not restart the radio stream of ${source.name}:`, error instanceof StationError ? error.message : error);
+			StopWithNotice(session, error instanceof StationError ? `${error.message}.` : "The station stopped answering.").catch(() => null);
 		});
 	}, RESTART_DELAY_MS);
 }
@@ -256,16 +271,25 @@ const Button = (action: string, emoji: string, style = ButtonStyle.Secondary, la
 function BuildButtons(session: Session): ActionRowBuilder<ButtonBuilder>[] {
 	const pause = Button("pause", session.paused ? "▶️" : "⏸️", ButtonStyle.Primary);
 	const volume = [Button("volumedown", "🔉"), Button("volumeup", "🔊")];
-	const stop = Button("stop", "⏹️", ButtonStyle.Danger);
+	const stop = Button("stop", "✖️", ButtonStyle.Danger);
+	const sleep = Button("sleep", "💤", session.sleepAt ? ButtonStyle.Primary : ButtonStyle.Secondary);
 
 	if (session.source.kind === "episode") {
 		return [
 			new ActionRowBuilder<ButtonBuilder>().addComponents(Button("back", "⏪", ButtonStyle.Secondary, `${SKIP_SECONDS}s`), pause, Button("forward", "⏩", ButtonStyle.Secondary, `${SKIP_SECONDS}s`), stop),
-			new ActionRowBuilder<ButtonBuilder>().addComponents(...volume),
+			new ActionRowBuilder<ButtonBuilder>().addComponents(...volume, sleep),
 		];
 	}
 
-	return [new ActionRowBuilder<ButtonBuilder>().addComponents(pause, ...volume, Button("favorite", "⭐"), stop)];
+	const extras = [Button("songs", "🎶"), sleep];
+	const song = session.nowPlaying.title;
+	if (song) extras.push(new ButtonBuilder().setStyle(ButtonStyle.Link).setEmoji("🎧").setLabel("Spotify").setURL(SpotifySearch(song)));
+	if (session.previous) extras.push(Button("previous", "↩️", ButtonStyle.Secondary, Cut(session.previous.name, 40)));
+
+	return [
+		new ActionRowBuilder<ButtonBuilder>().addComponents(pause, ...volume, Button("favorite", "⭐"), stop),
+		new ActionRowBuilder<ButtonBuilder>().addComponents(...extras),
+	];
 }
 
 export function BuildPanel(session: Session) {
@@ -288,15 +312,43 @@ export function MarkPanelShown(session: Session): void {
 	session.lastPanel = JSON.stringify(panel.embeds[0].toJSON()) + JSON.stringify(panel.components.map((row) => row.toJSON()));
 }
 
+/**
+ * Adds a song to the front of the list, unless it is the one that is already first
+ * @returns The new list, at most MAX_SONGS long
+ */
+export function AddSong(songs: PlayedSong[], title: string, station: string, now = Date.now()): PlayedSong[] {
+	if (songs[0]?.title === title && songs[0]?.station === station) return songs;
+	return [{ title, station, at: now }, ...songs].slice(0, MAX_SONGS);
+}
+
+function SetNowPlaying(session: Session, nowPlaying: NowPlaying): void {
+	session.nowPlaying = nowPlaying;
+	if (nowPlaying.title) session.songs = AddSong(session.songs, nowPlaying.title, session.source.name);
+}
+
+/** A Spotify search for a song, the link buttons can't be longer than 512 characters */
+export const SpotifySearch = (title: string): string => `https://open.spotify.com/search/${encodeURIComponent(title.slice(0, 100))}`;
+
+/** What the 💤 button sets next, from how many ms the timer has left (null when there is none). null turns it off */
+export function NextSleepMinutes(remainingMs: number | null): number | null {
+	if (remainingMs === null) return SLEEP_STEPS[0];
+	// a minute of slack, so pressing it right after setting 30 min goes to 60 and not 30 again
+	return SLEEP_STEPS.find((minutes) => minutes * 60 * 1000 > remainingMs + 60 * 1000) ?? null;
+}
+
 async function UpdateNowPlaying(session: Session): Promise<void> {
 	const source = session.source;
 
 	if (source.kind === "sr") {
 		const now = await GetSrNowPlaying(source.channelId);
-		if (now && session.source === source) session.nowPlaying = { title: now.song, program: now.program, image: now.image, next: now.next, nextAt: now.nextAt };
+		if (now && session.source === source) SetNowPlaying(session, { title: now.song, program: now.program, image: now.image, next: now.next, nextAt: now.nextAt });
 	} else if (source.kind === "web") {
 		const now = await GetStationNowPlaying(source);
-		if (now && session.source === source) session.nowPlaying = { ...EMPTY_NOW_PLAYING, title: now.song, program: now.program, image: now.image };
+		if (now && session.source === source) SetNowPlaying(session, { ...EMPTY_NOW_PLAYING, title: now.song, program: now.program, image: now.image });
+		else if (!now && session.titlesFromServer) {
+			const title = CleanTitle(await GetShoutcastTitle(source.streamUrl), source.name);
+			if (session.source === source && session.titlesFromServer) SetNowPlaying(session, { ...EMPTY_NOW_PLAYING, title });
+		}
 	}
 }
 
@@ -359,6 +411,9 @@ function CreateSession(channel: VoiceBasedChannel, connection: VoiceConnection, 
 		emptyTimer: null,
 		sleepAt: null,
 		sleepTimer: null,
+		songs: [],
+		previous: null,
+		titlesFromServer: false,
 		stopping: false,
 	};
 
@@ -424,6 +479,10 @@ async function StartRadioNow(channel: VoiceBasedChannel, member: GuildMember, so
 
 	if (session) {
 		await SaveEpisodeProgress(session);
+		// an episode isn't kept, it would start over from the beginning
+		if (session.source.kind !== "episode" && session.source.id !== source.id) session.previous = session.source;
+		// from an episode back to the station that was before it, there is nothing to go back to then
+		if (session.previous?.id === source.id) session.previous = null;
 		session.source = source;
 		session.startedBy = member.id;
 		session.nowPlaying = EMPTY_NOW_PLAYING;
@@ -439,9 +498,9 @@ async function StartRadioNow(channel: VoiceBasedChannel, member: GuildMember, so
 	try {
 		await PlayFrom(session, startAt);
 	} catch (error) {
-		console.error(`Could not play ${source.name}:`, error);
+		console.error(`Could not play ${source.name}:`, error instanceof StationError ? error.message : error);
 		await StopRadio(channel.guild.id);
-		return "That station didn't answer, try another one.";
+		return error instanceof StationError ? `${error.message}, try another station.` : "That station didn't answer, try another one.";
 	}
 
 	await UpdateNowPlaying(session);
@@ -457,6 +516,16 @@ async function PostPanel(session: Session, channel: VoiceBasedChannel): Promise<
 
 	session.panel = await channel.send(BuildPanel(session)).catch(() => null);
 	MarkPanelShown(session);
+}
+
+/** Stops the radio and says why in the chat, so it doesn't just leave without a word */
+async function StopWithNotice(session: Session, why: string): Promise<void> {
+	const channel = session.panel?.channel;
+	await StopRadio(session.guildId);
+	if (!channel?.isSendable()) return;
+
+	const notice = new EmbedBuilder().setColor(COLORS.warning).setDescription(`📻 The radio stopped. ${why}`);
+	await channel.send({ embeds: [notice] }).catch(() => null);
 }
 
 /** Stops the radio, leaves the channel and removes the panel */

@@ -69,6 +69,21 @@ export class StationError extends Error {}
 const ANSWER_TIMEOUT_MS = 15 * 1000;
 
 /**
+ * A station that is down often sends a web page instead, ffmpeg can't play that
+ * When SR has a disruption, every stream of theirs is sent on to their backup page sverigesradio.se/reserv
+ */
+export function CheckIsAudio(response: Pick<Response, "url" | "headers" | "body">): void {
+	if (/sverigesradio\.se\/reserv/i.test(response.url)) {
+		response.body?.cancel().catch(() => null);
+		throw new StationError("Sveriges Radio has a disruption right now");
+	}
+	if (/^text\/html/i.test(response.headers.get("content-type") ?? "")) {
+		response.body?.cancel().catch(() => null);
+		throw new StationError("The station sent a web page instead of audio, it's probably down");
+	}
+}
+
+/**
  * Opens a web radio stream
  * @returns The audio without the title blocks, onTitle is called every time the song changes
  */
@@ -86,6 +101,7 @@ export async function OpenIcyStream(url: string, signal: AbortSignal, onTitle: (
 		clearTimeout(timer);
 	}
 	if (!response.ok || !response.body) throw new StationError(`The station answered ${response.status}`);
+	CheckIsAudio(response);
 
 	const audio = Readable.fromWeb(response.body as import("node:stream/web").ReadableStream);
 	const metaInterval = Number(response.headers.get("icy-metaint"));

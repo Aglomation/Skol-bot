@@ -1,4 +1,5 @@
 import type {
+    ButtonInteraction,
     ChatInputCommandInteraction,
     SlashCommandSubcommandBuilder,
 } from "discord.js";
@@ -66,65 +67,71 @@ function splitText(text: string, maxLength = 4000): string[] {
     return chunks;
 }
 
-const svPolicy = 
-    "Detta är integritetspolicyn för vår oberoende Discord-bot. **Observera: Denna server och bot drivs helt av elever och är INTE officiellt anslutna till, sponsrade av eller kopplade till LBS Kreativa Gymnasiet eller AcadeMedia.** Vi har åtagit oss att skydda dina personuppgifter i enlighet med EU:s dataskyddsförordning (GDPR) och svensk dataskyddslagstiftning.\n\n" +
-    "## Vilka vi är & Kontakt\n" +
-    "Personuppgiftsansvarig för denna bot är serverns administrationsgrupp. Om du har frågor om dina uppgifter eller vill utöva dina rättigheter, vänligen skapa ett ärende i vår ärendekanal eller kontakta oss via e-post på `me+gdpr@lazyllama.xyz`.\n\n" +
-    "## Vad vi sparar & Rättslig grund\n" +
-    "**- Discord Användar-ID:** Nödvändigt för att koppla dina uppgifter till ditt konto (**Berättigat intresse**).\n" +
-    "**- E-postadress (krävs för fullständig åtkomst):** Samlas in via Google Formulär med en verifieringskod som kopplar formuläret till ditt Discord-konto, för att verifiera din `@lbs.se`-adress och hålla servern till för elever (**Berättigat intresse**). Varje e-postadress kan bara kopplas till ett konto.\n" +
-    "**- Födelsedatum (frivilligt):** Sparas baserat på ditt **samtycke**. Du kan dölja året när du sätter det, då sparas och visas varken ditt födelseår eller din ålder. **Observera:** alla på servern kan se ditt födelsedatum via `/birthday`, och boten gratulerar dig offentligt i födelsedagskanalen, med ålder om du sparat året. Du kan ta tillbaka ditt samtycke när som helst med `/birthday clear`.\n" +
-    "**- Modereringshistorik:** Varningar, anteckningar, avstängningar och bannlysningar med orsak, tid och ansvarig moderator (**Berättigat intresse**, Art. 6.1 f GDPR). Loggas även i en intern moderatorkanal.\n" +
-    "**- Automatisk spärr:** Skriver du i den dolda fällkanalen (som finns för att fånga kapade konton) stängs du av i 3 dagar och dina meddelanden raderas automatiskt. Det sparas i modereringshistoriken och en moderator kan häva det.\n" +
-    "**- Spelsessioner (`/lfg`):** Ditt ID sparas i sessionen när du anmäler dig (**Samtycke**), och finns kvar högst 7 dagar efter att den är slut.\n" +
-    "**- Giveaways (`/giveaway`):** Om du deltar (knappen) sparas ditt ID (**Samtycke**, tryck igen för att lämna), det sparas även om du vinner, tills giveawayen har varit slut i 7 dagar, så att en ny vinnare kan lottas. Värden och administratörerna kan se vilka som deltar.\n" +
-    "**- Direktmeddelanden till boten:** Vidarebefordras med innehåll, bilagor, användarnamn och ID till en privat moderatorkanal (**Berättigat intresse**: support och missbruk). Det personalen skickar till dig via boten loggas.\n" +
-    "**- Tickets:** Meddelandena i en ticket sparas som en textfil i den privata moderatorkanalen när ticketen stängs (**Berättigat intresse**: support). Om du betygsätter hjälpen sparas betyget med ditt ID i den privata moderatorkanalen.\n" +
-    "Boten sparar annars inte dina meddelanden.\n\n" +
-    "## Lagring & Personuppgiftsbiträden\n" +
-    "Uppgifterna lagras i vår självhostade PostgreSQL-databas, ingen tredjepart har tillgång till den. Meddelanden och roller lagras av Discord ([integritetspolicy](https://discord.com/privacy)). Roller du väljer vid verifieringen (stad, klass, år, pronomen) syns för alla på servern. Vi använder även [Google Formulär](https://policies.google.com/privacy) för e-postverifieringen. Discord och Google är amerikanska företag, så uppgifter kan föras över till USA med de skyddsmekanismer de anger i sina policyer. Vi säljer **aldrig** dina uppgifter eller delar dem med obehöriga tredje parter.\n\n" +
-    "## Lagringstid\n" +
-    "**- Discord-ID, e-post och verifieringskod:** Bevaras så länge du är kvar. När du lämnar gäller ditt val i `/privacy options`: standardvalet raderar bara födelsedatumet och behåller e-post och kod, så du slipper verifiera dig igen om du kommer tillbaka. Välj att radera allt för att ta bort även dem.\n" +
-    "**- Födelsedatum:** Tills du tar bort det (`/birthday clear`), lämnar servern (om du inte valt att behålla allt) eller raderar dina uppgifter.\n" +
-    "**- Modereringshistorik:** Bevaras så länge det behövs för reglerna och för att hindra att avstängningar kringgås. Den raderas **inte** av `/privacy deleteme` eller av att välja radera allt, kontakta oss om du vill att den ses över.\n" +
-    "**- Spelsessioner:** Sessionerna raderas 7 dagar efter att de är slut.\n" +
-    "**- Loggkanaler och tickets:** Meddelanden i de interna kanalerna (loggar, ticket-filer och betyg) och själva ticketkanalerna finns kvar i Discord tills en moderator raderar dem.\n\n" +
-    "## Dina Rättigheter & Kontroll (GDPR)\n" +
-    "**- `/privacy mydata`:** (Rätt till tillgång) En kopia av uppgifterna boten sparar (databasen och filerna) som en JSON-fil. Moderatorernas anteckningar, tickets, loggkanaler och svaren i Google Formulär finns inte med, kontakta oss om du vill ha dem.\n" +
-    "**- `/privacy options`:** Välj vad som händer med dina uppgifter när du lämnar servern.\n" +
-    "**- `/privacy deleteme`:** (Rätt att bli bortglömd) Tar bort din verifierade roll och raderar e-post, verifieringskod, födelsedatum, dina anmälningar till spelsessioner (och sessioner du är värd för) och påminnelsen (hela profilen om du saknar modereringshistorik). Du måste verifiera dig igen för åtkomst. Tickets och loggkanaler rensas inte automatiskt, kontakta oss om du vill det.\n" +
-    "**- `/birthday clear`:** Tar bort ditt födelsedatum.\n" +
-    "**- Övriga rättigheter:** Du kan begära rättelse, begränsning av behandlingen och när som helst återkalla ett samtycke. **Du har rätt att invända mot behandling som grundas på berättigat intresse**, kontakta oss så gör vi en ny bedömning.\n" +
-    "Du kan också begära radering genom att kontakta oss på `me+gdpr@lazyllama.xyz` från den e-postadress du vill radera.\n\n" +
-    "*Du har rätt att lämna in ett klagomål gällande vår personuppgiftshantering till Integritetsskyddsmyndigheten (IMY).*";
+const svPolicy =
+    "Det här är integritetspolicyn för vår Discord-bot. **OBS: Servern och boten drivs helt av elever och har INGET officiellt med LBS Kreativa Gymnasiet eller AcadeMedia att göra.** Vi skyddar din data enligt GDPR och svensk lag.\n\n" +
+    "## Vilka vi är & kontakt\n" +
+    "Det är serverns admins som ansvarar för datan (personuppgiftsansvarig). Har du frågor om din data eller vill använda dina rättigheter, skapa en ticket i support-kanalen eller maila `me+gdpr@lazyllama.xyz`.\n\n" +
+    "## Vad vi sparar & varför\n" +
+    "**- Discord-ID:** Behövs för att koppla datan till ditt konto (**Berättigat intresse**).\n" +
+    "**- Mail (krävs för full access):** Samlas in via Google Forms med en verify-kod som kopplar formuläret till ditt Discord-konto. Används för att kolla att du har en `@lbs.se`-mail och hålla servern för elever (**Berättigat intresse**). Varje mail kan bara kopplas till ett konto.\n" +
+    "**- Födelsedag (frivilligt):** Sparas bara om du vill (**Samtycke**). Du kan dölja året när du sätter den, då sparas och visas varken år eller ålder. **OBS:** alla på servern kan se din födelsedag via `/birthday`, och boten grattar dig i birthday-kanalen (och kan ge dig en födelsedagsroll för dagen), med ålder om du sparat året. Ta bort den när du vill med `/birthday clear`.\n" +
+    "**- Modlogg:** Warns, notes, mutes och bans med anledning, tid och vilken mod som gjorde det (**Berättigat intresse**, Art. 6.1 f GDPR). Loggas också i en intern mod-kanal.\n" +
+    "**- Auto-timeout:** Skriver du i den dolda honeypot-kanalen (en fälla för hackade konton) får du timeout i 3 dagar och dina meddelanden raderas automatiskt. Det hamnar i modloggen och en mod kan ta bort timeouten.\n" +
+    "**- Spelsessioner (`/lfg`):** Ditt ID sparas i sessionen när du joinar (**Samtycke**), och ligger kvar max 7 dagar efter att den är slut.\n" +
+    "**- Giveaways (`/giveaway`):** När du joinar (knappen) sparas ditt ID (**Samtycke**, tryck igen för att lämna). Det sparas också om du vinner, tills giveawayen har varit slut i 7 dagar, så att en ny vinnare kan dras. Hosten och admins kan se vilka som är med.\n" +
+    "**- Påminnelser och deadlines (`/remind`, `/deadline`):** Texten och tiden sparas tills påminnelsen skickas, en deadline tills en dag efter den (**Samtycke**).\n" +
+    "**- Radio (`/radio`):** Dina favoritstationer och var du slutade i dokumentärer sparas tills du tar bort dem (**Samtycke**).\n" +
+    "**- DMs till boten:** Skickas vidare med innehåll, bilagor, användarnamn och ID till en privat staff-kanal (**Berättigat intresse**: support och missbruk). Det staff skickar till dig via boten loggas.\n" +
+    "**- Tickets:** Meddelandena i en ticket sparas som en textfil i den privata staff-kanalen när den stängs (**Berättigat intresse**: support). Betygsätter du hjälpen sparas betyget med ditt ID där.\n" +
+    "**- Lookups:** När en admin kollar upp din data (`/admin lookup`) måste de skriva en anledning. Den loggas, och oftast får du ett DM om det.\n" +
+    "Annars sparar boten inte dina meddelanden.\n\n" +
+    "## Var datan ligger\n" +
+    "Datan ligger i vår egen self-hostade PostgreSQL-databas, ingen tredje part kommer åt den. Meddelanden och roller lagras av Discord ([privacy policy](https://discord.com/privacy)). Rollerna du väljer när du verifierar dig (stad, klass, år, pronomen) syns för alla på servern. Vi använder också [Google Forms](https://policies.google.com/privacy) för mail-verifieringen. Discord och Google är amerikanska företag, så data kan skickas till USA med de skydd de skriver om i sina policys. Vi säljer **aldrig** din data och delar den inte med obehöriga.\n\n" +
+    "## Hur länge vi sparar\n" +
+    "**- Discord-ID, mail och verify-kod:** Så länge du är kvar. När du lämnar gäller ditt val i `/privacy options`: standard raderar bara födelsedagen och behåller mail och kod, så du slipper verifiera dig igen om du kommer tillbaka. Välj radera allt om de också ska bort. Har du en aktiv ban sparas mailen tills den är slut, så att den inte kan kringgås med ett nytt konto.\n" +
+    "**- Födelsedag:** Tills du tar bort den (`/birthday clear`), lämnar servern (om du inte valt att behålla allt) eller raderar din data.\n" +
+    "**- Modlogg:** Så länge den behövs för reglerna och för att stoppa ban evasion. Den raderas **inte** av `/privacy deleteme` eller av radera allt, kontakta oss om du vill att vi kollar på den.\n" +
+    "**- Spelsessioner:** Raderas 7 dagar efter att de är slut.\n" +
+    "**- Loggkanaler och tickets:** Meddelanden i de interna kanalerna (loggar, ticket-filer och betyg) och själva ticket-kanalerna ligger kvar i Discord tills en mod raderar dem.\n\n" +
+    "## Dina rättigheter (GDPR)\n" +
+    "**- `/privacy mydata`:** (Rätt till tillgång) En kopia av datan boten sparar (databasen och filerna) som JSON, en fil om den är lång. Staffs notes, tickets, loggkanaler och svaren i Google Forms är inte med, kontakta oss om du vill ha dem.\n" +
+    "**- `/privacy options`:** Välj vad som händer med din data när du lämnar servern.\n" +
+    "**- `/privacy deleteme`:** (Rätt att bli bortglömd) Tar bort din verified-roll (och lärarrollen) och raderar mail, verify-kod, födelsedag, påminnelser, deadlines, radiofavoriter, anmälningar till spelsessioner och giveaways och sessioner du hostar (hela profilen om du inte har någon modlogg). Du måste verifiera dig igen för att få access. Tickets och loggkanaler rensas inte automatiskt, kontakta oss om du vill det.\n" +
+    "**- `/birthday clear`:** Tar bort din födelsedag.\n" +
+    "**- Övriga rättigheter:** Du kan be oss rätta din data, begränsa hur vi använder den och ta tillbaka ett samtycke när som helst. **Du har rätt att invända mot det vi gör med berättigat intresse som grund**, kontakta oss så kollar vi på det igen.\n" +
+    "Du kan också be om radering genom att maila `me+gdpr@lazyllama.xyz` från mailen du vill radera.\n\n" +
+    "*Du har rätt att klaga på hur vi hanterar din data hos Integritetsskyddsmyndigheten (IMY).*";
 
 const enPolicy = 
-    "This is the privacy policy for our independent Discord bot. **Please note: This server and bot are entirely student-run and are NOT officially affiliated with, endorsed by, or connected to LBS Kreativa Gymnasiet.** We are committed to protecting your personal information in accordance with EU GDPR and Swedish data protection laws.\n\n" +
+    "This is the privacy policy for our independent Discord bot. **Please note: This server and bot are entirely student-run and are NOT officially affiliated with, endorsed by, or connected to LBS Kreativa Gymnasiet or AcadeMedia.** We are committed to protecting your personal information in accordance with EU GDPR and Swedish data protection laws.\n\n" +
     "## Who We Are & Contact\n" +
     "The Data Controller for this bot is the Server Administration Team. If you have questions about your data, or wish to exercise your rights, please open a ticket in our ticket channel, or contact us via email at `me+gdpr@lazyllama.xyz`.\n\n" +
     "## What We Store & Legal Basis\n" +
     "**- Discord User ID:** Essential to connect your data to your account (**Legitimate Interests**).\n" +
     "**- Email (required for full access):** Collected via Google Forms with a verification code that links the form to your Discord account, to verify your `@lbs.se` address and keep the server student-only (**Legitimate Interests**). Each email can only be linked to one account.\n" +
-    "**- Birthday (voluntary):** Stored based on your **Consent**. You can hide the year when you set it, then neither your birth year nor your age is saved or shown. **Note:** everyone on the server can see your birth date through `/birthday`, and the bot congratulates you publicly in the birthday channel, with your age if you saved the year. You can withdraw your consent at any time with `/birthday clear`.\n" +
+    "**- Birthday (voluntary):** Stored based on your **Consent**. You can hide the year when you set it, then neither your birth year nor your age is saved or shown. **Note:** everyone on the server can see your birth date through `/birthday`, and the bot congratulates you publicly in the birthday channel (and can give you a birthday role for the day), with your age if you saved the year. You can withdraw your consent at any time with `/birthday clear`.\n" +
     "**- Moderation History:** Warnings, notes, mutes and bans with the reason, time and responsible moderator (**Legitimate Interests**, Art. 6(1)(f)). Also logged in an internal moderator channel.\n" +
     "**- Automatic block:** If you write in the hidden trap channel (it exists to catch hacked accounts) you are timed out for 3 days and your messages are deleted automatically. It is saved in the moderation history and a moderator can lift it.\n" +
     "**- Game sessions (`/lfg`):** Your ID is saved in the session when you sign up (**Consent**), and kept for at most 7 days after it ends.\n" +
     "**- Giveaways (`/giveaway`):** If you enter (the button), your ID is saved (**Consent**, press again to leave), and it is saved if you win as well, until the giveaway has been over for 7 days, so that a new winner can be drawn. The host and the admins can see who entered.\n" +
+    "**- Reminders and deadlines (`/remind`, `/deadline`):** The text and time are saved until the reminder is sent, a deadline until a day after it (**Consent**).\n" +
+    "**- Radio (`/radio`):** Your favourite stations and where you stopped in documentaries are saved until you remove them (**Consent**).\n" +
     "**- Direct messages to the bot:** Forwarded with their content, attachments, username and ID to a private moderator channel (**Legitimate Interests**: support and abuse). What the staff sends you through the bot is logged.\n" +
     "**- Tickets:** The messages in a ticket are saved as a text file in the private moderator channel when the ticket is closed (**Legitimate Interests**: support). If you rate the help the rating is saved with your ID in the private moderator channel.\n" +
+    "**- Lookups:** When an admin looks up your data (`/admin lookup`) they have to give a reason. It is logged, and you usually get a DM about it.\n" +
     "Otherwise the bot does not store your messages.\n\n" +
     "## Storage & Third-Party Processors\n" +
     "The data is stored in our own self-hosted PostgreSQL database, no third party has access to it. Messages and roles are stored by Discord ([privacy policy](https://discord.com/privacy)). Roles you pick during verification (city, class, year, pronouns) are visible to everyone on the server. We also use [Google Forms](https://policies.google.com/privacy) for the email verification. Discord and Google are US companies, so data can be transferred to the US under the safeguards they state in their policies. We **never** sell your data or share it with unauthorized third parties.\n\n" +
     "## Data Retention\n" +
-    "**- Discord ID, email and verification code:** Kept as long as you remain in the server. When you leave, your choice in `/privacy options` applies: the default only deletes your birthday and keeps the email and code, so you don't have to verify again if you return. Choose to delete everything to remove those too.\n" +
+    "**- Discord ID, email and verification code:** Kept as long as you remain in the server. When you leave, your choice in `/privacy options` applies: the default only deletes your birthday and keeps the email and code, so you don't have to verify again if you return. Choose to delete everything to remove those too. If you have an active ban the email is kept until it ends, so the ban can't be dodged with a new account.\n" +
     "**- Birthday:** Until you remove it (`/birthday clear`), leave the server (unless you chose to keep everything) or delete your data.\n" +
     "**- Moderation History:** Kept as long as necessary to enforce the rules and prevent ban evasion. It is **not** deleted by `/privacy deleteme` or by choosing to delete everything, contact us if you want it reviewed.\n" +
     "**- Game sessions:** Sessions are deleted 7 days after they end.\n" +
     "**- Log channels and tickets:** Messages in the internal channels (logs, ticket files and ratings) and the ticket channels themselves stay in Discord until a moderator deletes them.\n\n" +
     "## Your Rights & Controls (GDPR)\n" +
-    "**- `/privacy mydata`:** (Right of Access) A copy of the data the bot stores (the database and the files) as a JSON file. Notes written by the moderators, tickets, log channels and the answers in Google Forms are not included, contact us if you want them.\n" +
+    "**- `/privacy mydata`:** (Right of Access) A copy of the data the bot stores (the database and the files) as JSON, in a file if it is long. Notes written by the moderators, tickets, log channels and the answers in Google Forms are not included, contact us if you want them.\n" +
     "**- `/privacy options`:** Choose what happens to your data when you leave the server.\n" +
-    "**- `/privacy deleteme`:** (Right to be Forgotten) Removes your verified role and deletes your email, verification code, birthday, game session sign-ups (and sessions you host) and the reminder (the whole profile if you have no moderation history). You have to verify again to regain access. Tickets and log channels are not cleared automatically, contact us if you want that.\n" +
+    "**- `/privacy deleteme`:** (Right to be Forgotten) Removes your verified role (and the teacher role) and deletes your email, verification code, birthday, reminders, deadlines, radio favourites, game session and giveaway sign-ups and sessions you host (the whole profile if you have no moderation history). You have to verify again to regain access. Tickets and log channels are not cleared automatically, contact us if you want that.\n" +
     "**- `/birthday clear`:** Removes your birthday.\n" +
     "**- Other rights:** You can ask for correction, restriction of the processing and withdraw a consent at any time. **You have the right to object to processing based on legitimate interests**, contact us and we will assess it again.\n" +
     "You can also request deletion by contacting us at `me+gdpr@lazyllama.xyz` from the email you want to delete.\n\n" +
@@ -142,7 +149,7 @@ export function getPrivacyPolicyEmbeds(language: string = "sv") {
     const chunks = splitText(rawPolicyText, 4000);
 
     return chunks.map((chunk, index) => {
-        const titleBase = isEn ? "Privacy Policy" : "Integritetspolicy";
+        const titleBase = isEn ? "🔒 Privacy Policy" : "🔒 Integritetspolicy";
 
         return {
             title: index === 0 ? titleBase : undefined,
@@ -151,21 +158,59 @@ export function getPrivacyPolicyEmbeds(language: string = "sv") {
             // Add footer to the last embed only
             ...(index === chunks.length - 1 && {
                 footer: {
-                    text: `${isEn ? "Last updated: " : "Senast uppdaterad: "}2026-12-02`,
+                    text: `${isEn ? "Last updated: " : "Senast uppdaterad: "}2026-12-05`,
                 },
             }),
         };
     });
 }
 
+// discord allows 6000 characters over all the embeds of one message, the policy is close to that
+const MAX_MESSAGE_LENGTH = 6000;
+
+type PolicyEmbed = ReturnType<typeof getPrivacyPolicyEmbeds>[number];
+
+const EmbedLength = (embed: PolicyEmbed) => (embed.title?.length ?? 0) + embed.description.length + (embed.footer?.text.length ?? 0);
+
+/**
+ * Puts the embeds in as many messages as they need, so a longer policy never breaks the command
+ */
+function GroupIntoMessages(embeds: PolicyEmbed[]): PolicyEmbed[][] {
+    const messages: PolicyEmbed[][] = [];
+    let length = MAX_MESSAGE_LENGTH;
+
+    for (const embed of embeds) {
+        if (length + EmbedLength(embed) > MAX_MESSAGE_LENGTH) {
+            messages.push([]);
+            length = 0;
+        }
+        messages[messages.length - 1].push(embed);
+        length += EmbedLength(embed);
+    }
+
+    return messages;
+}
+
+/**
+ * Shows the policy only to the person who asked, from /privacy policy or the button on the verify message
+ * A deferred interaction gets its reply edited, the rest of the policy comes as follow-ups
+ */
+export async function SendPrivacyPolicy(interaction: ChatInputCommandInteraction | ButtonInteraction, language: string) {
+    const [first, ...rest] = GroupIntoMessages(getPrivacyPolicyEmbeds(language));
+
+    if (interaction.deferred || interaction.replied) {
+        await interaction.editReply({ content: "", embeds: first, components: [] });
+    } else {
+        await interaction.reply({ embeds: first, flags: MessageFlags.Ephemeral });
+    }
+
+    for (const embeds of rest) {
+        await interaction.followUp({ embeds, flags: MessageFlags.Ephemeral });
+    }
+}
+
 export default async function command(
     interaction: ChatInputCommandInteraction
 ) {
-    const language = interaction.options.getString("language") || "sv";
-    const embeds = getPrivacyPolicyEmbeds(language);
-
-    await interaction.reply({
-        embeds,
-        flags: MessageFlags.Ephemeral,
-    });
+    await SendPrivacyPolicy(interaction, interaction.options.getString("language") || "sv");
 }

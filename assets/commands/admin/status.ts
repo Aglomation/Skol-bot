@@ -6,6 +6,7 @@ import { userProfileTable } from "../../../db/schema.js";
 import { GetSessions, IsActive } from "../../../features/lfg.js";
 import { IsTicketChannel, IsTicketClosed } from "../../../features/tickets.js";
 import { GetFullServerConfig } from "../../../utils/configManager.js";
+import { COLORS } from "../../../utils/embeds.js";
 import { HasPermission } from "../../../utils/permissions.js";
 import { GetTasks } from "../../../utils/taskStatus.js";
 import { SETTINGS } from "../config/settings.js";
@@ -67,8 +68,8 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	const runtime = process.versions.bun ? `Bun ${process.versions.bun}` : `Node ${process.versions.node}`;
 
 	const embed = new EmbedBuilder()
-		.setTitle("Bot status")
-		.setColor(missing.length > 0 || databasePing === "not reachable" ? 0xe67e22 : 0x2ecc71)
+		.setTitle("📊 Bot status")
+		.setColor(missing.length > 0 || databasePing === "not reachable" ? COLORS.warning : COLORS.success)
 		.addFields(
 			{ name: "Online since", value: Time(Date.now() - process.uptime() * 1000), inline: true },
 			{ name: "Discord", value: `${Math.round(client.ws.ping)} ms`, inline: true },

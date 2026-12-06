@@ -1,6 +1,7 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { EmbedBuilder } from "discord.js";
-import { GetNextBirthdays, GetSortedBirthdays, NumToMonth } from "../../../features/birthdays.js";
+import { BIRTHDAY_COLOR, GetNextBirthdays, GetSortedBirthdays, NumToMonth, SET_YOURS_FOOTER } from "../../../features/birthdays.js";
+import { Info } from "../../../utils/embeds.js";
 import { GetDisplayName } from "../../../utils/memberUtils.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -19,14 +20,14 @@ export default async function next(
 	const formattedList = await GetSortedBirthdays(interaction.guild);
 
 	if (!formattedList || formattedList.length === 0) {
-		await interaction.editReply({ content: "No birthdays have been set yet!" });
+		await interaction.editReply(Info("No birthdays have been set yet."));
 		return;
 	}
 
 	// Finds the next upcoming birthday, if none are upcoming get the first one next year
 	const nextBirthdays = GetNextBirthdays(formattedList);
 	if (!nextBirthdays) {
-		await interaction.editReply({ content: "No birthdays have been set yet!" });
+		await interaction.editReply(Info("No birthdays have been set yet."));
 		return;
 	}
 
@@ -42,17 +43,15 @@ export default async function next(
 
 	const firstMemberId = group[0]?.user.discordId;
 	const embed = new EmbedBuilder()
-		.setTitle(`Next Birthday${shared ? "s" : ""}: ${NumToMonth(month)} ${day}`)
+		.setTitle(`🎉 Next birthday${shared ? "s" : ""}: ${NumToMonth(month)} ${day}`)
 		.setThumbnail(
 			firstMemberId
 				? interaction.guild.members.cache.get(firstMemberId)?.displayAvatarURL() || null
 				: null,
 		)
-		.setColor("Aqua")
-		.setFooter({ text: `Use /birthday set to set your birthday!` })
-		.setDescription(
-			`The next birthday${shared ? "s" : ""} is ${shared ? `shared by: \n**${displayNames.join(", ")}**\n` : `**${displayNames[0] ?? "Someone"}**`} and will be <t:${timestamp}:R>`,
-		);
+		.setColor(BIRTHDAY_COLOR)
+		.setFooter({ text: SET_YOURS_FOOTER })
+		.setDescription(`**${shared ? displayNames.join(", ") : (displayNames[0] ?? "Someone")}** <t:${timestamp}:R>`);
 
 	await interaction.editReply({
 		embeds: [embed],

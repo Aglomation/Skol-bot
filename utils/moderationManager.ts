@@ -170,6 +170,22 @@ export function GetActiveMute(profile: HasModeration): NumberedAction | null {
 	return IsActive(state, "mute") ? state : null;
 }
 
+// timeouts the bot itself is changing right now, so guildMemberUpdate doesn't save them a second time
+const BOT_TIMEOUT_WINDOW_MS = 30 * 1000;
+const botTimeoutChanges = new Map<string, number>();
+
+/** Call before the bot changes a timeout, guildMemberUpdate then leaves it to the command */
+export function NoteBotTimeoutChange(guildId: string, userId: string): void {
+	for (const [key, time] of botTimeoutChanges) {
+		if (Date.now() - time > BOT_TIMEOUT_WINDOW_MS) botTimeoutChanges.delete(key);
+	}
+	botTimeoutChanges.set(`${guildId}:${userId}`, Date.now());
+}
+
+export function IsBotTimeoutChange(guildId: string, userId: string): boolean {
+	return Date.now() - (botTimeoutChanges.get(`${guildId}:${userId}`) ?? 0) < BOT_TIMEOUT_WINDOW_MS;
+}
+
 /**
  * The softban they currently have, null if they arent banned
  */

@@ -1,8 +1,10 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags, PermissionFlagsBits } from "discord.js";
+import { Fail, Ok, Warn } from "../../../utils/embeds.js";
 import { ExplainError } from "../../../utils/errorText.js";
 import { SendLog } from "../../../utils/logChannel.js";
 import { HasPermission } from "../../../utils/permissions.js";
+import { BULK_DELETE_LIMIT_MS, FetchRecentMessages } from "../../../utils/purgeMessages.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -21,8 +23,8 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 
 	const channel = interaction.channel;
 	const botMember = interaction.guild.members.me;
-	if (!channel?.isTextBased() || channel.isDMBased() || !botMember || !channel.permissionsFor(botMember).has(PermissionFlagsBits.ManageMessages)) {
-		await interaction.editReply("I can't delete messages in this channel, I need the Manage Messages permission here.");
+	if (!channel?.isTextBased() || channel.isDMBased() || !botMember || !channel.permissionsFor(botMember).has([PermissionFlagsBits.ManageMessages, PermissionFlagsBits.ReadMessageHistory])) {
+		await interaction.editReply(Fail("I need **Manage Messages** and **Read Message History** in this channel."));
 		return;
 	}
 
@@ -30,25 +32,25 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	const user = interaction.options.getUser("user");
 
 	try {
-		const fetched = channel.messages.cache;
-		const ids = [...fetched.values()]
-			.filter((message) => !message.pinned && (!user || message.author.id === user.id))
-			.slice(0, count)
-			.map((message) => message.id);
+		// the newest first, straight from discord (the cache only has what came in since the bot started), pinned ones are left alone
+		const messages = await FetchRecentMessages(
+			channel,
+			(message) => !message.pinned && (!user || message.author.id === user.id),
+			count,
+			Date.now() - BULK_DELETE_LIMIT_MS,
+		);
 
-		if (ids.length === 0) {
-			await interaction.editReply("There are no messages to delete.");
+		if (messages.length === 0) {
+			await interaction.editReply(Warn("No messages to delete (pinned and 14+ day old ones are skipped)."));
 			return;
 		}
 
-		const deleted = await channel.bulkDelete(ids, true);
-		const skipped = ids.length - deleted.size;
+		const deleted = await channel.bulkDelete(messages.map((message) => message.id), true);
+		const from = user ? ` from <@${user.id}>` : "";
 
-		await interaction.editReply(
-			`Deleted ${deleted.size} message${deleted.size === 1 ? "" : "s"}${user ? ` from <@${user.id}>` : ""}.${skipped > 0 ? `\n${skipped} were older than 14 days, Discord doesn't allow deleting those in bulk.` : ""}\nPinned messages are never deleted.`,
-		);
-		await SendLog(interaction.client, interaction.guild.id, `<@${interaction.user.id}> deleted ${deleted.size} messages${user ? ` from <@${user.id}>` : ""} in <#${channel.id}>.`);
+		await interaction.editReply(Ok(`Deleted **${deleted.size}** message${deleted.size === 1 ? "" : "s"}${from}.`));
+		await SendLog(interaction.client, interaction.guild.id, `<@${interaction.user.id}> deleted ${deleted.size} message${deleted.size === 1 ? "" : "s"}${from} in <#${channel.id}>.`);
 	} catch (error) {
-		await interaction.editReply(`I couldn't delete the messages: ${ExplainError(error)}`);
+		await interaction.editReply(Fail(`Couldn't delete the messages: ${ExplainError(error)}`));
 	}
 }

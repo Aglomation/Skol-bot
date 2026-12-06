@@ -1,9 +1,11 @@
 import { randomInt } from "node:crypto";
 import type { Client, CommandInteraction, Guild, GuildMember, GuildTextBasedChannel } from "discord.js";
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, DiscordAPIError, EmbedBuilder, PermissionFlagsBits, RESTJSONErrorCodes } from "discord.js";
+import { COLORS, Fail, Info } from "../utils/embeds.js";
 import { CreateJsonStore } from "../utils/jsonStore.js";
 import { SendLog } from "../utils/logChannel.js";
 import { HasPermission } from "../utils/permissions.js";
+import { DiscordTime } from "../utils/format.js";
 
 // People enter a giveaway by pressing the button on its message, the button shows how many have entered
 // Discord doesn't keep a list of who pressed a button, so the ids of the people are saved in cache/giveaways.json together with what is needed
@@ -16,7 +18,7 @@ const MAX_ENTRIES_IN_EMBED = 4000; // an embed takes 4096 characters, a longer l
 const MAX_ATTEMPTS = 5; // tries to end a giveaway before giving up on it
 const FILE = "./cache/giveaways.json";
 
-const COLOR_ACTIVE = 0xf1c40f;
+export const COLOR_ACTIVE = COLORS.warning;
 const COLOR_ENDED = 0x95a5a6;
 
 export type Giveaway = {
@@ -97,11 +99,15 @@ export async function GetGiveawayChoices(guildId: string, kind: "active" | "ende
 }
 
 /**
- * The host and the admins can look at who entered, and end or reroll a giveaway
+ * The host and the admins can look at who entered, and end, extend, reroll or cancel a giveaway
  * Needs a deferred reply, it answers when the person isn't allowed
+ * @param action What they tried, for the answer ("end", "reroll"...)
  */
-export async function CanManageGiveaway(interaction: CommandInteraction, giveaway: Giveaway): Promise<boolean> {
-	return interaction.user.id === giveaway.ownerId || (await HasPermission(interaction, PermissionFlagsBits.Administrator));
+export async function CanManageGiveaway(interaction: CommandInteraction, giveaway: Giveaway, action = "manage"): Promise<boolean> {
+	if (interaction.user.id === giveaway.ownerId) return true;
+	if (await HasPermission(interaction, PermissionFlagsBits.Administrator)) return true;
+	await interaction.editReply(Fail(`Only the host and the admins can ${action} this giveaway.`));
+	return false;
 }
 
 function LeftText(ms: number): string {
@@ -113,7 +119,6 @@ function LeftText(ms: number): string {
 }
 
 const Mentions = (ids: string[]): string => ids.map((id) => `<@${id}>`).join(", ");
-const Stamp = (ms: number, style: "R" | "f"): string => `<t:${Math.floor(ms / 1000)}:${style}>`;
 
 /**
  * The message of a giveaway, the same function makes it when it starts and when it has ended
@@ -123,12 +128,12 @@ export function BuildGiveawayMessage(giveaway: Giveaway) {
 		? [
 				"Press the button to enter, press it again to leave.",
 				"",
-				`**Ends:** ${Stamp(giveaway.endsAt, "R")} (${Stamp(giveaway.endsAt, "f")})`,
+				`**Ends:** ${DiscordTime(giveaway.endsAt, "R")} (${DiscordTime(giveaway.endsAt, "f")})`,
 				`**Hosted by:** <@${giveaway.ownerId}>`,
 				`**Winners:** ${giveaway.winnerCount}`,
 			]
 		: [
-				`**Ended:** ${Stamp(giveaway.endedAt ?? giveaway.endsAt, "R")}`,
+				`**Ended:** ${DiscordTime(giveaway.endedAt ?? giveaway.endsAt, "R")}`,
 				`**Winners:** ${giveaway.winnerIds.length > 0 ? Mentions(giveaway.winnerIds) : "Nobody, there were no valid entries"}`,
 				`**Entries:** ${giveaway.entrants.length}`,
 				`**Hosted by:** <@${giveaway.ownerId}>`,
@@ -166,12 +171,13 @@ export function BuildGiveawayMessage(giveaway: Giveaway) {
  * A list that is too long for an embed is sent as a file with the ids
  */
 export function BuildEntriesReply(giveaway: Giveaway) {
-	if (giveaway.entrants.length === 0) return { content: "Nobody has entered this giveaway." };
+	if (giveaway.entrants.length === 0) return Info("Nobody has entered this giveaway yet.");
 
 	const mentions = Mentions(giveaway.entrants);
 	if (mentions.length > MAX_ENTRIES_IN_EMBED) {
 		return {
-			content: `${giveaway.entrants.length} people entered, that is too many for a message so here are their ids as a file:`,
+			content: "",
+			embeds: Info(`${giveaway.entrants.length} people entered, too many for a message, so their ids are in the file.`).embeds,
 			files: [new AttachmentBuilder(Buffer.from(giveaway.entrants.join("\n")), { name: "entries.txt" })],
 		};
 	}
@@ -179,7 +185,7 @@ export function BuildEntriesReply(giveaway: Giveaway) {
 	return {
 		embeds: [
 			new EmbedBuilder()
-				.setTitle(`Entries for ${giveaway.prize.slice(0, 200)}`)
+				.setTitle(`🎉 Entries for ${giveaway.prize.slice(0, 200)}`)
 				.setDescription(mentions)
 				.setFooter({ text: `${giveaway.entrants.length} entered` })
 				.setColor(IsActive(giveaway) ? COLOR_ACTIVE : COLOR_ENDED),
@@ -215,8 +221,10 @@ type EntryResult = { state: "entered" | "left" } | { state: "blocked"; reason: s
 export async function ToggleGiveawayEntry(giveaway: Giveaway, member: GuildMember, now = Date.now()): Promise<EntryResult> {
 	if (!IsActive(giveaway)) return { state: "blocked", reason: "This giveaway has ended." };
 	// the time is up, the winners are drawn by the next check (at most 15 seconds later)
-	if (now >= giveaway.endsAt) return { state: "blocked", reason: "This giveaway is over, the winners are drawn in a moment." };
-	if (giveaway.roleId && !member.roles.cache.has(giveaway.roleId)) return { state: "blocked", reason: `Only members with <@&${giveaway.roleId}> can enter this giveaway.` };
+	if (now >= giveaway.endsAt) return { state: "blocked", reason: "This giveaway is over, winners are drawn in a moment." };
+	if (giveaway.roleId && !member.roles.cache.has(giveaway.roleId)) return { state: "blocked", reason: `Only members with <@&${giveaway.roleId}> can enter.` };
+	// the host is never drawn, so entering would only make the count wrong
+	if (member.id === giveaway.ownerId) return { state: "blocked", reason: "You started this giveaway, so you can't enter it." };
 
 	// everything up to the save happens without waiting, so two presses at the same moment can't both think they were first
 	const entered = giveaway.entrants.includes(member.id);

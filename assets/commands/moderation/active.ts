@@ -1,8 +1,9 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { EmbedBuilder, MessageFlags, PermissionFlagsBits } from "discord.js";
+import { Info } from "../../../utils/embeds.js";
 import { GetActiveBan, GetActiveMute, GetModProfiles } from "../../../utils/moderationManager.js";
 import { HasPermission } from "../../../utils/permissions.js";
-import { MakePages, SendPages, Time } from "./shared.js";
+import { MakePages, SendPages, Time, TYPE_INFO } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -40,7 +41,7 @@ export default async function command(
 	}
 
 	if (lines.length === 0) {
-		await interaction.editReply("Nobody is muted or banned right now.");
+		await interaction.editReply(Info("Nobody is muted or banned right now."));
 		return;
 	}
 
@@ -50,9 +51,9 @@ export default async function command(
 
 	await SendPages(interaction, pages, (text, page, total) =>
 		new EmbedBuilder()
-			.setTitle("Active mutes and bans")
+			.setTitle("🔒 Active mutes and bans")
 			.setDescription(text)
-			.setColor(0xE67E22)
-			.setFooter({ text: `Page ${page + 1}/${total} • ${lines.length} active • based on the bot's history, not discord` }),
+			.setColor(TYPE_INFO.mute.color)
+			.setFooter({ text: `Page ${page + 1}/${total} • ${lines.length} active • from the bot's history` }),
 	);
 }

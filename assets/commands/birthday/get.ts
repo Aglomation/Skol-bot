@@ -1,6 +1,7 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder, User } from "discord.js";
+import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { EmbedBuilder, MessageFlags } from "discord.js";
-import { FormatBirthday } from "../../../features/birthdays.js";
+import { BIRTHDAY_COLOR, FormatBirthday, SET_YOURS_FOOTER } from "../../../features/birthdays.js";
+import { Warn } from "../../../utils/embeds.js";
 import { GetDisplayName } from "../../../utils/memberUtils.js";
 import { GetProfile } from "../../../utils/profileManager.js";
 
@@ -22,7 +23,7 @@ export default async function get(
 	interaction: ChatInputCommandInteraction,
 ) {
 	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-	const user = interaction.options.getUser("user") || interaction.user as User;
+	const user = interaction.options.getUser("user") || interaction.user;
 	const profile = await GetProfile(
 		user.id,
 		interaction.guild?.id as string
@@ -32,9 +33,7 @@ export default async function get(
 
 	// 0 is a real date (1970-01-01)
 	if (birthday == null) {
-		await interaction.editReply({
-			content: "That user hasn't set their birthday yet.",
-		});
+		await interaction.editReply(Warn("That user hasn't set their birthday yet."));
 		return;
 	}
 
@@ -42,11 +41,11 @@ export default async function get(
 	const name = GetDisplayName(interaction.guild, user.id) ?? user.displayName;
 
 	const embed = new EmbedBuilder()
-		.setTitle(`${name}'s Birthday`)
-		.setDescription(`${name}'s birthday is set to ${FormatBirthday(birthday)}`)
+		.setTitle(`🎂 ${name}'s birthday`)
+		.setDescription(`**${FormatBirthday(birthday)}**`)
 		.setThumbnail(user.displayAvatarURL())
-		.setColor("Aqua")
-		.setFooter({ text: `Use /birthday set to set your birthday!` });
+		.setColor(BIRTHDAY_COLOR)
+		.setFooter({ text: SET_YOURS_FOOTER });
 
 	await interaction.editReply({
 		embeds: [embed]

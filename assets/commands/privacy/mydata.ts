@@ -3,10 +3,14 @@ import type {
     SlashCommandSubcommandBuilder,
 } from "discord.js";
 
-import { AttachmentBuilder, MessageFlags } from "discord.js";
+import { AttachmentBuilder, EmbedBuilder, MessageFlags } from "discord.js";
 import { GetGiveawaysEnteredBy, GetGiveawaysWonBy } from "../../../features/giveaway.js";
 import { GetSessions } from "../../../features/lfg.js";
-import { GetProfile } from "../../../utils/profileManager.js";
+import { GetListenerData } from "../../../features/radio/listeners.js";
+import { GetReminders } from "../../../features/reminders.js";
+import { GetDeadlines } from "../../../features/deadlines.js";
+import { COLORS, Fail, Info } from "../../../utils/embeds.js";
+import { GetProfileStrict } from "../../../utils/profileManager.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
     subcommand
@@ -17,7 +21,7 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 const MAX_INLINE_LENGTH = 1800;
 
 // what the person can ask an admin for, it is not in the bot's database or files
-const NOT_INCLUDED = "\n-# Not in here: notes written by the staff, tickets and the staff's log channels. Contact an admin if you want a copy of those.";
+const NOT_INCLUDED = "\n-# Not in here: notes written by the staff, tickets and the staff's log channels. Open a ticket if you want a copy of those.";
 
 /** How the person is in a game session */
 function RoleInSession(session: { hostId: string; going: string[]; maybe: string[] }, userId: string): string {
@@ -38,11 +42,12 @@ function HideStaffNotes(profile: UserProfile) {
 }
 
 /**
- * Everything the bot has saved about a person: the profile in the database, and what is in the files (game sessions, giveaways)
+ * Everything the bot has saved about a person: the profile in the database, and what is in the files (game sessions, giveaways, reminders, radio)
  * @returns null if there is nothing
  */
 async function CollectMemberData(guildId: string, userId: string) {
-    const profile = await GetProfile(userId, guildId);
+    // throws if the database fails, an outage must not look like "no data"
+    const profile = await GetProfileStrict(userId, guildId);
 
     // the sign-ups for game sessions are not in the database, they are in a file
     const lfgSessions = (await GetSessions(guildId))
@@ -66,33 +71,59 @@ async function CollectMemberData(guildId: string, userId: string) {
         endsAt: giveaway.endsAt,
     }));
 
-    if (!profile && lfgSessions.length === 0 && giveawaysWon.length === 0 && giveawaysEntered.length === 0) return null;
+    // reminders are in a file until they are sent
+    const reminders = (await GetReminders(guildId, userId)).map((reminder) => ({
+        text: reminder.text,
+        dueAt: reminder.dueAt,
+    }));
+
+    // deadlines are in a file until a day after they passed
+    const deadlines = (await GetDeadlines(guildId, userId)).map((deadline) => ({
+        text: deadline.text,
+        dueAt: deadline.dueAt,
+    }));
+
+    // favourite stations and where you stopped in documentaries
+    const radio = await GetListenerData(guildId, userId);
+
+    if (!profile && lfgSessions.length === 0 && giveawaysWon.length === 0 && giveawaysEntered.length === 0 && reminders.length === 0 && deadlines.length === 0 && !radio) return null;
 
     return {
         ...(profile ? HideStaffNotes(profile) : {}),
         lfgSessions,
         giveawaysWon,
         giveawaysEntered,
+        reminders,
+        deadlines,
+        radio,
     };
 }
 
 export default async function command(interaction: ChatInputCommandInteraction) {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-    const data = await CollectMemberData(interaction.guild?.id as string, interaction.user.id);
+    const data = await CollectMemberData(interaction.guild?.id as string, interaction.user.id).catch(() => undefined);
+    if (data === undefined) {
+        await interaction.editReply(Fail("Couldn't read your data right now, try again in a moment."));
+        return;
+    }
     if (!data) {
-        await interaction.editReply({ content: "No data found for your user ID." });
+        await interaction.editReply(Info("I have no data saved about you."));
         return;
     }
 
     const json = JSON.stringify(data, null, 2);
     if (json.length > MAX_INLINE_LENGTH) {
         await interaction.editReply({
-            content: `Your raw data is too long for a message, here it is as a file:${NOT_INCLUDED}`,
+            ...Info(`Your data is too long for a message, so it's in the file.${NOT_INCLUDED}`, "📄 Your data"),
             files: [new AttachmentBuilder(Buffer.from(json), { name: "mydata.json" })],
         });
         return;
     }
 
-    await interaction.editReply({ content: `Your raw data:\n\`\`\`json\n${json}\n\`\`\`${NOT_INCLUDED}` });
+    const embed = new EmbedBuilder()
+        .setTitle("📄 Your data")
+        .setColor(COLORS.info)
+        .setDescription(`\`\`\`json\n${json}\n\`\`\`${NOT_INCLUDED}`);
+    await interaction.editReply({ content: "", embeds: [embed] });
 }

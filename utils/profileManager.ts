@@ -2,6 +2,7 @@ import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { userProfileTable } from "../db/schema.js";
 import { SafeError } from "./errorText.js";
+import { GetActiveBan } from "./moderationManager.js";
 
 // What UpdateProfile returns, null means it saved
 export const PROFILE_DUPLICATE = 1; // a unique value (email or verify code) is already used by someone else
@@ -128,11 +129,20 @@ export async function FindAllNonNullKeys(
  * Deletes a users personal data (email, verify code, birthday)
  * The moderation history is kept as the privacy policy allows, so the row stays if there is any
  * Profiles without moderation history are deleted completely
+ * While a ban is active the email stays, otherwise a banned user could verify a new account with the same email
  * Throws if the database fails, so nobody is told their data is gone when it isnt
  * @returns true if the moderation history was kept
  */
 export async function DeletePersonalData(userId: string, serverId: string): Promise<boolean> {
 	const isTheirs = and(eq(userProfileTable.discordId, userId), eq(userProfileTable.serverId, serverId));
+
+	// a ban is kept in the history, so this profile is never deleted completely
+	if (GetActiveBan(await GetProfileStrict(userId, serverId))) {
+		await db.update(userProfileTable)
+			.set({ verifycode: null, birthday: null })
+			.where(isTheirs);
+		return true;
+	}
 
 	// one query that only deletes a profile with an empty history, so a case that is added at the same moment can't be deleted with it
 	const deleted = await db.delete(userProfileTable)

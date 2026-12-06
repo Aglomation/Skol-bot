@@ -1,5 +1,6 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { EmbedBuilder, MessageFlags, PermissionFlagsBits } from "discord.js";
+import { COLORS, Info } from "../../../utils/embeds.js";
 import type { ModAction, ModActionType } from "../../../utils/moderationManager.js";
 import { FlattenActions, GetActiveBan, GetActiveMute, GetModProfiles } from "../../../utils/moderationManager.js";
 import { HasPermission } from "../../../utils/permissions.js";
@@ -82,7 +83,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	const entries = FlattenActions(profiles).filter((entry) => !entry.action.voided);
 
 	if (entries.length === 0) {
-		await interaction.editReply("There is no moderation history yet.");
+		await interaction.editReply(Info("There is no moderation history yet."));
 		return;
 	}
 
@@ -94,7 +95,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		.join("\n");
 
 	const embed = new EmbedBuilder()
-		.setTitle(`Moderation stats (last ${days} days)`)
+		.setTitle(`📊 Moderation stats (last ${days} days)`)
 		.addFields(
 			{ name: "Actions", value: actionLines },
 			{ name: "Active right now", value: `🔇 ${active.muted} muted\n🔨 ${active.banned} banned`, inline: true },
@@ -102,7 +103,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 			{ name: "Most active moderators", value: TopList(moderators) },
 			{ name: "Most actioned users", value: TopList(users) },
 		)
-		.setColor(0x5865f2)
+		.setColor(COLORS.info)
 		.setTimestamp();
 
 	await interaction.editReply({ embeds: [embed] });

@@ -1,8 +1,10 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { PermissionFlagsBits } from "discord.js";
+import { COLORS, Fail, Ok, Warn } from "../../../utils/embeds.js";
+import { ExplainError } from "../../../utils/errorText.js";
 import { SendLog } from "../../../utils/logChannel.js";
 import { CheckHierarchy } from "../../../utils/permissions.js";
-import { CaseLabel, RecordCase, SendDirectMessage, SERVER_INVITE, StartModRequest } from "./shared.js";
+import { CaseLabel, ModDm, RecordCase, SendDirectMessage, SERVER_INVITE, StartModRequest } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -31,18 +33,18 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 
 	const { member, user, guild, reason } = request;
 	if (!member) {
-		await interaction.editReply("User is not in this server.");
+		await interaction.editReply(Fail("They aren't in this server."));
 		return;
 	}
 
 	const hierarchyError = CheckHierarchy(request.moderator, member);
 	if (hierarchyError) {
-		await interaction.editReply(hierarchyError);
+		await interaction.editReply(Fail(hierarchyError));
 		return;
 	}
 
 	if (!member.kickable) {
-		await interaction.editReply("I cannot kick this user. Their role is higher than or equal to my highest role, or they are the server owner.");
+		await interaction.editReply(Fail("I can't kick them, their role is above mine or they own the server."));
 		return;
 	}
 
@@ -50,10 +52,10 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		// the dm has to come first, after the kick we share no server with them
 		const dmSent = await SendDirectMessage(
 			user,
-			`## You have been kicked from ${guild.name}\n` +
-				`**Reason:** ${reason}\n\n` +
-				`You can join the server again: ${SERVER_INVITE}\n` +
-				`If you think this is a mistake, reply to this message and the staff team will see it.`,
+			ModDm(COLORS.error, `👢 Kicked from ${guild.name}`, [
+				{ name: "Reason", value: reason },
+				{ name: "Rejoin", value: SERVER_INVITE },
+			]),
 		);
 
 		await member.kick(`Kicked by ${interaction.user.tag} for the reason: ${reason}`);
@@ -62,12 +64,14 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		const caseNumber = await RecordCase(request, "kick", { dmSent });
 
 		await interaction.editReply(
-			`**${user.tag}** has been kicked. (${CaseLabel(caseNumber)})` +
-				(caseNumber === null ? "\nI couldn't save the kick in the database, so it is not in their history." : ""),
+			(caseNumber === null ? Warn : Ok)(
+				`**${user.tag}** was kicked. (${CaseLabel(caseNumber)})` +
+					(caseNumber === null ? "\nCouldn't save it, so it's not in their history." : ""),
+			),
 		);
 		await SendLog(interaction.client, guild.id, `${interaction.user.tag} has kicked <@${user.id}> for the reason: ${reason} (${CaseLabel(caseNumber)})`);
 	} catch (error) {
 		console.error(error);
-		await interaction.editReply(`I couldn't kick that user: ${error instanceof Error ? error.message : String(error)}`);
+		await interaction.editReply(Fail(`Couldn't kick them: ${ExplainError(error)}`));
 	}
 }

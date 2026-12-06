@@ -1,6 +1,7 @@
 import type { ChatInputCommandInteraction, GuildMember, SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags } from "discord.js";
 import { BuildColorPicker, GetColorRoles, GetCurrentColor } from "../../../features/colorRoles.js";
+import { Fail, Warn } from "../../../utils/embeds.js";
 import { IsVerified } from "../../../utils/permissions.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -12,13 +13,13 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 
 	const member = interaction.member as GuildMember;
 	if (!(await IsVerified(member))) {
-		await interaction.editReply("Du måste vara verifierad för att använda det här kommandot.");
+		await interaction.editReply(Fail("Du måste verifiera dig först, tryck på verify-knappen."));
 		return;
 	}
 
 	const colors = GetColorRoles(interaction.guild);
 	if (!colors) {
-		await interaction.editReply("Det finns inga färgroller på servern ännu.");
+		await interaction.editReply(Warn("Det finns inga färgroller ännu."));
 		return;
 	}
 

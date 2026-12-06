@@ -2,6 +2,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { ChatInputCommandInteraction } from "discord.js";
 import { MessageFlags } from "discord.js";
+import { Fail } from "./embeds.js";
 import { SafeError } from "./errorText.js";
 
 /**
@@ -15,10 +16,7 @@ export async function RunSubcommand(
 	interaction: ChatInputCommandInteraction
 ): Promise<void> {
 	if (!interaction.guild) {
-		await interaction.reply({
-			content: "This command can only be used in a server.",
-			flags: MessageFlags.Ephemeral,
-		});
+		await interaction.reply({ ...Fail("This command only works in a server."), flags: MessageFlags.Ephemeral });
 		return;
 	}
 
@@ -37,22 +35,22 @@ export async function RunSubcommand(
 		const handler = imported?.default;
 
 		if (typeof handler !== "function") {
-			await Reply(interaction, `Unknown or invalid subcommand: ${name}`);
+			await Reply(interaction, `Unknown subcommand: **${name}**`);
 			return;
 		}
 
 		await handler(interaction);
 	} catch (err) {
 		console.error(`[Error] Running subcommand ${name}:`, SafeError(err));
-		await Reply(interaction, `Error running subcommand: ${name}`);
+		await Reply(interaction, "Something went wrong, try again.");
 	}
 }
 
 // the handler might already have deferred, then reply() would throw
-async function Reply(interaction: ChatInputCommandInteraction, content: string): Promise<void> {
+async function Reply(interaction: ChatInputCommandInteraction, text: string): Promise<void> {
 	if (interaction.replied || interaction.deferred) {
-		await interaction.editReply({ content }).catch(() => null);
+		await interaction.editReply(Fail(text)).catch(() => null);
 		return;
 	}
-	await interaction.reply({ content, flags: MessageFlags.Ephemeral }).catch(() => null);
+	await interaction.reply({ ...Fail(text), flags: MessageFlags.Ephemeral }).catch(() => null);
 }

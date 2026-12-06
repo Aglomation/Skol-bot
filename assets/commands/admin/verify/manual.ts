@@ -1,7 +1,8 @@
-import type { ChatInputCommandInteraction, GuildMember, SlashCommandSubcommandBuilder, User } from "discord.js";
+import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder, User } from "discord.js";
 import { MessageFlags, PermissionFlagsBits } from "discord.js";
-import { IsEmail, IsTeacherEmail } from "../../../../features/emails.js";
-import { CompleteVerification } from "../../../../features/verify/flow.js";
+import { IsEmail } from "../../../../features/emails.js";
+import { CompleteVerification, RemoveVerifiedRoles } from "../../../../features/verify/flow.js";
+import { Fail, Ok, Warn } from "../../../../utils/embeds.js";
 import { SendLog } from "../../../../utils/logChannel.js";
 import { HasPermission } from "../../../../utils/permissions.js";
 import { FindByValue, PROFILE_DUPLICATE, UpdateProfile } from "../../../../utils/profileManager.js";
@@ -31,17 +32,16 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 
 /**
  * Why an admin can't verify someone with this email, null if they can
- * The teacher role comes from the email and a typed email isn't checked by the form, so only an admin can use a teacher email
- * (it also can't be saved without the role, the verify button would hand the role out later)
+ * Any email works (alumni don't have a school one), a teacher email gives the teacher role like the form does
  */
 function FindEmailProblem(email: string): string | null {
     // a + makes an alias of another address, the same mailbox could get a second account
     if (email.includes("+")) {
-        return "Emails with a + in them are not allowed, they are aliases of another address. Use the address without it.";
+        return "Emails with a + are aliases of another address, use it without the +.";
     }
 
     // alumni can have any email, but it has to be one
-    if (!IsEmail(email)) return "That doesn't look like an email address.";
+    if (!IsEmail(email)) return "That isn't an email address.";
 
     return null;
 }
@@ -57,25 +57,31 @@ async function FreeUpEmail(interaction: ChatInputCommandInteraction, guildId: st
     if (!existingProfile || isSameUser) return true;
 
     if (existingProfile.serverId !== guildId) {
-        await interaction.editReply("This email is already in use by another account. On a different server, please contact Mumin.");
+        await interaction.editReply(Fail("That email is used by an account on another server, contact Mumin."));
         return false;
     }
 
     if (!force) {
-        await interaction.editReply({
-            content: "This email is already associated with another account. Use the force option to override.",
-        });
+        await interaction.editReply(Warn("That email is used by another account. Use `force` to take it over."));
         return false;
     }
 
     // the profile has to be found by the discord id and server, the id of the profile row is something else
     const cleared = await UpdateProfile(existingProfile.discordId, existingProfile.serverId, { email: null });
     if (cleared !== null) {
-        await interaction.editReply("I couldn't clear the email from the other account, nothing was changed.");
+        await interaction.editReply(Fail("Couldn't clear the email from the other account, nothing changed."));
         return false;
     }
 
-    await SendLog(interaction.client, guildId, `<@${interaction.user.id}> removed the email of <@${existingProfile.discordId}> to verify <@${user.id}> with it.`);
+    // the other account isn't verified anymore, so it doesn't keep the roles either
+    const oldMember = await interaction.guild?.members.fetch(existingProfile.discordId).catch(() => null);
+    const rolesRemoved = oldMember ? await RemoveVerifiedRoles(oldMember) : true;
+    await SendLog(
+        interaction.client,
+        guildId,
+        `<@${interaction.user.id}> removed the email of <@${existingProfile.discordId}> to verify <@${user.id}> with it.` +
+            (rolesRemoved ? "" : " Their verified roles couldn't be removed, do it by hand."),
+    );
     return true;
 }
 
@@ -96,7 +102,7 @@ export default async function command(
 
     const problem = FindEmailProblem(email);
     if (problem) {
-        await interaction.editReply(problem);
+        await interaction.editReply(Fail(problem));
         return;
     }
 
@@ -104,11 +110,11 @@ export default async function command(
 
     const saved = await UpdateProfile(user.id, guild.id, { email });
     if (saved === PROFILE_DUPLICATE) {
-        await interaction.editReply("That email is still in use by another account, nothing was changed.");
+        await interaction.editReply(Fail("That email is still used by another account, nothing changed."));
         return;
     }
     if (saved !== null) {
-        await interaction.editReply("I couldn't save the email, check the console.");
+        await interaction.editReply(Fail("Couldn't save the email, check the console."));
         return;
     }
 
@@ -116,14 +122,20 @@ export default async function command(
     const member = await guild.members.fetch(user.id).catch(() => null);
     const completed = member ? await CompleteVerification(member, email) : false;
 
-    let content = "The email was saved, but they aren't in the server so no roles were given.";
+    let reply = Warn("Email saved, but they aren't in the server so no roles were given.");
     if (member && completed) {
-        content = "User manually verified.";
+        reply = Ok(`**${user.tag}** is verified.`);
     } else if (member) {
-        content = "The email was saved, but I couldn't give the roles (check that my role is above them). They can press the verify button to get them.";
+        reply = Warn("Email saved, but I couldn't give the roles. Move my role above the verified role and run this again.");
     }
 
-    await interaction.editReply({ content });
+    await interaction.editReply(reply);
 
-    await SendLog(interaction.client, guild.id, `<@${user.id}> has been manually verified by <@${interaction.user.id}>.`);
+    await SendLog(
+        interaction.client,
+        guild.id,
+        completed
+            ? `<@${user.id}> has been manually verified by <@${interaction.user.id}>.`
+            : `<@${interaction.user.id}> saved an email for <@${user.id}>, but no roles were given.`,
+    );
 }

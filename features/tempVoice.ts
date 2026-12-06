@@ -1,13 +1,29 @@
 import type { Client, GuildBasedChannel, GuildMember, VoiceChannel } from "discord.js";
 import { ChannelType, OverwriteType, PermissionFlagsBits } from "discord.js";
 import { GetServerConfig } from "../utils/configManager.js";
+import { Notice } from "../utils/embeds.js";
+import { CreateJsonStore } from "../utils/jsonStore.js";
+import { NoteRename, RenameBlockedUntil } from "../utils/renameLimit.js";
 
 // Who made which temporary channel, so an operator can't take it from them
-// This is only in memory, after a restart the owner of the older channels isn't known and that check is skipped
+// Kept in memory so the checks don't wait, and in a file so a restart doesn't forget them
 const owners = new Map<string, string>();
+const ownerStore = CreateJsonStore<Record<string, string>>("./cache/tempvcOwners.json", () => ({}));
+
+function SaveOwners(): void {
+	ownerStore
+		.Get()
+		.then((saved) => {
+			for (const key of Object.keys(saved)) delete saved[key];
+			Object.assign(saved, Object.fromEntries(owners));
+			return ownerStore.Save();
+		})
+		.catch(() => null);
+}
 
 export function SetTempOwner(channelId: string, userId: string): void {
 	owners.set(channelId, userId);
+	SaveOwners();
 }
 
 export function GetTempOwner(channelId: string): string | null {
@@ -15,7 +31,7 @@ export function GetTempOwner(channelId: string): string | null {
 }
 
 export function ForgetTempChannel(channelId: string): void {
-	owners.delete(channelId);
+	if (owners.delete(channelId)) SaveOwners();
 }
 
 /**
@@ -51,8 +67,14 @@ export async function HandOverTempChannel(channel: VoiceChannel, leaver: GuildMe
 		await channel.permissionOverwrites.edit(leaver.id, { MoveMembers: null });
 		SetTempOwner(channel.id, next.id);
 
-		if (channel.name === `${leaver.displayName.slice(0, 90)}'s VC`) await channel.setName(`${next.displayName.slice(0, 90)}'s VC`);
-		await channel.send({ content: `<@${next.id}> is now the owner of this channel.`, allowedMentions: { users: [next.id] } }).catch(() => null);
+		// skipped when discord's rename limit is used up, it would hold up the hand-over for minutes
+		if (channel.name === `${leaver.displayName.slice(0, 90)}'s VC` && !RenameBlockedUntil(channel.id)) {
+			await channel.setName(`${next.displayName.slice(0, 90)}'s VC`);
+			NoteRename(channel.id);
+		}
+		await channel
+			.send({ content: `<@${next.id}>`, embeds: [Notice("info", "👑 You now own this channel.")], allowedMentions: { users: [next.id] } })
+			.catch(() => null);
 		return next;
 	} catch (error) {
 		console.error("Could not hand over a temporary channel:", error);
@@ -85,6 +107,12 @@ export function CanCreateTempChannel(userId: string): boolean {
  * Deletes the empty temporary channels, for the ones that were left behind when the bot was off
  */
 export async function SweepTempChannels(client: Client): Promise<void> {
+	// the owners from before the restart, for the channels that still exist
+	for (const [channelId, userId] of Object.entries(await ownerStore.Get())) {
+		if (!owners.has(channelId) && client.channels.cache.has(channelId)) owners.set(channelId, userId);
+	}
+	SaveOwners();
+
 	for (const guild of client.guilds.cache.values()) {
 		const mainChannelId = await GetServerConfig(guild.id, "tempVcMainChannel");
 		const categoryId = await GetServerConfig(guild.id, "tempvcCategory");

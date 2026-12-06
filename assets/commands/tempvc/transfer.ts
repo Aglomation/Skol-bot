@@ -1,6 +1,7 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags } from "discord.js";
 import { GetTempOwner, SetTempOwner } from "../../../features/tempVoice.js";
+import { Fail, Notice, Ok, Warn } from "../../../utils/embeds.js";
 import { ExplainError } from "../../../utils/errorText.js";
 import { GetTempChannel, WithChannelOption } from "./shared.js";
 
@@ -21,17 +22,17 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 
 	const user = interaction.options.getUser("user", true);
 	if (user.bot || user.id === interaction.user.id) {
-		await interaction.editReply({ content: "Invalid user. Please provide a valid user." });
+		await interaction.editReply(Fail(user.bot ? "A bot can't own a channel." : "Pick someone else, not yourself."));
 		return;
 	}
 
 	const owner = GetTempOwner(channel.id);
 	if (owner && owner !== interaction.user.id) {
-		await interaction.editReply({ content: "Only the owner can give the channel away." });
+		await interaction.editReply(Fail("Only the owner can give the channel away."));
 		return;
 	}
 	if (!channel.members.has(user.id)) {
-		await interaction.editReply({ content: "They have to be in the channel." });
+		await interaction.editReply(Warn("They have to be in the channel."));
 		return;
 	}
 
@@ -45,11 +46,11 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		await channel.permissionOverwrites.edit(interaction.user.id, { MoveMembers: null });
 		SetTempOwner(channel.id, user.id);
 
-		await interaction.editReply({ content: `**<#${channel.id}>** now belongs to <@${user.id}>.` });
+		await interaction.editReply(Ok(`👑 <#${channel.id}> now belongs to <@${user.id}>`));
 		await channel
-			.send({ content: `<@${user.id}> is now the owner of this channel.`, allowedMentions: { users: [user.id] } })
+			.send({ content: `<@${user.id}>`, embeds: [Notice("info", "👑 You now own this channel.")], allowedMentions: { users: [user.id] } })
 			.catch(() => null);
 	} catch (error) {
-		await interaction.editReply({ content: `I couldn't transfer the channel: ${ExplainError(error)}` });
+		await interaction.editReply(Fail(`Couldn't transfer the channel: ${ExplainError(error)}`));
 	}
 }

@@ -1,6 +1,8 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { PermissionFlagsBits } from "discord.js";
 import { ParseDuration } from "../../../utils/duration.js";
+import { COLORS, Fail, Ok, Warn } from "../../../utils/embeds.js";
+import { ExplainError } from "../../../utils/errorText.js";
 import { SendLog } from "../../../utils/logChannel.js";
 import { GetActiveBan, UntilFromDuration } from "../../../utils/moderationManager.js";
 import { CheckHierarchy } from "../../../utils/permissions.js";
@@ -13,6 +15,7 @@ import {
 	ExpiresAt,
 	FindChannelsToPurge,
 	INVALID_DURATION,
+	ModDm,
 	PurgeAndLog,
 	RecordCase,
 	SendDirectMessage,
@@ -71,13 +74,13 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 
 	const hierarchyError = request.member ? CheckHierarchy(request.moderator, request.member) : null;
 	if (hierarchyError) {
-		await interaction.editReply(hierarchyError);
+		await interaction.editReply(Fail(hierarchyError));
 		return;
 	}
 
 	const durationMs = ParseDuration(interaction.options.getString("duration") ?? "");
 	if (!durationMs) {
-		await interaction.editReply(INVALID_DURATION);
+		await interaction.editReply(Fail(INVALID_DURATION));
 		return;
 	}
 
@@ -105,10 +108,10 @@ async function ChangeExistingBan(ban: BanRequest) {
 	// the dm goes first so the case can say if it arrived
 	const dmSent = await SendDirectMessage(
 		user,
-		`## Your ban on ${guild.name} has been changed\n` +
-			`**New reason:** ${reason}\n` +
-			`**Now ends:** ${DescribeEnd(expiresAt)}\n\n` +
-			`You still can't join the server while the ban is active. If you think this is a mistake, reply to this message and the staff team will see it.`,
+		ModDm(COLORS.error, `🔨 Your ban on ${guild.name} was changed`, [
+			{ name: "New reason", value: reason },
+			{ name: "Now ends", value: DescribeEnd(expiresAt) },
+		]),
 	);
 
 	const caseNumber = await RecordCase(ban, "softban", {
@@ -116,20 +119,23 @@ async function ChangeExistingBan(ban: BanRequest) {
 		until: UntilFromDuration(durationMs),
 	});
 	if (caseNumber === null) {
-		await interaction.editReply("I couldn't save the change in the database, so the ban is the same as before. They may have gotten the dm, try again.");
+		await interaction.editReply(Fail("Couldn't save the change, the ban is unchanged. They may have gotten the DM, try again."));
 		return;
 	}
 
 	// someone with an active ban shouldn't be in the server, it happens if they joined while the bot or the database was down
 	let stillInServerNote = "";
+	let kickFailed = false;
 	if (member) {
-		stillInServerNote = await member.kick(reason).then(
-			() => "\nThey were still in the server, so I kicked them.",
-			() => "\nThey are still in the server and I couldn't kick them, do it by hand.",
-		);
+		kickFailed = await member.kick(`Banned by ${interaction.user.tag} for the reason: ${reason}`).then(() => false, () => true);
+		stillInServerNote = kickFailed
+			? "\nThey're still in the server and I couldn't kick them, do it by hand."
+			: "\nThey were still in the server, so I kicked them.";
 	}
 
-	await interaction.editReply(`User is already on the ban list. Edited their ban instead. (case #${caseNumber})${stillInServerNote}`);
+	await interaction.editReply(
+		(kickFailed ? Warn : Ok)(`**${user.tag}** was already banned, ban updated. (case #${caseNumber})${stillInServerNote}`),
+	);
 	await SendLog(interaction.client, guild.id, `${interaction.user.tag} has edited the ban of <@${user.id}>, now until: ${DescribeEndForLog(expiresAt)} for the reason: ${reason} (case #${caseNumber})`);
 }
 
@@ -142,18 +148,18 @@ async function CreateBan(ban: BanRequest) {
 
 	// not in the server is fine, it is a ban in advance and they are kicked when they join
 	if (member && !member.kickable) {
-		await interaction.editReply("I cannot ban this user. Their role is higher than or equal to my highest role, or they are the server owner.");
+		await interaction.editReply(Fail("I can't ban them, their role is above mine or they own the server."));
 		return;
 	}
 
 	try {
 		const dmSent = await SendDirectMessage(
 			user,
-			`## You have been banned from ${guild.name}\n` +
-				`**Reason:** ${reason}\n` +
-				`**Ends:** ${DescribeEnd(expiresAt)}\n\n` +
-				`You can't join the server while the ban is active. If you think this is a mistake, reply to this message and the staff team will see it.` +
-				(expiresAt ? `\nYou can rejoin when it ends: ${SERVER_INVITE}` : ""),
+			ModDm(COLORS.error, `🔨 Banned from ${guild.name}`, [
+				{ name: "Reason", value: reason },
+				{ name: "Ends", value: DescribeEnd(expiresAt) },
+				...(expiresAt ? [{ name: "Rejoin", value: `When it ends: ${SERVER_INVITE}` }] : []),
+			]),
 		);
 
 		const channelsToPurge = FindChannelsToPurge(member, purgeDurationMs);
@@ -162,20 +168,22 @@ async function CreateBan(ban: BanRequest) {
 		const caseNumber = await RecordCase(ban, "softban", { dmSent, until: UntilFromDuration(durationMs) });
 		if (caseNumber === null) {
 			// without a saved case there is no ban, they would be able to join again
-			await interaction.editReply("I couldn't save the ban in the database, so I didn't kick them. They may have gotten the ban dm, try again.");
+			await interaction.editReply(Fail("Couldn't save the ban, so I didn't kick them. They may have gotten the DM, try again."));
 			return;
 		}
 
 		// the ban is saved, so if the kick fails they are kicked the next time they join
-		const kickFailed = member ? await member.kick(reason).then(() => false, (error) => {
+		const kickFailed = member ? await member.kick(`Banned by ${interaction.user.tag} for the reason: ${reason}`).then(() => false, (error) => {
 			console.error(`Could not kick ${user.tag} after saving the ban:`, error);
 			return true;
 		}) : false;
 
 		await interaction.editReply(
-			`**${user.tag}** has been banned. (case #${caseNumber})` +
-				(member ? "" : "\nThey are not in the server, they will be kicked if they join.") +
-				(kickFailed ? "\nThe ban is saved but I couldn't kick them, do it by hand." : ""),
+			(kickFailed ? Warn : Ok)(
+				`**${user.tag}** was banned. (case #${caseNumber})` +
+					(member ? "" : `\nNot in the server, they'll be kicked if they join.${purgeDurationMs ? " No messages were deleted." : ""}`) +
+					(kickFailed ? "\nBan saved, but I couldn't kick them, do it by hand." : ""),
+			),
 		);
 		await SendLog(interaction.client, guild.id, `${interaction.user.tag} has banned <@${user.id}> until: ${DescribeEndForLog(expiresAt)} for the reason: ${reason} (case #${caseNumber})`);
 
@@ -183,7 +191,7 @@ async function CreateBan(ban: BanRequest) {
 	} catch (error) {
 		console.error(error);
 		await interaction.editReply(
-			`An error occurred while trying to ban the user. Please ensure I have the appropriate permissions and try again.\nError: ${error instanceof Error ? error.message : String(error)}`,
+			Fail(`Couldn't ban them: ${ExplainError(error)}`),
 		);
 	}
 }

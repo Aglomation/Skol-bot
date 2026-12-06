@@ -1,5 +1,6 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { EmbedBuilder, MessageFlags, PermissionFlagsBits } from "discord.js";
+import { Fail } from "../../../utils/embeds.js";
 import { HasPermission } from "../../../utils/permissions.js";
 import { GetProfile } from "../../../utils/profileManager.js";
 import { Time, TYPE_INFO } from "./shared.js";
@@ -31,7 +32,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	const action = profile?.moderation[caseNumber - 1];
 
 	if (!action) {
-		await interaction.editReply(`**${user.tag}** doesn't have a case #${caseNumber}.`);
+		await interaction.editReply(Fail(`**${user.tag}** has no case **#${caseNumber}**.`));
 		return;
 	}
 

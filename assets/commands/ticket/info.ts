@@ -1,6 +1,8 @@
-import type { ChatInputCommandInteraction, GuildMember, SlashCommandSubcommandBuilder } from "discord.js";
+import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { EmbedBuilder, MessageFlags, OverwriteType } from "discord.js";
-import { GetTicketClaimer, GetTicketForMember, GetTicketOwner, IsTicketClosed } from "../../../features/tickets.js";
+import { GetTicketClaimer, GetTicketOwner, IsTicketClosed } from "../../../features/tickets.js";
+import { COLORS } from "../../../utils/embeds.js";
+import { GetTicket } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -11,14 +13,11 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	if (!interaction.guild) return;
 	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-	const ticket = await GetTicketForMember(interaction.guild, interaction.channelId, interaction.member as GuildMember, false, true);
-	if (typeof ticket === "string") {
-		await interaction.editReply(ticket);
-		return;
-	}
+	const ticket = await GetTicket(interaction, false, true);
+	if (!ticket) return;
 
 	const ownerId = GetTicketOwner(ticket);
-	const claimerId = GetTicketClaimer(ticket);
+	const claimerId = await GetTicketClaimer(ticket);
 
 	// the people that were added with /ticket add, the staff get in through their roles
 	const added = ticket.permissionOverwrites.cache
@@ -26,8 +25,8 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		.map((overwrite) => `<@${overwrite.id}>`);
 
 	const embed = new EmbedBuilder()
-		.setTitle(`Ticket ${ticket.name}`)
-		.setColor(IsTicketClosed(ticket) ? 0xE74C3C : 0x2ECC71)
+		.setTitle(`🎫 ${ticket.name}`)
+		.setColor(IsTicketClosed(ticket) ? COLORS.error : COLORS.success)
 		.addFields(
 			{ name: "Owner", value: ownerId ? `<@${ownerId}>` : "Unknown", inline: true },
 			{ name: "Status", value: IsTicketClosed(ticket) ? "🔴 Closed" : "🟢 Open", inline: true },

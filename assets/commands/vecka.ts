@@ -1,5 +1,6 @@
 import type { ChatInputCommandInteraction } from "discord.js";
-import { MessageFlags, SlashCommandBuilder } from "discord.js";
+import { EmbedBuilder, MessageFlags, SlashCommandBuilder } from "discord.js";
+import { COLORS, Fail } from "../../utils/embeds.js";
 import { GetSwedenParts, SwedenToUtc } from "../../utils/swedenTime.js";
 
 type CalendarDate = { year: number; month: number; day: number };
@@ -120,7 +121,7 @@ const command: Command = {
 		const parsed = input ? ParseCalendarDate(input) : null;
 
 		if (input && !parsed) {
-			await interaction.reply({ content: "Use the format YYYY-MM-DD, like 2026-12-24.", flags: MessageFlags.Ephemeral });
+			await interaction.reply({ ...Fail("Use **YYYY-MM-DD**, like 2026-12-24."), flags: MessageFlags.Ephemeral });
 			return;
 		}
 
@@ -131,12 +132,17 @@ const command: Command = {
 		const holiday = GetHolidayOn(date);
 		const next = GetNextDayOff(date);
 
-		const lines = [`Week **${GetIsoWeek(date)}**: ${Day(range.start)} to ${Day(range.end)}`];
-		if (holiday) lines.push(`${parsed ? "That day is" : "Today is"} **${holiday}**.`);
-		if (next) lines.push(`Next day off: **${next.name}**, ${Day(next.date)} (<t:${Stamp(next.date, 0)}:R>)`);
-		lines.push("-# Only public holidays, school breaks are different in every municipality.");
+		const lines = [`${Day(range.start)} to ${Day(range.end)}`];
+		if (holiday) lines.push(`🎉 ${parsed ? "That day is" : "Today is"} **${holiday}**`);
+		if (next) lines.push(`🏖️ Next day off: **${next.name}**, ${Day(next.date)} (<t:${Stamp(next.date, 0)}:R>)`);
 
-		await interaction.reply({ content: lines.join("\n") });
+		const embed = new EmbedBuilder()
+			.setTitle(`📅 Week ${GetIsoWeek(date)}`)
+			.setColor(COLORS.info)
+			.setDescription(lines.join("\n"))
+			.setFooter({ text: "Public holidays only, school breaks vary by municipality" });
+
+		await interaction.reply({ embeds: [embed] });
 	},
 };
 

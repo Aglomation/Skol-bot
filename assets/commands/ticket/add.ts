@@ -1,6 +1,9 @@
-import type { ChatInputCommandInteraction, GuildMember, SlashCommandSubcommandBuilder } from "discord.js";
+import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags } from "discord.js";
-import { GetTicketForMember, IsTicketClosed } from "../../../features/tickets.js";
+import { IsTicketClosed } from "../../../features/tickets.js";
+import { Fail, Notice, Ok } from "../../../utils/embeds.js";
+import { ExplainError } from "../../../utils/errorText.js";
+import { GetTicket } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -12,16 +15,13 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	if (!interaction.guild) return;
 	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-	const ticket = await GetTicketForMember(interaction.guild, interaction.channelId, interaction.member as GuildMember, false, true);
-	if (typeof ticket === "string") {
-		await interaction.editReply(ticket);
-		return;
-	}
+	const ticket = await GetTicket(interaction, false, true);
+	if (!ticket) return;
 
 	const user = interaction.options.getUser("user", true);
 	const target = await interaction.guild.members.fetch(user.id).catch(() => null);
 	if (!target || target.user.bot) {
-		await interaction.editReply("That has to be someone in this server, and not a bot.");
+		await interaction.editReply(Fail("Pick someone in this server, not a bot."));
 		return;
 	}
 
@@ -36,13 +36,14 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		});
 	} catch (error) {
 		console.error("Could not add someone to a ticket:", error);
-		await interaction.editReply("I couldn't add them, check the console.");
+		await interaction.editReply(Fail(`Couldn't add them: ${ExplainError(error)}`));
 		return;
 	}
 
-	await interaction.editReply(`<@${target.id}> has been added to the ticket.`);
+	await interaction.editReply(Ok(`➕ Added <@${target.id}>`));
 	await ticket.send({
-		content: `<@${target.id}> was added to the ticket by <@${interaction.user.id}>.`,
+		content: `<@${target.id}>`,
+		embeds: [Notice("info", `➕ <@${target.id}> was added by <@${interaction.user.id}>`)],
 		allowedMentions: { users: [target.id] },
 	}).catch(() => null);
 }

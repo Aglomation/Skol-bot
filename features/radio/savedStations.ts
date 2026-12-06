@@ -1,0 +1,60 @@
+import type { WebSource } from "./catalog.js";
+
+/**
+ * Stations from the old radio bot that are on no network API and not on radio-browser.info
+ * Checked on 2026-12-05: every one of these answered with audio. A station that stops working is simply removed from here
+ */
+const Saved = (country: string, name: string, streamUrl: string, image: string | null = null): WebSource => ({
+	kind: "web",
+	id: `saved:${name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-")}`,
+	name,
+	image,
+	streamUrl,
+	country,
+	provider: "saved",
+});
+
+export const SAVED_STATIONS: WebSource[] = [
+	Saved("SE", "102.6 Guldkanalen", "https://stream.dbmedia.se/gk96"),
+	Saved("SE", "Countrykanalen", "http://eu2.fastcast4u.com:3326/;"),
+	Saved("SE", "Dansbandskanalen Julmusik", "https://stream.dbmedia.se/dbkjul96"),
+	Saved("SE", "Disco Defenders", "https://wr17-ice.stream.khz.se/wr17_mp3", "https://static.mytuner.mobi/media/radios-150px/ct7wsb5zh6cw.png"),
+	Saved("SE", "Fun Radio 95.3", "https://stream.funradio.se/live128"),
+	Saved("SE", "GNF 102.6 - Göteborgs Närradioförening", "http://lyssna.fnf.nu:8080/gnf102.mp3"),
+	Saved("SE", "GNF 103.1 - Göteborgs Närradioförening", "http://lyssna.fnf.nu:8080/gnf103.mp3"),
+	Saved("SE", "GNF 94.9 - Göteborgs Närradioförening", "http://lyssna.fnf.nu:8080/gnf094.mp3"),
+	Saved("SE", "GO FM - Radio Göteborg - Kanal X", "https://n07.radiojar.com/b1ude7gdk5zuv", "https://static.mytuner.mobi/media/radios-150px/uuthjhvhstq6.png"),
+	Saved("SE", "Guldkanalen 70-tal", "https://stream.dbmedia.se/gk70tal96"),
+	Saved("SE", "Guldkanalen 80-tal", "https://stream.dbmedia.se/gk80tal96"),
+	Saved("SE", "Guldkanalen 90-tal", "https://stream.dbmedia.se/gk90tal96", "https://static.mytuner.mobi/media/radios-150px/VuxULe8UTA.png"),
+	Saved("SE", "Kungsbacka Narradioforening 95.2", "http://45.138.140.33:8010/;"),
+	Saved("SE", "Malmökanalen 89,2", "http://stream.nsp.se:8000/MNR89_AAC_Hi"),
+	Saved("SE", "Mix Megapol Göteborg", "https://live-bauerse-fm.sharp-stream.com/mixmegapolgbg_instream_se_aacp", "https://media.bauerradio.com/image/upload/c_crop,g_custom/v1588755188/brand_manager/stations/st3fgttguttzu00ukphr.png"),
+	Saved("SE", "Party FM", "https://stream.nsp.se/partyfm"),
+	Saved("SE", "Puls FM Varberg", "https://pulsfmvbg.radioca.st/stream"),
+	Saved("SE", "Radio Boden", "https://radio.bodensradio.se:8443/stream.mp3"),
+	Saved("SE", "Radio Bohuslän", "http://radio.itconnect.se/rb2"),
+	Saved("SE", "Radio Gagnef", "http://stream.ueteknik.se:8000/gagnef", "https://static.mytuner.mobi/media/radios-150px/xJCVYQAhHt.png"),
+	Saved("SE", "Radio Gbg 94.9 FM", "http://62.210.188.38:8050/relay"),
+	Saved("SE", "Radio Gbg folk", "http://studio.isasecret.com:8010/;"),
+	Saved("SE", "Radio Gävle 102.7", "http://kepler.shoutca.st:8271/;stream1", "https://static.mytuner.mobi/media/radios-150px/b9ZLxhKA3z.png"),
+	Saved("SE", "Radio Hambastegi", "http://hambastegione.mine.nu:9600/;"),
+	Saved("SE", "Radio Rekhta", "https://stream.zeno.fm/vcvbzzvsck3uv"),
+	Saved("SE", "Radio Sandviken 89.9", "http://rssand.se:4027/;"),
+	Saved("SE", "Radio Siljan", "http://stream.radiosiljan.com:8000/siljan"),
+	Saved("SE", "Radio Söderhamn", "http://80.245.225.101:8000/;stream.mp3"),
+	Saved("SE", "Radio Trelleborg 92.8 FM", "http://stream.nsp.se:8000/RaTbg_AAC_Hi"),
+	Saved("SE", "Radio Trollhattan", "http://lyssna.fnf.nu:8080/radiotrollhattan.mp3"),
+	Saved("SE", "RB Dance", "http://radio.itconnect.se/rb3"),
+	Saved("SE", "Slay Radio", "http://relay4.slayradio.org:8000/"),
+	Saved("SE", "Strul FM", "https://stream.streamaudio.de:8000/strul-fm", "https://static.mytuner.mobi/media/radios-150px/vzvnj7me8huf.jpg"),
+	Saved("SE", "Svenska Favoriter", "https://wr13-ice.stream.khz.se/wr13_mp3"),
+	Saved("SE", "The ERICADE Radio Network", "https://radio.ericade.net/sc/stream/1/"),
+	Saved("SE", "Trafikradion", "https://n05.radiojar.com/b1ude7gdk5zuv"),
+	Saved("SE", "Trucknet Radio", "http://stream.ueteknik.se:8000/trucknetradio"),
+	Saved("SE", "Tyresöradion 91.4 FM", "https://s5.radio.co/s8ace52d32/listen"),
+	Saved("DK", "Chillout Lounge", "https://live-bauerdk.sharp-stream.com/RP14_premium_96.aac", "https://media.bauerradio.com/image/upload/c_crop,g_custom/v1654082765/brand_manager/stations/dgxqui4tii4ctvn2okex.jpg"),
+	Saved("DK", "Miniput", "https://live-bauerdk.sharp-stream.com/RP03_premium_96.aac", "https://media.bauerradio.com/image/upload/c_crop,g_custom/v1672664171/brand_manager/stations/aqofhujfcdnlagvxqtp1.jpg"),
+	Saved("NO", "Morgenklubbens Sommerradio", "https://live-bauerno.sharp-stream.com/radio1_no_mp3", "https://media.bauerradio.com/image/upload/c_crop,g_custom/v1659440652/brand_manager/stations/lksfwwdbdl0rsg7mfaao.png"),
+	Saved("NO", "P24-7 Nor", "https://live-bauerno.sharp-stream.com/norskpop_no_mp3", "https://media.bauerradio.com/image/upload/c_crop,g_custom/v1707990854/brand_manager/stations/l0dnvixhqwysnivlkmp8.png"),
+];

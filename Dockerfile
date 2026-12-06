@@ -12,7 +12,8 @@ WORKDIR /app
 ENV NODE_ENV=production
 
 # the daily tasks (like the birthday messages) run on the clock of the server, so it has to be a Swedish one
-RUN apk add --no-cache tzdata
+# ffmpeg turns the radio streams into audio for discord
+RUN apk add --no-cache tzdata ffmpeg
 ENV TZ=Europe/Stockholm
 
 COPY package.json bun.lock ./

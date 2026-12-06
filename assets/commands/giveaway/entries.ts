@@ -1,6 +1,7 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags } from "discord.js";
 import { BuildEntriesReply, CanManageGiveaway, FindGiveaway } from "../../../features/giveaway.js";
+import { Fail } from "../../../utils/embeds.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -16,10 +17,10 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 
 	const giveaway = await FindGiveaway(interaction.guild.id, interaction.options.getString("giveaway", true));
 	if (!giveaway) {
-		await interaction.editReply("I can't find that giveaway, pick one from the list. They are only kept for 7 days after they end.");
+		await interaction.editReply(Fail("Giveaway not found, pick one from the list.\n-# Ended giveaways are kept for 7 days."));
 		return;
 	}
-	if (!(await CanManageGiveaway(interaction, giveaway))) return;
+	if (!(await CanManageGiveaway(interaction, giveaway, "see the entries of"))) return;
 
 	await interaction.editReply(BuildEntriesReply(giveaway));
 }

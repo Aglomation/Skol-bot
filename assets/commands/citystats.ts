@@ -4,9 +4,9 @@ import { EmbedBuilder, InteractionContextType, MessageFlags, SlashCommandBuilder
 import { FormatGrowth, GetSnapshots } from "../../features/memberHistory.js";
 import { YEARS } from "../../features/verify/options.js";
 import { GetServerConfig } from "../../utils/configManager.js";
+import { COLORS, Fail, Warn } from "../../utils/embeds.js";
 
 const SCHOOLS_FILE = "./cache/schools.json"; // written by repeating/schools.ts
-const EMBED_COLOR = 0x2b2d31;
 // a school has about three classes of students (the three years), so one year is a third of it
 const YEARS_AT_SCHOOL = 3;
 
@@ -98,15 +98,15 @@ function FormatSummary(cities: CityStats[], mode: OrderMode): string {
 async function ShowGrowth(interaction: ChatInputCommandInteraction, guild: Guild, days: number) {
 	const snapshots = await GetSnapshots(guild.id, days);
 	if (snapshots.length < 2) {
-		await interaction.editReply("There isn't enough history yet, it saves the numbers once a day.");
+		await interaction.editReply(Warn("Not enough history yet, it saves once a day."));
 		return;
 	}
 
 	const embed = new EmbedBuilder()
-		.setTitle(`Verifierade medlemmar per stad, ${days} dagar`)
+		.setTitle(`📈 Verifierade per stad, ${days} dagar`)
 		.setDescription(`\`\`\`\n${FormatGrowth(snapshots).join("\n")}\n\`\`\``)
 		.setFooter({ text: `${snapshots[0][0]} till ${snapshots[snapshots.length - 1][0]}` })
-		.setColor(EMBED_COLOR);
+		.setColor(COLORS.info);
 
 	await interaction.editReply({ embeds: [embed] });
 }
@@ -115,7 +115,7 @@ async function ShowGrowth(interaction: ChatInputCommandInteraction, guild: Guild
 async function ShowLeaderboard(interaction: ChatInputCommandInteraction, guild: Guild, order: string) {
 	const verifiedRoleId = await GetServerConfig(guild.id, "verifiedRoleId");
 	if (!verifiedRoleId) {
-		await interaction.editReply("Verified role is not set up in the server configuration.");
+		await interaction.editReply(Fail("The verified role isn't set up."));
 		return;
 	}
 
@@ -124,7 +124,7 @@ async function ShowLeaderboard(interaction: ChatInputCommandInteraction, guild: 
 		() => null,
 	);
 	if (!schools) {
-		await interaction.editReply("No school data found in cache.");
+		await interaction.editReply(Fail("The school list hasn't loaded yet, try again in a minute."));
 		return;
 	}
 
@@ -139,10 +139,10 @@ async function ShowLeaderboard(interaction: ChatInputCommandInteraction, guild: 
 	);
 
 	const embed = new EmbedBuilder()
-		.setTitle(`Deltagarstatistik per stad (${mode.label}) ( ♻️ ${mode.byPercentage ? "%" : "Antal"} )`)
+		.setTitle(`🏙️ Deltagare per stad (${mode.label}) ( ♻️ ${mode.byPercentage ? "%" : "Antal"} )`)
 		.setDescription(FormatSummary(cities, mode))
 		.addFields(cities.map((city, index) => ({ name: `${MedalOrPosition(index + 1)} ${city.name}`, value: FormatCityLine(city, mode), inline: false })))
-		.setColor(EMBED_COLOR)
+		.setColor(COLORS.info)
 		.setTimestamp()
 		.setFooter({ text: `Data: Skolverket API ${mode.singleYear ? "& Guessing " : ""}🥵` });
 
@@ -161,11 +161,8 @@ const command: Command = {
 				.addChoices(
 					{ name: "Nuvarande", value: "current" },
 					{ name: "Total", value: "all" },
-					{ name: "Åk 26", value: "åk26" },
-					{ name: "Åk 25", value: "åk25" },
-					{ name: "Åk 24", value: "åk24" },
-					{ name: "Åk 23", value: "åk23" },
-					{ name : "Åk 22", value: "åk22" },
+					// from the year roles, so a new year shows up here by itself
+					...STUDENT_YEARS.map((year) => ({ name: `Åk ${year.key}`, value: `åk${year.key}` })),
 				)
 		)
 		.addIntegerOption((option) =>

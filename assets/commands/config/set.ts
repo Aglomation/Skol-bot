@@ -1,6 +1,7 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { EmbedBuilder, MessageFlags, PermissionFlagsBits } from "discord.js";
 import { GetFullServerConfig, UpdateServerConfig } from "../../../utils/configManager.js";
+import { COLORS, Warn } from "../../../utils/embeds.js";
 import { HasPermission } from "../../../utils/permissions.js";
 import type { SettingKey } from "./settings.js";
 import { Mention, SETTINGS, TEXT_CHANNELS } from "./settings.js";
@@ -43,11 +44,18 @@ export default async function command(
 		const value = setting.type === "role"
 			? interaction.options.getRole(setting.name)
 			: interaction.options.getChannel(setting.name);
-		if (value) changes[setting.key] = value.id;
+		if (!value) continue;
+		// @everyone is everyone, and a bot's own role can't be given to people
+		// (only for roles, an old server's first channel can have the same id as the server)
+		if (setting.type === "role" && (value.id === interaction.guild.id || ("managed" in value && value.managed))) {
+			await interaction.editReply(Warn(`**${setting.label}** can't be ${value.id === interaction.guild.id ? "@everyone" : "a role that belongs to a bot or integration"}, pick another role.`));
+			return;
+		}
+		changes[setting.key] = value.id;
 	}
 
 	if (Object.keys(changes).length === 0) {
-		await interaction.editReply("You didn't pick anything to change, fill in at least one option.");
+		await interaction.editReply(Warn("Nothing picked, fill in at least one option."));
 		return;
 	}
 
@@ -73,7 +81,7 @@ export default async function command(
 	const embed = new EmbedBuilder()
 		.setTitle(failed ? "⚠️ Some settings didn't save" : "✅ Settings updated")
 		.setDescription(lines.join("\n"))
-		.setColor(failed ? 0xFFA500 : 0x00FF00);
+		.setColor(failed ? COLORS.warning : COLORS.success);
 
 	await interaction.editReply({ embeds: [embed] });
 }

@@ -1,5 +1,6 @@
 import type { Guild, GuildMember, Role } from "discord.js";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, StringSelectMenuBuilder } from "discord.js";
+import { COLORS, Notice } from "../utils/embeds.js";
 
 export type ColorOption = {
 	roleId: string;
@@ -15,7 +16,6 @@ export const COLOR_SELECT_ID = "colorselect";
 export const COLOR_BUTTON_ID = "color";
 
 const MAX_COLORS = 24;
-const EMBED_COLOR = 0x87ceeb;
 
 const COLOR_HEADER = /^-{3,}\s*(colou?rs?|färg(er)?)\s*-{3,}$/i;
 const SEPARATOR = /^-{3,}[^{}]*-{3,}$/;
@@ -96,14 +96,14 @@ export function BuildColorPicker(colors: ColorRoles, current: ColorOption | null
 	const shownHex = shown ? (shown.hex === 0xffffff ? 0xfffffe : shown.hex) : null;
 	const overview = colors.options.map((option) => `**${option.label}** \`${HexText(option.hex)}\``).join("\n");
 
-	let text = `Din nuvarande färg: ${current ? `**${current.label}**` : "ingen"}\n ⬅️ Förhandsvisning av färgen du valt.`;
-	if (preview === "none") text = "Vill du ta bort din färg?";
-	else if (preview) text = `⬅️ **${preview.label}** \`${HexText(preview.hex)}\`\nTryck på **Använd** för att välja den.`;
+	let text = `⬅️ Nuvarande: ${current ? `**${current.label}**` : "ingen"}`;
+	if (preview === "none") text = "Ta bort din färg?";
+	else if (preview) text = `⬅️ **${preview.label}** \`${HexText(preview.hex)}\``;
 
 	const embed = new EmbedBuilder()
-		.setTitle("Välj din färg")
+		.setTitle("🎨 Välj din färg")
 		.setDescription(`${overview}\n\n${text}`)
-		.setColor(shownHex ?? EMBED_COLOR);
+		.setColor(shownHex ?? COLORS.sky);
 
 	const selected = preview ?? current;
 	const menu = new StringSelectMenuBuilder()
@@ -130,8 +130,9 @@ export function BuildColorPicker(colors: ColorRoles, current: ColorOption | null
 				new ButtonBuilder()
 					.setCustomId(`${COLOR_BUTTON_ID}:apply:${key}`)
 					.setLabel(preview === "none" ? "Ta bort färg" : "Använd")
-					.setStyle(preview === "none" ? ButtonStyle.Danger : ButtonStyle.Success),
-				new ButtonBuilder().setCustomId(`${COLOR_BUTTON_ID}:cancel`).setLabel("Avbryt").setStyle(ButtonStyle.Secondary),
+					.setStyle(preview === "none" ? ButtonStyle.Danger : ButtonStyle.Success)
+					.setEmoji(preview === "none" ? "🗑️" : "✅"),
+				new ButtonBuilder().setCustomId(`${COLOR_BUTTON_ID}:cancel`).setLabel("Avbryt").setStyle(ButtonStyle.Secondary).setEmoji("✖️"),
 			),
 		);
 	} else {
@@ -147,8 +148,14 @@ export function BuildColorPicker(colors: ColorRoles, current: ColorOption | null
 
 export function BuildColorDone(color: ColorOption | null) {
 	const embed = new EmbedBuilder()
-		.setColor(color && color.hex !== 0 ? color.hex : EMBED_COLOR)
-		.setDescription(color ? `Din färg är nu **${color.label}**.` : "Din färg är borttagen.");
+		.setColor(color && color.hex !== 0 ? color.hex : COLORS.sky)
+		.setDescription(color ? `🎨 Din färg är nu **${color.label}**.` : "🗑️ Din färg är borttagen.");
 
 	return { embeds: [embed], components: [] };
+}
+
+/** The picker again with the problem as an error embed above it, for the color button and the color select menu */
+export function BuildColorPickerWithError(colors: ColorRoles, member: GuildMember, text: string) {
+	const picker = BuildColorPicker(colors, GetCurrentColor(member, colors));
+	return { ...picker, content: "", embeds: [Notice("error", text), ...picker.embeds] };
 }

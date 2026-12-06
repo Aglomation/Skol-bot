@@ -3,9 +3,13 @@ import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlag
 
 import { BuildRulesEmbed, MENTIONED_CHANNELS_MESSAGE } from "../../features/rules.js";
 import { BuildStep } from "../../features/verify/flow.js";
+import { COLORS, Fail } from "../../utils/embeds.js";
+import { SendLog } from "../../utils/logChannel.js";
 import { GetActiveBan } from "../../utils/moderationManager.js";
 import { GetProfileStrict } from "../../utils/profileManager.js";
-import { getPrivacyPolicyEmbeds } from "../commands/privacy/policy.js";
+import { SendPrivacyPolicy } from "../commands/privacy/policy.js";
+
+const TRY_AGAIN_TEXT = "Något gick fel, försök igen om en stund.";
 
 // the buttons that show the rules and the privacy policy, the answer is only seen by the person who pressed
 export function BuildReadButtons() {
@@ -18,13 +22,12 @@ export function BuildReadButtons() {
 // what they get when they press verify, the questions start when they accept
 function BuildTermsStep() {
 	const embed = new EmbedBuilder()
-		.setTitle("Regler och integritetspolicy 📜")
+		.setTitle("📜 Regler och integritetspolicy")
 		.setDescription(
-			"Innan du verifierar behöver du läsa reglerna och integritetspolicyn\n\n" +
-			"Genom att trycka på **Jag godkänner** godkänner du reglerna och integritetspolicyn, och du godkänner att de kan ändras när som helst. Större ändringar meddelas i servern. \n\nGodkänner du inte kan du inte verifiera dig.",
+			"Läs reglerna och integritetspolicyn med knapparna nedan. De kan ändras när som helst, större ändringar meddelas i servern.\n" +
+			"-# Utan att godkänna kan du inte verifiera dig.",
 		)
-		.setFooter({ text: "Du kan läsa reglerna och integritetspolicyn genom att trycka på knapparna nedan." })
-		.setColor(0x87CFEB);
+		.setColor(COLORS.sky);
 	const accept = new ButtonBuilder().setCustomId("verify:accept").setLabel("Jag godkänner").setEmoji("✅").setStyle(ButtonStyle.Success);
 
 	return { embeds: [embed], components: [new ActionRowBuilder<ButtonBuilder>().addComponents(...BuildReadButtons(), accept)] };
@@ -37,10 +40,7 @@ const button: Button = {
 	async execute(interaction: ButtonInteraction) {
 		if (!interaction.guild) {
 			// this should never happen, but ts was being angry about maybe being null
-			await interaction.reply({
-				content: "This button can only be used in a server.",
-				flags: MessageFlags.Ephemeral,
-			});
+			await interaction.reply({ ...Fail("Knappen fungerar bara i en server."), flags: MessageFlags.Ephemeral });
 			return;
 		}
 
@@ -58,27 +58,33 @@ const button: Button = {
 			profile = await GetProfileStrict(interaction.user.id, interaction.guild.id);
 		} catch (error) {
 			console.error("Could not check the ban list in the verify button:", error);
-			await interaction.editReply("Något gick fel, försök igen om en stund.");
+			await interaction.editReply(Fail(TRY_AGAIN_TEXT));
 			return;
 		}
 
 		if (GetActiveBan(profile)) {
 			const member = interaction.member as GuildMember;
 			if (!member) {
-				await interaction.editReply("Något gick fel, försök igen om en stund.");
+				await interaction.editReply(Fail(TRY_AGAIN_TEXT));
 				return;
 			}
 
-			await member.kick();
+			const kicked = await member.kick("User is banned").then(() => true).catch(() => false);
+			await SendLog(
+				interaction.client,
+				interaction.guild.id,
+				kicked
+					? `<@${member.id}> is on the ban list and pressed verify, they were kicked.`
+					: `<@${member.id}> is on the ban list and pressed verify, but I couldn't kick them, please do it by hand.`,
+			);
+			if (!kicked) await interaction.editReply(Fail("Du är avstängd från servern."));
 			return;
 		}
 		if (interaction.customId === "verify:privacy") {
 			const userLocale = interaction.locale;
 			const language = userLocale.startsWith("sv") ? "sv" : "en";
-			const embeds = getPrivacyPolicyEmbeds(language);
-
-			await interaction.editReply({embeds, components: []});
-			return
+			await SendPrivacyPolicy(interaction, language);
+			return;
 		}
 
 		if (interaction.customId === "verify:rules") {

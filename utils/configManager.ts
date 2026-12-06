@@ -19,6 +19,9 @@ type CacheEntry = { config: ServerConfig | null; expires: number };
 const cache = new Map<string, CacheEntry>();
 const pending = new Map<string, Promise<ServerConfig | null>>();
 
+// counts the changes per server, a read that started before a change mustn't put the old config back in the cache
+const versions = new Map<string, number>();
+
 // servers that were reported as having no config, so it's in the console once and not on every message
 const reportedMissing = new Set<string>();
 
@@ -47,16 +50,18 @@ export function ClearServerConfigCache(id?: string): void {
 /**
  * Update a server config, if not exist make one
  * The id and isDevServer are never changed here, whatever is passed in
+ * @returns false if the database failed
  */
 export async function UpdateServerConfig(
 	id: string,
 	newData: ServerSettings,
-): Promise<void> {
+): Promise<boolean> {
 	const { id: _id, isDevServer: _isDevServer, ...data } = newData as Partial<ServerConfig>;
 
 	// an update with nothing in it makes the query fail
-	if (Object.keys(data).length === 0) return;
+	if (Object.keys(data).length === 0) return true;
 
+	versions.set(id, (versions.get(id) ?? 0) + 1);
 	try {
 		const [row] = await db.insert(serverConfigTable)
 			.values({
@@ -72,9 +77,11 @@ export async function UpdateServerConfig(
 		// put the new config in the cache
 		if (row) SaveToCache(id, row);
 		else ClearServerConfigCache(id);
+		return true;
 	} catch (err: unknown) {
 		ClearServerConfigCache(id);
 		console.error("Error upserting server config:", SafeError(err));
+		return false;
 	}
 }
 
@@ -93,6 +100,7 @@ export async function GetFullServerConfig(id: string, force = false): Promise<Se
 	// if its already being fetched, wait for that one instead of sending another
 	let request = pending.get(id);
 	if (!request || force) {
+		const version = versions.get(id);
 		request = (async () => {
 			try {
 				const result = await db
@@ -101,7 +109,8 @@ export async function GetFullServerConfig(id: string, force = false): Promise<Se
 					.where(eq(serverConfigTable.id, id))
 					.limit(1);
 				const config = result.length > 0 ? result[0] : null;
-				SaveToCache(id, config);
+				// changed while this was read, the change already put the new config in the cache
+				if (versions.get(id) === version) SaveToCache(id, config);
 				return config;
 			} catch (error) {
 				console.error("Error getting server config:", SafeError(error));

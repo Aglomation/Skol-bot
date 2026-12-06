@@ -4,10 +4,8 @@ const autocomplete: Autocomplete = {
 	data: {
 		name: "empty",
 	},
-	async execute(
-		interaction: AutocompleteInteraction,
-	): Promise<void> {
-        await interaction.respond([]);
+	async execute(interaction: AutocompleteInteraction): Promise<void> {
+		await interaction.respond([]);
 	},
 };
 

@@ -1,6 +1,7 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { EmbedBuilder } from "discord.js";
-import { GetSortedBirthdays, HasBirthYear, IsBirthdayOn, TodayInSweden } from "../../../features/birthdays.js";
+import { BIRTHDAY_COLOR, GetSortedBirthdays, HasBirthYear, IsBirthdayOn, SET_YOURS_FOOTER, TodayInSweden } from "../../../features/birthdays.js";
+import { Info } from "../../../utils/embeds.js";
 import { GetDisplayName } from "../../../utils/memberUtils.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -29,15 +30,15 @@ export default async function today(interaction: ChatInputCommandInteraction) {
 	});
 
 	if (lines.length === 0) {
-		await interaction.editReply({ content: "Nobody has a birthday today." });
+		await interaction.editReply(Info("Nobody has a birthday today."));
 		return;
 	}
 
 	const embed = new EmbedBuilder()
-		.setTitle("Birthdays today")
-		.setColor("Aqua")
+		.setTitle("🎉 Birthdays today")
+		.setColor(BIRTHDAY_COLOR)
 		.setDescription(lines.join("\n"))
-		.setFooter({ text: "Use /birthday set to set your birthday!" });
+		.setFooter({ text: SET_YOURS_FOOTER });
 
 	await interaction.editReply({ embeds: [embed], allowedMentions: { users: [] } });
 }

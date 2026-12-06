@@ -5,9 +5,14 @@ import {
 	StartGiveaway,
 } from "../../../features/giveaway.js";
 import { ParseDuration } from "../../../utils/duration.js";
+import { Fail, Ok } from "../../../utils/embeds.js";
 import { ExplainError } from "../../../utils/errorText.js";
 import { SendLog } from "../../../utils/logChannel.js";
-import { HasPermission } from "../../../utils/permissions.js";
+
+// more winners than this don't fit in the announcement
+const MAX_WINNERS = 20;
+// a giveaway that runs longer than this is a typo
+const MAX_DURATION_MS = 60 * 24 * 60 * 60 * 1000;
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -20,7 +25,7 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 			option.setName("duration").setDescription("How long it runs, like 30m, 2h or 1d").setRequired(true),
 		)
 		.addIntegerOption((option) =>
-			option.setName("winners").setDescription("How many winners (default 1)").setMinValue(1),
+			option.setName("winners").setDescription("How many winners (default 1)").setMinValue(1).setMaxValue(MAX_WINNERS),
 		)
 		.addChannelOption((option) =>
 			option
@@ -49,9 +54,11 @@ function ReadGiveawayOptions(interaction: ChatInputCommandInteraction, guildId: 
 	const role = interaction.options.getRole("role");
 
 	if (!prize) return { error: "The prize can't be empty." };
-	if (durationMs === null || durationMs < 1000) {
-		return { error: "The duration has to be atleast 1 second, like `30m`, `2h` or `1d`." };
+	// inf can't be saved as a time, and a giveaway has to end some day
+	if (durationMs === null || durationMs < 1000 || !Number.isFinite(durationMs)) {
+		return { error: "The duration has to be at least 1 second, like `30m`, `2h` or `1d`." };
 	}
+	if (durationMs > MAX_DURATION_MS) return { error: "A giveaway can run for 60 days at most." };
 
 	return {
 		prize,
@@ -70,20 +77,20 @@ async function FindPostableChannel(interaction: ChatInputCommandInteraction, gui
 	const picked = interaction.options.getChannel("channel");
 	const channel = picked ? await guild.channels.fetch(picked.id) : interaction.channel;
 	if (!channel?.isTextBased() || channel.isDMBased()) {
-		await interaction.editReply("The giveaway has to be posted in a text channel of this server.");
+		await interaction.editReply(Fail("Pick a text channel in this server."));
 		return null;
 	}
 
 	// nobody can use the bot to post where they couldn't post themselves
 	if (!channel.permissionsFor(interaction.member as GuildMember)?.has(PermissionFlagsBits.SendMessages)) {
-		await interaction.editReply("You can't send messages in that channel.");
+		await interaction.editReply(Fail("You can't send messages in that channel."));
 		return null;
 	}
 
 	const botPermissions = guild.members.me ? channel.permissionsFor(guild.members.me) : null;
 	const missing = NEEDED.filter(([flag]) => !botPermissions?.has(flag)).map(([, name]) => name);
 	if (missing.length > 0) {
-		await interaction.editReply(`I need these permissions in <#${channel.id}>: ${missing.join(", ")}.`);
+		await interaction.editReply(Fail(`I need these permissions in <#${channel.id}>: ${missing.join(", ")}.`));
 		return null;
 	}
 
@@ -97,7 +104,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 
 	const options = ReadGiveawayOptions(interaction, guild.id);
 	if ("error" in options) {
-		await interaction.editReply(options.error);
+		await interaction.editReply(Fail(options.error));
 		return;
 	}
 
@@ -113,10 +120,10 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 			roleId: options.roleId,
 		});
 
-		await interaction.editReply(`The giveaway is live: ${GiveawayLink(giveaway)}`);
+		await interaction.editReply(Ok(`🎉 The giveaway is live: ${GiveawayLink(giveaway)}`));
 		await SendLog(interaction.client, guild.id, `${interaction.user.tag} started a giveaway for **${options.prize}** in <#${channel.id}>. ${GiveawayLink(giveaway)}`);
 	} catch (error) {
 		console.error("Could not start a giveaway:", error);
-		await interaction.editReply(`I couldn't start the giveaway: ${ExplainError(error)}`);
+		await interaction.editReply(Fail(`Couldn't start the giveaway: ${ExplainError(error)}`));
 	}
 }

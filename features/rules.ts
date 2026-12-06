@@ -80,7 +80,7 @@ export function BuildRulesEmbed(guild: Guild) {
 		.setFooter({
 			text: "Please treat others with kindness and help us keep the vibes positive!\n" +
 				"If you have any questions, contact a moderator or administrator.\n" +
-				"If you see someone breaking the rules, please open a #🚩・support!\n" +
+				"If you see someone breaking the rules, open a ticket in #🚩・support!\n" +
 				"These rules were last updated on 18/11/2026."
 		});
 }

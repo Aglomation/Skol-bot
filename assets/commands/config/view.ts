@@ -1,6 +1,7 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { EmbedBuilder, MessageFlags, PermissionFlagsBits } from "discord.js";
 import { GetFullServerConfig } from "../../../utils/configManager.js";
+import { COLORS } from "../../../utils/embeds.js";
 import { HasPermission } from "../../../utils/permissions.js";
 import { Mention, SETTINGS } from "./settings.js";
 
@@ -25,9 +26,9 @@ export default async function command(
 	});
 
 	const embed = new EmbedBuilder()
-		.setTitle("Server settings")
+		.setTitle("⚙️ Server settings")
 		.setDescription(lines.join("\n"))
-		.setColor(0x5865F2);
+		.setColor(COLORS.info);
 
 	await interaction.editReply({ embeds: [embed] });
 }

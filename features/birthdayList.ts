@@ -2,7 +2,7 @@ import type { Guild } from "discord.js";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from "discord.js";
 import { GetDisplayName } from "../utils/memberUtils.js";
 import type { BirthdayDate, NextBirthdays, SortedBirthday } from "./birthdays.js";
-import { AgeToday, CompareDates, GetNextBirthdays, GetSortedBirthdays, HasBirthYear, NumToMonth, TodayInSweden } from "./birthdays.js";
+import { AgeToday, BIRTHDAY_COLOR, CompareDates, GetNextBirthdays, GetSortedBirthdays, HasBirthYear, NumToMonth, SET_YOURS_FOOTER, TodayInSweden } from "./birthdays.js";
 
 // The paged list of birthdays that /birthday list shows, the buttons under it (buttons/birthdaychangepage.ts) ask for the other pages
 const PAGE_SIZE = 25;
@@ -118,10 +118,10 @@ export async function GenerateBirthdayPage(guild: Guild | null, page?: number) {
 	const lastShown = Math.min(currentPage * PAGE_SIZE, birthdays.length);
 
 	const embed = new EmbedBuilder()
-		.setTitle(`Birthdays | Page ${currentPage}/${pageCount} [${birthdays.length}]`)
+		.setTitle(`🎂 Birthdays | Page ${currentPage}/${pageCount} [${birthdays.length}]`)
 		.setAuthor({ name: guild.name, iconURL: guild.iconURL() ?? undefined })
-		.setColor("Aqua")
-		.setFooter({ text: `Total (${birthdays.length}) ・ ${PAGE_SIZE} per page [Showing: ${firstShown}-${lastShown}] ・ Use /birthday set to set your birthday!` })
+		.setColor(BIRTHDAY_COLOR)
+		.setFooter({ text: `Showing ${firstShown}-${lastShown} of ${birthdays.length} ・ ${SET_YOURS_FOOTER}` })
 		.setDescription(BuildBirthdayLines(birthdays.slice(firstShown - 1, lastShown), guild, today, next))
 		.setFields([BuildNextBirthdayField(next, guild)]);
 

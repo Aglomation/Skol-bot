@@ -5,8 +5,10 @@ import type {
 } from "discord.js";
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, Events } from "discord.js";
 import { IsSchoolEmail, MaskEmail } from "../features/emails.js";
-import { CompleteVerification } from "../features/verify/flow.js";
+import { OnChannelMessage } from "../features/sticky.js";
+import { CompleteVerification, FORM_URL } from "../features/verify/flow.js";
 import { GetServerConfig } from "../utils/configManager.js";
+import { COLORS } from "../utils/embeds.js";
 import { SafeError } from "../utils/errorText.js";
 import { SendLog, SendToChannel } from "../utils/logChannel.js";
 import { AddModAction } from "../utils/moderationManager.js";
@@ -42,6 +44,9 @@ export default {
             return;
         }
 
+        // a sticky message is posted again under new messages
+        await OnChannelMessage(message);
+
         switch (message.channel.id) {
             // Might make this a server config option later
             case CONFIG.CHANNELS.AUTO_DELETE:
@@ -55,15 +60,42 @@ export default {
     },
 };
 
+// anyone in a server with the bot can dm it, this stops one person from flooding the log channel
+const DM_LIMIT = 5;
+const DM_WINDOW_MS = 60 * 1000;
+const recentDms = new Map<string, number[]>();
+
+function IsDmFlooding(userId: string): boolean {
+    const now = Date.now();
+    for (const [id, times] of recentDms) {
+        if (times.every((time) => now - time >= DM_WINDOW_MS)) recentDms.delete(id);
+    }
+
+    const times = (recentDms.get(userId) ?? []).filter((time) => now - time < DM_WINDOW_MS);
+    times.push(now);
+    recentDms.set(userId, times);
+    return times.length > DM_LIMIT;
+}
+
 async function handleDMLogging(message: Message) {
+    if (IsDmFlooding(message.author.id)) return;
+
     // dms only goes to the private log channel, by its id (SendLog wants a server)
     const attachments = message.attachments.size > 0 ? `\n(${message.attachments.size} attachment(s))` : "";
-    const logged = await SendToChannel(
+    const text = `DM received from ${message.author.username} (${message.author.id}):\n${message.content}${attachments}`;
+    let logged = await SendToChannel(
         message.client,
         CONFIG.CHANNELS.PRIVATELOG,
-        `DM received from ${message.author.username} (${message.author.id}):\n${message.content}${attachments}`,
+        text,
         message.attachments.map((a) => new AttachmentBuilder(a.url, { name: a.name ?? "attachment" })),
     );
+
+    // a file that is too big for the bot to upload fails the whole message, then the text goes with links instead
+    if (!logged && message.attachments.size > 0) {
+        // the links go first, a long message gets cut at the end
+        const links = message.attachments.map((a) => a.url).join("\n");
+        logged = await SendToChannel(message.client, CONFIG.CHANNELS.PRIVATELOG, `DM received from ${message.author.username} (${message.author.id}):\n${links}\n${message.content}`);
+    }
 
     // the reaction shows that the staff will see it, so it only goes on when they will
     if (logged) await message.react("📩").catch(() => null);
@@ -75,6 +107,20 @@ async function handleAutoDelete(message: Message) {
     }
 }
 
+const HONEYPOT_WINDOW_MS = 60 * 1000;
+const honeypotHandled = new Map<string, number>();
+
+// a spam bot sends many messages at once, they are all handled by the first one
+function IsHoneypotHandled(key: string): boolean {
+    if (Date.now() - (honeypotHandled.get(key) ?? 0) < HONEYPOT_WINDOW_MS) return true;
+
+    for (const [oldKey, time] of honeypotHandled) {
+        if (Date.now() - time >= HONEYPOT_WINDOW_MS) honeypotHandled.delete(oldKey);
+    }
+    honeypotHandled.set(key, Date.now());
+    return false;
+}
+
 async function handleHoneypot(message: Message) {
     if (!message.guild) return;
     if (message.author.bot || message.webhookId) return;
@@ -84,6 +130,12 @@ async function handleHoneypot(message: Message) {
 
     const client = message.client;
     const compromisedUserId = message.author.id;
+
+    if (IsHoneypotHandled(`${message.guild.id}:${compromisedUserId}`)) {
+        await message.delete().catch(() => null);
+        return;
+    }
+
     await SendLog(client, message.guild.id, `Honeypot triggered by <@${compromisedUserId}>! Wiping messages`);
 
     // Quarantine and delete
@@ -123,7 +175,9 @@ type FormAnswer = { profile: UserProfile; email: string };
  * @returns who it is for and which email, null if something is wrong (the message is replied to with what)
  */
 async function checkFormAnswer(message: Message): Promise<FormAnswer | null> {
-    const [rawEmail, verifyCode] = message.content.replace(/\s+/g, "").split("$$");
+    const [rawEmail, typedCode] = message.content.replace(/\s+/g, "").split("$$");
+    // the codes are lowercase, a phone can make the first letter big when it is typed in
+    const verifyCode = typedCode?.toLowerCase();
 
     if (!rawEmail || !verifyCode) {
         await replyToFormAnswer(message, "Invalid formatting, didn't include two parts split by $$");
@@ -207,25 +261,25 @@ async function sendInvalidEmailNotice(message: Message, userId: string, email: s
 
     // a + is an alias of another address, which is not allowed, and the reason is not the ending
     const reason = email.includes("+")
-        ? `\`${email}\` innehåller ett +, använd mailen utan + och försök igen!`
-        : `\`${email}\` Slutar inte med @lbs.se, byt konto och försök igen!`;
+        ? `\`${email}\` innehåller ett +, använd mailen utan + och försök igen.`
+        : `\`${email}\` slutar inte på **@lbs.se**, byt konto och försök igen.`;
 
     const embed = new EmbedBuilder()
         .setTitle("❌ Ogiltig LBS-mail")
         .setDescription(
-            `Mailen du försökte verifiera med är inte en giltig LBS-mail.\n\n` +
             reason +
-            (supportChannel ? `\n\n*Problem? Skapa en ticket i <#${supportChannel}>.*` : "")
+            (supportChannel ? `\n-# Problem? Skapa en ticket i <#${supportChannel}>.` : "")
         )
-        .setColor(0xFF0000);
+        .setColor(COLORS.error);
 
     const button = new ButtonBuilder()
         .setLabel("Försök igen")
         .setEmoji("🔄")
         .setStyle(ButtonStyle.Link)
-        .setURL(`https://docs.google.com/forms/d/e/1FAIpQLSdiCU7923760A1fP07hDDfgcrvUxUUQFd_yWAdXggellFVW9w/viewform?usp=pp_url&entry.952629899=${verifyCode}`);
+        .setURL(`${FORM_URL}${verifyCode}`);
 
-    const member = message.guild?.members.cache.get(userId);
+    // fetched, a member that hasn't talked since the bot started isn't in the cache
+    const member = await message.guild?.members.fetch(userId).catch(() => null);
     if (member) {
         await member.send({
             embeds: [embed],
@@ -241,11 +295,11 @@ async function sendEmailInUseNotice(client: Client, serverId: string, userId: st
     const embed = new EmbedBuilder()
         .setTitle("❌ Mailen används redan")
         .setDescription(
-            `Den LBS-mail du försökte verifiera med är redan kopplad till ett annat Discord-konto.` +
-            (supportChannel ? `\n\n*Är det ditt gamla konto? Skapa en ticket i <#${supportChannel}>.*` : "")
+            `Mailen är redan kopplad till ett annat Discord-konto.` +
+            (supportChannel ? `\n-# Ditt gamla konto? Skapa en ticket i <#${supportChannel}>.` : "")
         )
-        .setColor(0xFF0000);
+        .setColor(COLORS.error);
 
     const member = await guild?.members.fetch(userId).catch(() => null);
     await member?.send({ embeds: [embed] }).catch(() => null);
-    }
+}

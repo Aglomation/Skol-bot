@@ -1,6 +1,7 @@
 import type { UserContextMenuCommandInteraction } from "discord.js";
 import { ApplicationCommandType, ContextMenuCommandBuilder, InteractionContextType, MessageFlags } from "discord.js";
 import { FormatBirthday } from "../../features/birthdays.js";
+import { Info } from "../../utils/embeds.js";
 import { GetDisplayName } from "../../utils/memberUtils.js";
 import { GetProfile } from "../../utils/profileManager.js";
 
@@ -20,13 +21,13 @@ const contextMenu: ContextMenu = {
 
 		// 0 is a real date (1970-01-01)
 		if (birthday === null) {
-			await interaction.editReply("That user hasn't set their birthday yet.");
+			await interaction.editReply(Info("That user hasn't set their birthday yet."));
 			return;
 		}
 
 		// the name is only found for members the bot has cached
 		const name = GetDisplayName(interaction.guild, interaction.targetId) ?? interaction.targetUser.displayName;
-		await interaction.editReply({ content: `${name}'s birthday is set to ${FormatBirthday(birthday)}`, allowedMentions: { parse: [] } });
+		await interaction.editReply({ ...Info(`🎂 **${name}**'s birthday is ${FormatBirthday(birthday)}`), allowedMentions: { parse: [] } });
 	},
 };
 

@@ -12,10 +12,9 @@ import {
     ComponentType,
     MessageFlags,
 } from "discord.js";
-import { RemoveUserFromGiveaways } from "../../../features/giveaway.js";
-import { RemoveUserFromLfg } from "../../../features/lfg.js";
-import { GetServerConfig } from "../../../utils/configManager.js";
-import { DeletePersonalData } from "../../../utils/profileManager.js";
+import { DeleteMemberData as DeleteAllData } from "../../../features/privacy.js";
+import { RemoveVerifiedRoles } from "../../../features/verify/flow.js";
+import { Fail, Info, Ok, Warn } from "../../../utils/embeds.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
     subcommand
@@ -32,12 +31,12 @@ const CONFIRMATION_TIMEOUT_MS = 30000;
  */
 async function AskForConfirmation(interaction: ChatInputCommandInteraction): Promise<ButtonInteraction | null> {
     const buttons = new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setCustomId(CONFIRM_ID).setLabel("Confirm deletion").setStyle(ButtonStyle.Danger),
-        new ButtonBuilder().setCustomId(CANCEL_ID).setLabel("Cancel").setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(CONFIRM_ID).setLabel("Delete my data").setEmoji("🗑️").setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId(CANCEL_ID).setLabel("Cancel").setEmoji("✖️").setStyle(ButtonStyle.Secondary),
     );
 
     await interaction.reply({
-        content: "Are you sure you want to delete your data? This action is irreversible and will remove your access to the server.",
+        ...Warn("Delete your data? This can't be undone and removes your access to the server."),
         flags: MessageFlags.Ephemeral,
         components: [buttons],
     });
@@ -51,12 +50,12 @@ async function AskForConfirmation(interaction: ChatInputCommandInteraction): Pro
             filter: (press) => press.user.id === interaction.user.id,
         });
     } catch {
-        await interaction.editReply({ content: "Confirmation timed out.", components: [] });
+        await interaction.editReply({ ...Info("Timed out, nothing was deleted."), components: [] });
         return null;
     }
 
     if (pressed.customId !== CONFIRM_ID) {
-        await pressed.update({ content: "Deletion request canceled.", components: [] });
+        await pressed.update({ ...Info("Cancelled, nothing was deleted."), components: [] });
         return null;
     }
 
@@ -70,30 +69,27 @@ async function DeleteMemberData(interaction: ChatInputCommandInteraction, guild:
     try {
         // the access is removed first, if that fails nothing has been deleted yet
         const member = await guild.members.fetch(userId).catch(() => null);
-        // the teacher role came from the email, so it goes too
-        const roleIds = [await GetServerConfig(guild.id, "verifiedRoleId"), await GetServerConfig(guild.id, "teacherRoleId")].filter(
-            (id): id is string => !!id && !!member?.roles.cache.has(id),
-        );
-        if (member && roleIds.length > 0) {
-            await member.roles.remove(roleIds);
+        if (member && !(await RemoveVerifiedRoles(member))) {
+            await interaction.editReply({ ...Fail("I couldn't remove your verified role, so nothing was deleted. Open a ticket and the staff will help."), components: [] });
+            return;
         }
 
         // moderation history is kept as the privacy policy allows, a full delete needs an admin
-        const keptHistory = await DeletePersonalData(userId, guild.id);
-        await RemoveUserFromLfg(interaction.client, guild.id, userId);
-        await RemoveUserFromGiveaways(guild.id, userId);
+        const keptHistory = await DeleteAllData(interaction.client, guild.id, userId);
 
         await interaction.editReply({
-            content:
-                "Deletion request completed. Your data has been deleted and your access to the server has been revoked." +
-                (keptHistory ? "\nYour moderation history is kept as described in the privacy policy, contact an admin if you want it removed." : "") +
-                "\nTickets and the staff's log channels are not cleared automatically, contact an admin if you want that.",
+            ...Ok(
+                "Your data is deleted and your access to the server is removed." +
+                    (keptHistory ? "\n-# Your moderation history is kept, as the privacy policy says." : "") +
+                    "\n-# Tickets and the staff's log channels aren't cleared automatically, open a ticket if you want that.",
+                "🗑️ Data deleted",
+            ),
             components: [],
         });
     } catch (error) {
         console.error("Error occurred while handling deletion request:", error);
         await interaction.editReply({
-            content: "Something went wrong while deleting your data, please try again or contact an admin.",
+            ...Fail("Couldn't delete your data, try again in a moment or open a ticket."),
             components: [],
         });
     }
@@ -101,7 +97,7 @@ async function DeleteMemberData(interaction: ChatInputCommandInteraction, guild:
 
 export default async function command(interaction: ChatInputCommandInteraction) {
     if (!interaction.guild || !interaction.member) {
-        await interaction.reply({ content: "This command can only be used in a server.", flags: MessageFlags.Ephemeral });
+        await interaction.reply({ ...Fail("This only works in a server."), flags: MessageFlags.Ephemeral });
         return;
     }
 
@@ -109,7 +105,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
     if (!confirmation) return;
 
     // answering the button itself, otherwise discord shows "This interaction failed"
-    await confirmation.update({ content: "Attempting to delete your data. This may take a moment...", components: [] });
+    await confirmation.update({ ...Info("⏳ Deleting your data..."), components: [] });
 
     await DeleteMemberData(interaction, interaction.guild);
 }

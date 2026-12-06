@@ -1,5 +1,6 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { ChannelType, MessageFlags, PermissionFlagsBits } from "discord.js";
+import { Fail, Ok } from "../../../utils/embeds.js";
 import { ExplainError } from "../../../utils/errorText.js";
 import { SendLog } from "../../../utils/logChannel.js";
 import { HasPermission } from "../../../utils/permissions.js";
@@ -36,17 +37,17 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	const channel = picked ? interaction.guild.channels.cache.get(picked.id) : interaction.channel;
 
 	if (!channel || !("setRateLimitPerUser" in channel)) {
-		await interaction.editReply("Slowmode can only be set in text channels and threads.");
+		await interaction.editReply(Fail("Slowmode only works in text channels and threads."));
 		return;
 	}
 
 	try {
 		await channel.setRateLimitPerUser(seconds, `Set by ${interaction.user.username}`);
 
-		const text = seconds === 0 ? "turned off" : `set to ${seconds} second${seconds === 1 ? "" : "s"}`;
-		await interaction.editReply(`Slowmode in <#${channel.id}> is ${text}.`);
+		const text = seconds === 0 ? "**off**" : `**${seconds}s**`;
+		await interaction.editReply(Ok(`🐢 Slowmode in <#${channel.id}> is ${text}.`));
 		await SendLog(interaction.client, interaction.guild.id, `<@${interaction.user.id}> ${seconds === 0 ? "turned off" : `set ${seconds}s`} slowmode in <#${channel.id}>.`);
 	} catch (error) {
-		await interaction.editReply(`I couldn't change the slowmode: ${ExplainError(error)}`);
+		await interaction.editReply(Fail(`Couldn't change the slowmode: ${ExplainError(error)}`));
 	}
 }

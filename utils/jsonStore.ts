@@ -1,6 +1,14 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
+// every store, so the saves that are still running can finish before the bot stops
+const stores: (() => Promise<void>)[] = [];
+
+/** Waits for the saves of every store, for when the bot stops */
+export async function FlushStores(): Promise<void> {
+	await Promise.all(stores.map((pending) => pending()));
+}
+
 /**
  * A small file in cache/ that is read once and written whole, the file is on the volume so it survives a redeploy
  * Everyone who asks at the same time gets the same object, and saves wait for each other
@@ -38,5 +46,6 @@ export function CreateJsonStore<T>(file: string, createEmpty: () => T) {
 		return saving;
 	};
 
+	stores.push(() => saving);
 	return { Get, Save };
 }

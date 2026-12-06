@@ -1,17 +1,21 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { PermissionFlagsBits } from "discord.js";
 import { ParseDuration } from "../../../utils/duration.js";
+import { COLORS, Fail, Ok, Warn } from "../../../utils/embeds.js";
+import { ExplainError } from "../../../utils/errorText.js";
 import { SendLog } from "../../../utils/logChannel.js";
-import { TimeoutLength, UntilFromDuration } from "../../../utils/moderationManager.js";
+import { NoteBotTimeoutChange, TimeoutLength, UntilFromDuration } from "../../../utils/moderationManager.js";
 import { CheckHierarchy } from "../../../utils/permissions.js";
 import {
 	CaseLabel,
 	DELETE_MESSAGES_CHOICES,
 	DescribeEnd,
 	DescribeEndForLog,
+	DM_FOOTER,
 	ExpiresAt,
 	FindChannelsToPurge,
 	INVALID_DURATION,
+	ModDm,
 	PurgeAndLog,
 	RecordCase,
 	SendDirectMessage,
@@ -36,7 +40,7 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 			option
 				.setName("duration")
 				.setDescription(
-					"Duration of the mute (s, m, h, d, w, mo, y, inf) [mutes >28d gets refreshed until <28d]",
+					"How long, like 1h, 3d or inf. Over 28d is renewed by the bot",
 				)
 				.setRequired(true),
 		)
@@ -61,47 +65,56 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 
 	const { member, user, guild, reason } = request;
 	if (!member) {
-		await interaction.editReply("User is not in this server.");
+		await interaction.editReply(Fail("They aren't in this server."));
 		return;
 	}
 
 	const hierarchyError = CheckHierarchy(request.moderator, member);
 	if (hierarchyError) {
-		await interaction.editReply(hierarchyError);
+		await interaction.editReply(Fail(hierarchyError));
+		return;
+	}
+
+	// discord never times out admins, the timeout would fail with a confusing error
+	if (!member.moderatable) {
+		await interaction.editReply(Fail("I can't time them out, they're an admin or their role is above mine."));
 		return;
 	}
 
 	const durationMs = ParseDuration(interaction.options.getString("duration") ?? "");
 	if (!durationMs) {
-		await interaction.editReply(INVALID_DURATION);
+		await interaction.editReply(Fail(INVALID_DURATION));
 		return;
 	}
 	const purgeDurationMs = ParseDuration(interaction.options.getString("deletemessages") ?? "");
 
 	try {
 		// a timeout can't be longer than 28 days, a longer mute is renewed by the bot later (TimeoutLength)
-		await member.timeout(TimeoutLength(UntilFromDuration(durationMs)), reason);
+		NoteBotTimeoutChange(guild.id, user.id);
+		await member.timeout(TimeoutLength(UntilFromDuration(durationMs)), `Muted by ${interaction.user.tag} for the reason: ${reason}`);
 		const expiresAt = ExpiresAt(durationMs);
 
 		const dmSent = await SendDirectMessage(
 			user,
-			`## You have been muted in ${guild.name}\n` +
-				`**Reason:** ${reason}\n` +
-				`**Ends:** ${DescribeEnd(expiresAt)}\n\n` +
-				`Until then you can't send messages, react or speak in voice channels. If you think this is a mistake, reply to this message and the staff team will see it.`,
+			ModDm(COLORS.error, `🔇 Muted in ${guild.name}`, [
+				{ name: "Reason", value: reason },
+				{ name: "Ends", value: DescribeEnd(expiresAt) },
+			], `You can't chat, react or talk in voice until then. ${DM_FOOTER}`),
 		);
 
 		const caseNumber = await RecordCase(request, "mute", { dmSent, until: UntilFromDuration(durationMs) });
 
 		await interaction.editReply(
-			`**${user.tag}** has been muted. (${CaseLabel(caseNumber)})` +
-				(caseNumber === null ? "\nI couldn't save the mute in the database, so it won't be refreshed or put back if they leave and join again." : ""),
+			(caseNumber === null ? Warn : Ok)(
+				`**${user.tag}** was muted. (${CaseLabel(caseNumber)})` +
+					(caseNumber === null ? "\nCouldn't save it, so it won't be refreshed or put back if they rejoin." : ""),
+			),
 		);
 		await SendLog(interaction.client, guild.id, `${interaction.user.tag} has muted <@${user.id}> until: ${DescribeEndForLog(expiresAt)} for the reason: ${reason} (${CaseLabel(caseNumber)})`);
 
 		await PurgeAndLog(request, FindChannelsToPurge(member, purgeDurationMs), purgeDurationMs, "mute");
 	} catch (error) {
 		console.error(error);
-		await interaction.editReply("I got an error while trying to mute that user. Make sure my role is high enough (or my code is just bad).");
+		await interaction.editReply(Fail(`Couldn't mute them: ${ExplainError(error)}`));
 	}
 }

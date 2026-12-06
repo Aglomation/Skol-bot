@@ -2,14 +2,14 @@ import type { ButtonInteraction, GuildMember } from "discord.js";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags } from "discord.js";
 import {
 	BuildColorDone,
-	BuildColorPicker,
+	BuildColorPickerWithError,
 	COLOR_BUTTON_ID,
 	GetColorRoles,
-	GetCurrentColor,
 	HexText,
 	ParseChoice,
 	SetColor,
 } from "../../features/colorRoles.js";
+import { COLORS, Fail, Info } from "../../utils/embeds.js";
 import { IsVerified } from "../../utils/permissions.js";
 
 // discord's limits for one message
@@ -24,7 +24,7 @@ const COLOR_GONE_TEXT = "Den färgen finns inte längre, välj en annan.";
 // what the person is told when SetColor didn't work
 const SET_COLOR_ERRORS = {
 	gone: COLOR_GONE_TEXT,
-	"missing-permission": "Jag kan inte ge dig den rollen, min roll måste ligga över färgrollerna. Be en administratör.",
+	"missing-permission": "Jag kan inte ge dig den rollen, be en administratör flytta upp min roll.",
 	failed: "Något gick fel, försök igen.",
 };
 
@@ -48,17 +48,21 @@ function BuildPreviewMessages(colors: ColorRoles) {
 		),
 		components: InChunks(
 			group.map((color) =>
-				new ButtonBuilder().setCustomId(`${COLOR_BUTTON_ID}:apply:${color.roleId}`).setLabel(color.label).setStyle(ButtonStyle.Secondary),
+				new ButtonBuilder()
+					.setCustomId(`${COLOR_BUTTON_ID}:apply:${color.roleId}`)
+					.setLabel(color.label)
+					.setStyle(ButtonStyle.Secondary)
+					.setEmoji("🎨"),
 			),
 			BUTTONS_PER_ROW,
 		).map((buttons) => new ActionRowBuilder<ButtonBuilder>().addComponents(buttons)),
 	}));
 
 	const removeMessage = {
-		embeds: [new EmbedBuilder().setDescription("❌ — Ta bort färg")],
+		embeds: [new EmbedBuilder().setColor(COLORS.error).setDescription("❌ — Ta bort färg")],
 		components: [
 			new ActionRowBuilder<ButtonBuilder>().addComponents(
-				new ButtonBuilder().setCustomId(`${COLOR_BUTTON_ID}:apply:none`).setLabel("Ta bort färg").setStyle(ButtonStyle.Danger),
+				new ButtonBuilder().setCustomId(`${COLOR_BUTTON_ID}:apply:none`).setLabel("Ta bort färg").setStyle(ButtonStyle.Danger).setEmoji("🗑️"),
 			),
 		],
 	};
@@ -68,16 +72,11 @@ function BuildPreviewMessages(colors: ColorRoles) {
 
 async function ShowPreview(interaction: ButtonInteraction, colors: ColorRoles | null) {
 	if (!colors) {
-		await interaction.reply({ content: NO_COLOR_ROLES_TEXT, embeds: [], components: [], flags: MessageFlags.Ephemeral });
+		await interaction.reply({ ...Fail(NO_COLOR_ROLES_TEXT), components: [], flags: MessageFlags.Ephemeral });
 		return;
 	}
 
-	await interaction.reply({
-		content: "Skickar alla färger, vänligen kolla på stapeln till vänster om embeden.",
-		embeds: [],
-		components: [],
-		flags: MessageFlags.Ephemeral,
-	});
+	await interaction.reply({ ...Info("Färgen syns i stapeln till vänster om varje embed."), components: [], flags: MessageFlags.Ephemeral });
 
 	for (const message of BuildPreviewMessages(colors)) {
 		await interaction.followUp({ ...message, flags: MessageFlags.Ephemeral });
@@ -88,7 +87,7 @@ async function ShowPreview(interaction: ButtonInteraction, colors: ColorRoles | 
 async function ApplyColor(interaction: ButtonInteraction, member: GuildMember, colors: ColorRoles, key: string) {
 	const choice = ParseChoice(key, colors);
 	if (!choice) {
-		await interaction.update({ ...BuildColorPicker(colors, GetCurrentColor(member, colors)), content: COLOR_GONE_TEXT });
+		await interaction.update(BuildColorPickerWithError(colors, member, COLOR_GONE_TEXT));
 		return;
 	}
 
@@ -98,7 +97,7 @@ async function ApplyColor(interaction: ButtonInteraction, member: GuildMember, c
 	if (result === "ok") {
 		await interaction.update({ content: "", ...BuildColorDone(color) });
 	} else {
-		await interaction.update({ ...BuildColorPicker(colors, GetCurrentColor(member, colors)), content: SET_COLOR_ERRORS[result] });
+		await interaction.update(BuildColorPickerWithError(colors, member, SET_COLOR_ERRORS[result]));
 	}
 }
 
@@ -111,7 +110,7 @@ const button: Button = {
 		const [, action, key] = interaction.customId.split(":");
 
 		if (action === "cancel") {
-			await interaction.update({ content: "Inget ändrades.", embeds: [], components: [] });
+			await interaction.update({ ...Info("Inget ändrades."), components: [] });
 			return;
 		}
 		if (action === "preview") {
@@ -121,13 +120,13 @@ const button: Button = {
 
 		const member = interaction.member as GuildMember;
 		if (action !== "apply" || !(await IsVerified(member))) {
-			await interaction.update({ content: "Du måste vara verifierad för att välja en färg.", embeds: [], components: [] });
+			await interaction.update({ ...Fail("Du måste vara verifierad för att välja en färg."), components: [] });
 			return;
 		}
 
 		const colors = GetColorRoles(interaction.guild);
 		if (!colors) {
-			await interaction.update({ content: NO_COLOR_ROLES_TEXT, embeds: [], components: [] });
+			await interaction.update({ ...Fail(NO_COLOR_ROLES_TEXT), components: [] });
 			return;
 		}
 

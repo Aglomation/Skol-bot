@@ -1,6 +1,8 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags, OverwriteType, PermissionFlagsBits } from "discord.js";
 import { GetServerConfig } from "../../../utils/configManager.js";
+import { Fail, Ok } from "../../../utils/embeds.js";
+import { ExplainError } from "../../../utils/errorText.js";
 import { GetTempChannel, WithChannelOption } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -32,13 +34,13 @@ export default async function command(
 	const who = interaction.options.getString("who", true);
 
 	try {
-		// the verified members see the channel, or everyone if there is no verified role
+		// the verified members see the channel, or everyone if there is no verified role (or it was deleted)
 		const verifiedRoleId = await GetServerConfig(interaction.guild.id, "verifiedRoleId");
-		const viewers = verifiedRoleId || interaction.guild.roles.everyone;
+		const viewers = (verifiedRoleId && interaction.guild.roles.cache.get(verifiedRoleId)) || interaction.guild.roles.everyone;
 
 		if (who === "everyone") {
 			await channel.permissionOverwrites.edit(viewers, { ViewChannel: true });
-			await interaction.editReply({ content: `Visibility for **<#${channel.id}>** has been set to **Everyone**.` });
+			await interaction.editReply(Ok(`👁️ <#${channel.id}> is visible to **everyone**`));
 			return;
 		}
 
@@ -55,9 +57,9 @@ export default async function command(
 
 		await channel.permissionOverwrites.edit(viewers, { ViewChannel: false });
 
-		await interaction.editReply({ content: `Visibility for **<#${channel.id}>** has been set to **Join Only**.` });
+		await interaction.editReply(Ok(`🙈 <#${channel.id}> is now **join only**`));
 	} catch (error) {
 		console.error("Failed to update temporary channel visibility:", error);
-		await interaction.editReply({ content: "An error occurred while trying to apply the setting." });
+		await interaction.editReply(Fail(`Couldn't change it: ${ExplainError(error)}`));
 	}
 }

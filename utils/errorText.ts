@@ -1,3 +1,5 @@
+import { DiscordAPIError, HTTPError } from "discord.js";
+
 const KNOWN: Record<number, string> = {
 	10003: "That channel doesn't exist anymore.",
 	10008: "That message doesn't exist anymore.",
@@ -14,9 +16,22 @@ function IsDatabaseError(error: unknown): error is Error {
 }
 
 /**
+ * An interaction or webhook url has its token in it, and that token can answer as the bot for a while
+ */
+export function HideTokens(url: string): string {
+	return url.replace(/\/(interactions|webhooks)\/(\d+)\/[^/?]+/g, "/$1/$2/:token");
+}
+
+/**
  * The error to put in the console, without the values of a failed query
+ * A failed discord request also leaves out what was sent (a lookup reply has emails in it) and the token in its url
  */
 export function SafeError(error: unknown): unknown {
+	if (error instanceof DiscordAPIError || error instanceof HTTPError) {
+		const where = `${error.method} ${HideTokens(error.url)} (status ${error.status})`;
+		const stack = (error.stack ?? "").split("\n").slice(1).join("\n");
+		return `${error.name}: ${error.message}\n    on ${where}\n${stack}`;
+	}
 	if (!IsDatabaseError(error)) return error;
 
 	const cause = error.cause instanceof Error ? error.cause : null;

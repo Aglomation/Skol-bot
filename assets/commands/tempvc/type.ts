@@ -1,5 +1,7 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags } from "discord.js";
+import { Fail, Ok } from "../../../utils/embeds.js";
+import { ExplainError } from "../../../utils/errorText.js";
 import { GetTempChannel, WithChannelOption } from "./shared.js";
 
 // The channel flag for spoilers (flags: ChannelFlagsBitField { bitfield: 2097152 })
@@ -41,13 +43,13 @@ export default async function command(
 				await channel.edit({ nsfw: false, flags: SPOILER_FLAG });
 				break;
 			default:
-				await interaction.editReply({ content: "Invalid type. Please choose from Normal or Spoiler." });
+				await interaction.editReply(Fail("Pick **Normal** or **Spoiler**."));
 				return;
 		}
 
-		await interaction.editReply({ content: `Type for **<#${channel.id}>** has been set to **${type}**.` });
+		await interaction.editReply(Ok(`🏷️ Type set to **${type}** in <#${channel.id}>`));
 	} catch (error) {
 		console.error("Failed to update temporary channel type:", error);
-		await interaction.editReply({ content: "An error occurred while trying to apply the setting." });
+		await interaction.editReply(Fail(`Couldn't change it: ${ExplainError(error)}`));
 	}
 }

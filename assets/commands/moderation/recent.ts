@@ -1,5 +1,6 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { EmbedBuilder, MessageFlags, PermissionFlagsBits } from "discord.js";
+import { COLORS, Info } from "../../../utils/embeds.js";
 import type { ModActionType } from "../../../utils/moderationManager.js";
 import { FlattenActions, GetModProfiles } from "../../../utils/moderationManager.js";
 import { HasPermission } from "../../../utils/permissions.js";
@@ -54,7 +55,7 @@ export default async function command(
 		.slice(0, 100);
 
 	if (entries.length === 0) {
-		await interaction.editReply(`No moderation actions in the last ${days} days with those filters.`);
+		await interaction.editReply(Info(`No actions in the last **${days}** days with those filters.`));
 		return;
 	}
 
@@ -62,9 +63,9 @@ export default async function command(
 
 	await SendPages(interaction, pages, (text, page, total) =>
 		new EmbedBuilder()
-			.setTitle("Recent moderation actions")
+			.setTitle("🕒 Recent moderation actions")
 			.setDescription(text)
-			.setColor(0x5865F2)
+			.setColor(COLORS.info)
 			.setFooter({ text: `Page ${page + 1}/${total} • ${entries.length} entries • last ${days} days` }),
 	);
 }

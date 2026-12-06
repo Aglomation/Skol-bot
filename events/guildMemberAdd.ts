@@ -1,6 +1,7 @@
 import type { Client, GuildMember, TextChannel } from "discord.js";
 import { EmbedBuilder, Events, PermissionFlagsBits } from "discord.js";
 import { GetServerConfig } from "../utils/configManager.js";
+import { COLORS } from "../utils/embeds.js";
 import { SafeError } from "../utils/errorText.js";
 import { SendLog } from "../utils/logChannel.js";
 import { GetActiveBan, GetActiveMute, TimeoutLength } from "../utils/moderationManager.js";
@@ -70,27 +71,32 @@ async function handleMuteCheck(member: GuildMember, profile: UserProfile | null)
 }
 
 async function sendWelcomeMessage(member: GuildMember, client: Client) {
+    // a bot that is added doesn't need a welcome
+    if (member.user.bot) return;
+
     const channel = client.channels.cache
         .get(await GetServerConfig(member.guild.id, "welcomeChannel") as string) as TextChannel | null;
 
     if (!client?.user || !channel?.permissionsFor(client.user)?.has(PermissionFlagsBits.SendMessages)) return;
 
-    // Filter out bots
-    const humanMemberCount = member.guild.members.cache.filter((guildMember) => !guildMember.user.bot).size;
+    // discord's own count, the cache only has the members the bot has seen since it started
+    // the bots are taken out, they are almost always in the cache
+    const botCount = member.guild.members.cache.filter((guildMember) => guildMember.user.bot).size;
+    const humanMemberCount = Math.max(member.guild.memberCount - botCount, 1);
 
     const embed = new EmbedBuilder()
-        .setTitle("Välkommen")
-        .setDescription(
-            `Gå in i <id:customize> för att skaffa en custom färg.\n Gå in i <id:browse> för att se kanaler som är gömda by default.`
-        )
-        .setColor(0x2b2d31)
+        .setTitle("👋 Välkommen")
+        .setDescription(`🎨 <id:customize> för en egen färg\n📂 <id:browse> för dolda kanaler`)
+        .setColor(COLORS.neutral)
         .setThumbnail(member.user.displayAvatarURL({ forceStatic: false }))
         .setFooter({
-            text: `${humanMemberCount} Medlemmar ・ ${new Date().toLocaleString("sv-SE", { timeZone: "Europe/Stockholm" })}`,
+            text: `${humanMemberCount} medlemmar ・ ${new Date().toLocaleString("sv-SE", { timeZone: "Europe/Stockholm" })}`,
         });
 
-    await channel.send({
-        content: `Välkommen ${member} till ${member.guild.name}!`,
-        embeds: [embed],
-    });
+    await channel
+        .send({
+            content: `Välkommen ${member} till ${member.guild.name}!`,
+            embeds: [embed],
+        })
+        .catch((error) => console.error("Could not send the welcome message:", SafeError(error)));
 }

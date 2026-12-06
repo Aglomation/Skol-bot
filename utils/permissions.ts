@@ -1,6 +1,7 @@
 import type { CommandInteraction, GuildMember } from "discord.js";
 import { PermissionFlagsBits } from "discord.js";
 import { GetFullServerConfig, GetServerConfig } from "./configManager.js";
+import { Fail } from "./embeds.js";
 
 /**
  * Checks if the member is allowed to use a command, replies if they arent
@@ -18,7 +19,7 @@ export async function HasPermission(
 	if (executor.permissions.has(permission)) return true;
 	if ((await GetFullServerConfig(interaction.guild.id, true))?.isDevServer === true) return true;
 
-	await interaction.editReply("You don't have permission to use this.");
+	await interaction.editReply(Fail("You don't have permission to use this."));
 	return false;
 }
 

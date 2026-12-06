@@ -16,7 +16,7 @@ This discord bot was made to handle our School discord server. It has features s
 2. Install dependencies with `npm install`
 3. Create a `.env` file in the root directory and add your bot token, an example is provided in `.example.env`
    A large part of the bot uses a database to store information, so you will need a PostgreSQL server and its connection string in `DATABASE_URL`.
-4. The bot adds new tables and columns to the database by itself when it starts (see `DB_AUTO_PUSH` in `.example.env`). Changes that would remove or change data are never applied automatically, the bot logs them and you run `bunx drizzle-kit push` by hand.
+4. Create the tables with `bunx drizzle-kit push`, and run it again after the schema in `db/schema.ts` changes. The bot doesn't change the database structure by itself.
 5. Build the bot with `npm run build`
 6. Run the bot with `npm start`
 

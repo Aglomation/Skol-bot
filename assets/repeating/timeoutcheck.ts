@@ -4,12 +4,13 @@ import { GetActiveMute, GetModProfiles, TimeoutLength } from "../../utils/modera
 
 // discord only allows 28 days at a time, so a longer mute is extended when it has less than this left
 const REFRESH_WHEN_LEFT_MS = 7 * 24 * 60 * 60 * 1000;
+const CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
 const repeating: Repeating = {
 	data: {
 		immediate: false,
 		repeating: true,
-		time: 1 * 60 * 60 * 1000,
+		time: CHECK_INTERVAL_MS,
 		clockTime: null,
 	},
 
@@ -37,13 +38,10 @@ const repeating: Repeating = {
 				if (discordEnds >= expiry) continue;
 				if (discordEnds - Date.now() > REFRESH_WHEN_LEFT_MS) continue;
 
-				// Refreshes the timeout
-				console.log(`Refreshing the timeout of ${member.user.username} (mute ends: ${Number.isFinite(expiry) ? new Date(expiry).toISOString() : "never"})`);
+				const endsText = Number.isFinite(expiry) ? new Date(expiry).toISOString() : "never";
+				console.log(`Refreshing the timeout of ${member.user.username} (mute ends: ${endsText})`);
 				await member
-					.timeout(
-						TimeoutLength(mute.action.until),
-						`Refreshing timeout, Expires at: ${Number.isFinite(expiry) ? new Date(expiry).toISOString() : "never"}`,
-					)
+					.timeout(TimeoutLength(mute.action.until), `Refreshing timeout, Expires at: ${endsText}`)
 					.catch((err) => {
 						console.error(
 							`Failed to refresh timeout for ${member.user.username}:`,

@@ -1,7 +1,9 @@
 import type { GuildMember, VoiceChannel, VoiceState } from "discord.js";
-import { ChannelType, Events, PermissionFlagsBits } from "discord.js";
+import { ChannelType, EmbedBuilder, Events, PermissionFlagsBits } from "discord.js";
+import { CheckListeners } from "../features/radio/player.js";
 import { CanCreateTempChannel, ForgetTempChannel, HandOverTempChannel, IsTempChannel, SetTempOwner } from "../features/tempVoice.js";
 import { GetServerConfig } from "../utils/configManager.js";
+import { COLORS } from "../utils/embeds.js";
 
 const CHANNEL_BITRATE = 96000;
 // discord allows 100 characters in a channel name, "'s VC" is added after the name
@@ -58,11 +60,17 @@ async function CreateTempChannel(joinState: VoiceState, member: GuildMember, cat
         await joinState.setChannel(channel);
         await channel
             .send({
-                content:
-                    `Welcome to your temporary voice channel, <@${member.id}>!\n\n` +
-                    `You can customize it with the \`/tempvc\` commands, like \`/tempvc name\`, \`/tempvc limit\` or \`/tempvc visibility\`.\n\n` +
-                    `Example:\nTo invite someone to your channel, use \`/tempvc invite\`.\n\n` +
-                    `Whitelist is by default disabled.`,
+                content: `<@${member.id}>`,
+                embeds: [
+                    new EmbedBuilder()
+                        .setColor(COLORS.info)
+                        .setTitle("🔊 Your voice channel")
+                        .setDescription(
+                            "`/tempvc name` · `/tempvc limit` · `/tempvc visibility` · `/tempvc invite`\n" +
+                            "-# Whitelist is off by default.",
+                        ),
+                ],
+                allowedMentions: { users: [member.id] },
             })
             .catch(() => null);
     } catch (error) {
@@ -82,6 +90,9 @@ export default {
     async execute(oldState: VoiceState, newState: VoiceState) {
         // muting, deafening and streaming also end up here, only joining, leaving and moving matters
         if (oldState.channelId === newState.channelId) return;
+
+        // the radio leaves a while after the last listener did
+        CheckListeners(newState.guild);
 
         const guildId = newState.guild.id;
         // the channel people join to get a channel of their own, and the category the channels are made in

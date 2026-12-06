@@ -4,6 +4,7 @@ import type { ButtonInteraction } from "discord.js";
 import { EmbedBuilder, MessageFlags } from "discord.js";
 import type { PolisenEvent } from "../../features/polisen.js";
 import { GetEventTime, IsEventPath, LoadPolisenCache, ParsePolisenTime } from "../../features/polisen.js";
+import { Fail } from "../../utils/embeds.js";
 
 type EventDetails = { lastUpdated: string | null; mainContent: string; writer: string };
 
@@ -118,22 +119,18 @@ const button: Button = {
 
         const id = parseInt(interaction.customId.split(":")[1], 10) || null;
         if (!id) {
-            await interaction.editReply({
-                content: "Invalid event id.",
-            });
+            await interaction.editReply(Fail("Invalid event."));
             return;
         }
         const event = (await LoadPolisenCache()).find((item) => item.id === id);
         if (!event) {
-            await interaction.editReply({
-                content: "Event not found in local database, erm contact Vera.",
-            });
+            await interaction.editReply(Fail("That event is too old, I don't have it saved anymore."));
             return;
         }
 
         // the url is put after the host, so it has to be a path (something like "@other.site" would make the bot fetch another site)
         if (!IsEventPath(event.url)) {
-            await interaction.editReply({ content: "That event has an invalid link." });
+            await interaction.editReply(Fail("This event has no page on **polisen.se**."));
             return;
         }
 
@@ -143,7 +140,7 @@ const button: Button = {
             details = await scrapeEventDetails(event.url);
         } catch (error) {
             console.error("Could not get the polisen.se page:", error);
-            await interaction.editReply({ content: "Couldn't get the page from polisen.se right now, try again later." });
+            await interaction.editReply(Fail("Couldn't reach **polisen.se**, try again later."));
             return;
         }
         await interaction.editReply({ content: null, embeds: [BuildEventEmbed(event, details)] });

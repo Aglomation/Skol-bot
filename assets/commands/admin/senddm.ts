@@ -1,9 +1,10 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { MessageFlags, PermissionFlagsBits } from "discord.js";
+import { EmbedBuilder, MessageFlags, PermissionFlagsBits } from "discord.js";
+import { COLORS, Fail, Ok } from "../../../utils/embeds.js";
 import { SendLog } from "../../../utils/logChannel.js";
 import { HasPermission } from "../../../utils/permissions.js";
 
-// the header, the sender and the footer have to fit in the 2000 characters of a DM with the message, the name of a server can be 100
+// a message option can be 6000 characters, a DM this long is already a wall of text
 const MAX_MESSAGE_LENGTH = 1500;
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -21,9 +22,13 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 		);
 
 // the person can see it is from the staff of this server, and that what they answer is read (DMs to the bot are forwarded)
-function BuildDirectMessage(serverName: string, message: string, senderName: string | null): string {
-	const sender = senderName ? `Sent by ${senderName}. ` : "";
-	return `## Message from the staff of ${serverName}\n${message}\n\n-# ${sender}You can answer this message, the staff will see it.`;
+function BuildDirectMessage(serverName: string, message: string, senderName: string | null): EmbedBuilder {
+	const sender = senderName ? `Sent by ${senderName} • ` : "";
+	return new EmbedBuilder()
+		.setColor(COLORS.info)
+		.setTitle(`📨 Message from the staff of ${serverName}`)
+		.setDescription(message)
+		.setFooter({ text: `${sender}Reply here and the staff will see it.` });
 }
 
 export default async function command(interaction: ChatInputCommandInteraction) {
@@ -37,16 +42,16 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	const showName = interaction.options.getBoolean("show_name") ?? false;
 
 	if (user.bot) {
-		await interaction.editReply("I can't send a DM to a bot.");
+		await interaction.editReply(Fail("I can't DM a bot."));
 		return;
 	}
 	if (!message) {
-		await interaction.editReply("The message is empty.");
+		await interaction.editReply(Fail("The message is empty."));
 		return;
 	}
 
-	const content = BuildDirectMessage(interaction.guild.name, message, showName ? interaction.user.displayName : null);
-	const delivered = await user.send({ content, allowedMentions: { parse: [] } }).then(
+	const embed = BuildDirectMessage(interaction.guild.name, message, showName ? interaction.user.displayName : null);
+	const delivered = await user.send({ embeds: [embed], allowedMentions: { parse: [] } }).then(
 		() => true,
 		() => false,
 	);
@@ -61,7 +66,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	// discord often blocks a DM to someone who doesn't share a server with the bot, which is the case for people who left or were banned
 	await interaction.editReply(
 		delivered
-			? `Sent the DM to <@${user.id}>.`
-			: `I couldn't send the DM to <@${user.id}>. They closed their DMs or blocked me, or they don't share a server with me anymore (discord often blocks that).`,
+			? Ok(`Sent the DM to <@${user.id}>.`)
+			: Fail(`Couldn't DM <@${user.id}>. Their DMs are closed, they blocked me, or we don't share a server anymore.`),
 	);
 }

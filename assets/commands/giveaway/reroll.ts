@@ -1,8 +1,8 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { MessageFlags, PermissionFlagsBits } from "discord.js";
-import { FindGiveaway, IsActive, RerollGiveaway } from "../../../features/giveaway.js";
+import { MessageFlags } from "discord.js";
+import { CanManageGiveaway, FindGiveaway, IsActive, RerollGiveaway } from "../../../features/giveaway.js";
+import { Fail, Ok, Warn } from "../../../utils/embeds.js";
 import { ExplainError } from "../../../utils/errorText.js";
-import { HasPermission } from "../../../utils/permissions.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -21,23 +21,20 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 
 	const giveaway = await FindGiveaway(interaction.guild.id, interaction.options.getString("giveaway", true));
 	if (!giveaway) {
-		await interaction.editReply("I can't find that giveaway, pick one from the list. They are only kept for 7 days after they end.");
+		await interaction.editReply(Fail("Giveaway not found, pick one from the list.\n-# Ended giveaways are kept for 7 days."));
 		return;
 	}
-	if (interaction.user.id !== giveaway.ownerId && !(await HasPermission(interaction, PermissionFlagsBits.Administrator))) {
-		await interaction.editReply("You can't reroll a giveaway you didn't start.");
-		return;
-	}
+	if (!(await CanManageGiveaway(interaction, giveaway, "reroll"))) return;
 	if (IsActive(giveaway)) {
-		await interaction.editReply("That giveaway is still running, use `/giveaway end` to end it first.");
+		await interaction.editReply(Warn("That giveaway is still running, end it first with `/giveaway end`."));
 		return;
 	}
 
 	try {
 		const winners = await RerollGiveaway(interaction.client, giveaway, interaction.options.getInteger("winners") ?? 1);
-		await interaction.editReply(winners.length > 0 ? "New winners drawn and announced." : "Nobody else can win, there are no more valid entries.");
+		await interaction.editReply(winners.length > 0 ? Ok("🎉 New winners drawn and announced.") : Warn("Nobody else can win, there are no more valid entries."));
 	} catch (error) {
 		console.error("Could not reroll a giveaway:", error);
-		await interaction.editReply(`I couldn't reroll the giveaway: ${ExplainError(error)}`);
+		await interaction.editReply(Fail(`Couldn't reroll the giveaway: ${ExplainError(error)}`));
 	}
 }

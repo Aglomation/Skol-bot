@@ -3,7 +3,7 @@ import {
     MessageFlags,
     PermissionFlagsBits,
 } from "discord.js";
-import { BuildRulesEmbed, MENTIONED_CHANNELS_MESSAGE } from "../../../../features/rules.js";
+import { BuildRulesEmbeds, MENTIONED_CHANNELS_MESSAGE } from "../../../../features/rules.js";
 import { HasPermission } from "../../../../utils/permissions.js";
 import { GetPostChannel } from "./shared.js";
 
@@ -23,7 +23,7 @@ export default async function command(
     const channel = await GetPostChannel(interaction);
     if (!channel) return;
 
-    await channel.send({ embeds: [BuildRulesEmbed(interaction.guild)] });
+    await channel.send({ embeds: BuildRulesEmbeds(interaction.guild) });
     await channel.send(MENTIONED_CHANNELS_MESSAGE);
 
     await interaction.deleteReply();

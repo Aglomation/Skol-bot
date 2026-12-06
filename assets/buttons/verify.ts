@@ -1,7 +1,7 @@
 import type { ButtonInteraction, GuildMember } from "discord.js";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags } from "discord.js";
 
-import { BuildRulesEmbed, MENTIONED_CHANNELS_MESSAGE } from "../../features/rules.js";
+import { BuildRulesEmbeds, MENTIONED_CHANNELS_MESSAGE } from "../../features/rules.js";
 import { BuildStep } from "../../features/verify/flow.js";
 import { COLORS, Fail } from "../../utils/embeds.js";
 import { SendLog } from "../../utils/logChannel.js";
@@ -88,7 +88,7 @@ const button: Button = {
 		}
 
 		if (interaction.customId === "verify:rules") {
-			await interaction.editReply({ content: MENTIONED_CHANNELS_MESSAGE, embeds: [BuildRulesEmbed(interaction.guild)], components: [] });
+			await interaction.editReply({ content: MENTIONED_CHANNELS_MESSAGE, embeds: BuildRulesEmbeds(interaction.guild), components: [] });
 			return;
 		}
 		if (interaction.customId === "verify:accept") {

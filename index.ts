@@ -11,7 +11,7 @@ import { MarkStopped } from "./features/startup.js";
 import { SafeError } from "./utils/errorText.js";
 import { FlushStores } from "./utils/jsonStore.js";
 import { RecordTaskRun, RegisterTask } from "./utils/taskStatus.js";
- 
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
  
 dotenv.config({ path: path.join(process.cwd(), ".env"), quiet: true });

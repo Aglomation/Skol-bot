@@ -6,7 +6,7 @@ import { Fail, Info, Ok, Warn } from "../../utils/embeds.js";
 import { SafeError } from "../../utils/errorText.js";
 
 const ENDED = Fail("This poll has ended.");
-const ALREADY_VOTED = Warn("You already voted. Anonymous votes can't be changed, nobody knows what yours was, not even the bot.");
+const ALREADY_VOTED = Warn("You already voted. Anonymous votes can't be changed. Nobody can see what you originally picked, not even the bot.");
 
 // poll:<option index>, the poll is found from the message the button is on
 const button: Button = {
@@ -45,7 +45,7 @@ async function VoteAnonymously(interaction: ButtonInteraction, poll: Poll, index
 	}
 
 	const confirmation = await AskToConfirm(interaction, {
-		question: `Vote for **${poll.options[index]}**? The poll is anonymous, so the vote can't be changed later.`,
+		question: `Vote for **${poll.options[index]}**? The poll is anonymous, and therefore your vote is permanent.`,
 		confirmLabel: "Vote",
 		confirmEmoji: "🗳️",
 		confirmStyle: ButtonStyle.Primary,

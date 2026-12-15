@@ -6,6 +6,7 @@ import { COLORS } from "../utils/embeds.js";
 import { IsDiscordError, SafeError } from "../utils/errorText.js";
 import { Cut, DiscordTime } from "../utils/format.js";
 import { CreateJsonStore } from "../utils/jsonStore.js";
+import { FetchEmbedAuthor } from "../utils/memberUtils.js";
 
 // Anonymous polls never save who picked what, only the totals and hashes of who voted.
 // That is also why an anonymous vote is one pick and can't be changed: nothing knows what it was.
@@ -51,7 +52,7 @@ const HashId = (userId: string): string => createHash("sha256").update(userId).d
 
 const OptionName = (poll: Poll, index: number): string => poll.options[index] ?? "?";
 
-const HasVoted = (poll: Poll, userId: string): boolean =>
+export const HasVoted = (poll: Poll, userId: string): boolean =>
 	poll.anonymous ? !!poll.voted?.includes(HashId(userId)) : userId in poll.votes;
 
 const VoterCount = (poll: Poll): number => (poll.anonymous ? (poll.voted?.length ?? 0) : Object.keys(poll.votes).length);
@@ -84,9 +85,10 @@ function OptionsProblem(options: string[]): string | null {
 	return null;
 }
 
-/** An ended poll shows the winner and has no buttons */
-export function BuildPollMessage(poll: Poll, ended = false) {
+/** An ended poll shows the winner and has no buttons. The owner is looked up, not saved, so deleteme (blanking ownerId) removes it */
+export async function BuildPollMessage(client: Client, poll: Poll, ended = false) {
 	const embed = new EmbedBuilder()
+		.setAuthor(poll.ownerId ? await FetchEmbedAuthor(client, poll.guildId, poll.ownerId) : null)
 		.setColor(ended ? COLORS.neutral : COLORS.info)
 		.setTitle(`📊 ${poll.question}`)
 		.setDescription(`${OptionLines(poll, ended)}\n\n${StatusLine(poll, ended)}`);
@@ -217,7 +219,7 @@ async function ShowFinalResults(client: Client, messageId: string, poll: Poll): 
 	try {
 		const channel = await client.channels.fetch(poll.channelId);
 		if (!channel?.isTextBased()) return "gone";
-		await channel.messages.edit(messageId, BuildPollMessage(poll, true));
+		await channel.messages.edit(messageId, await BuildPollMessage(client, poll, true));
 		return "shown";
 	} catch (error) {
 		if (IsDiscordError(error, RESTJSONErrorCodes.UnknownMessage, RESTJSONErrorCodes.UnknownChannel, RESTJSONErrorCodes.MissingAccess)) return "gone";

@@ -112,7 +112,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 
 	try {
 		const poll: Poll = { guildId: guild.id, channelId: channel.id, ownerId: interaction.user.id, ...read };
-		const message = await channel.send(BuildPollMessage(poll));
+		const message = await channel.send(await BuildPollMessage(interaction.client, poll));
 		await SavePoll(message.id, poll);
 		const note = poll.anonymous && Number(submitted.fields.getStringSelectValues("choices")[0] ?? 1) > 1 ? "\n-# Anonymous polls are one pick each, so it's 1." : "";
 		await submitted.editReply(Ok(`📊 Your poll is up: ${message.url}${note}`));

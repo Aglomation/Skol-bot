@@ -1,10 +1,14 @@
 import type { ButtonInteraction } from "discord.js";
-import { MessageFlags } from "discord.js";
-import { BuildPollMessage, GetPoll, POLL_BUTTON_ID, Vote } from "../../features/poll.js";
-import { Fail, Info, Ok, Warn } from "../../utils/embeds.js";
+import { ButtonStyle, MessageFlags } from "discord.js";
+import { BuildPollMessage, GetPoll, HasVoted, POLL_BUTTON_ID, type Poll, Vote, type VoteResult } from "../../features/poll.js";
 import { AskToConfirm } from "../../utils/confirm.js";
+import { Fail, Info, Ok, Warn } from "../../utils/embeds.js";
+import { SafeError } from "../../utils/errorText.js";
 
-// an option of a poll: poll:<option number>, the poll is found from the message the button is on
+const ENDED = Fail("This poll has ended.");
+const ALREADY_VOTED = Warn("You already voted. Anonymous votes can't be changed, nobody knows what yours was, not even the bot.");
+
+// poll:<option index>, the poll is found from the message the button is on
 const button: Button = {
 	data: {
 		customId: POLL_BUTTON_ID,
@@ -12,38 +16,58 @@ const button: Button = {
 	async execute(interaction: ButtonInteraction) {
 		const poll = await GetPoll(interaction.message.id);
 		const index = Number(interaction.customId.split(":")[1]);
-		if (!poll || !Number.isInteger(index) || !poll.options[index]) {
-			await interaction.reply({ ...Fail("This poll has ended."), flags: MessageFlags.Ephemeral });
+		if (!poll?.options[index]) {
+			await interaction.reply({ ...ENDED, flags: MessageFlags.Ephemeral });
 			return;
 		}
-		if (poll.anonymous) {
-			const confirmation = await AskToConfirm(interaction, {
-				question: "This poll is anonymous, due to how its votes are stored you can't change your vote later. Are you sure?",
-				confirmLabel: "Yes",
-			});
-			if (!confirmation) return;
-		}
-		const result = await Vote(poll, interaction.user.id, index);
-		if (result.state === "already") {
-			await interaction.reply({ ...Warn("You already voted. Anonymous votes can't be changed, nobody knows what yours was, even the bot doesn't know."), flags: MessageFlags.Ephemeral });
-			return;
-		}
-		if (result.state === "full") {
-			await interaction.reply({ ...Warn(`You can pick ${result.max} at most. Press one of yours to take it back first.`), flags: MessageFlags.Ephemeral });
-			return;
-		}
-		
-		// the new numbers for everyone, and the one who pressed is told what they have picked now
-		await interaction.update(BuildPollMessage(poll));
-		const picked = result.state === "voted" ? result.picked.map((option) => `**${option}**`).join(", ") : "";
-		await interaction.followUp({
-			...(result.state === "voted"
-				? Ok(`🗳️ You voted for ${picked}. ${!poll.anonymous ? "Press it again to take it back.":""}`)
-				: Info("Your vote was taken back.")),
-			flags: MessageFlags.Ephemeral,
-			allowedMentions: { parse: [] },
-		});
+
+		if (poll.anonymous) await VoteAnonymously(interaction, poll, index);
+		else await VotePublicly(interaction, poll, index);
 	},
 };
+
+async function VotePublicly(interaction: ButtonInteraction, poll: Poll, index: number) {
+	const result = await Vote(poll, interaction.user.id, index);
+	if (result.state === "full") {
+		await interaction.reply({ ...Warn(`You can pick ${result.max} at most. Press one of yours to take it back first.`), flags: MessageFlags.Ephemeral });
+		return;
+	}
+
+	await interaction.update(await BuildPollMessage(interaction.client, poll));
+	await interaction.followUp({ ...VoteMessage(result, "Press it again to take it back."), flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+}
+
+// the press is answered with the question, so the poll message is edited directly after
+async function VoteAnonymously(interaction: ButtonInteraction, poll: Poll, index: number) {
+	if (HasVoted(poll, interaction.user.id)) {
+		await interaction.reply({ ...ALREADY_VOTED, flags: MessageFlags.Ephemeral });
+		return;
+	}
+
+	const confirmation = await AskToConfirm(interaction, {
+		question: `Vote for **${poll.options[index]}**? The poll is anonymous, so the vote can't be changed later.`,
+		confirmLabel: "Vote",
+		confirmEmoji: "🗳️",
+		confirmStyle: ButtonStyle.Primary,
+		nothingDone: "You didn't vote.",
+	});
+	if (!confirmation) return;
+
+	const stillRunning = await GetPoll(interaction.message.id);
+	if (!stillRunning) {
+		await confirmation.update({ ...ENDED, components: [] });
+		return;
+	}
+
+	const result = await Vote(stillRunning, interaction.user.id, index);
+	await confirmation.update({ ...(result.state === "already" ? ALREADY_VOTED : VoteMessage(result, "🕵️ Nobody can see it.")), components: [], allowedMentions: { parse: [] } });
+	await interaction.message.edit(await BuildPollMessage(interaction.client, stillRunning)).catch((error) => console.error("Could not update a poll message:", SafeError(error)));
+}
+
+function VoteMessage(result: VoteResult, note: string) {
+	if (result.state !== "voted") return Info("Your vote was taken back.");
+	const picked = result.picked.map((option) => `**${option}**`).join(", ");
+	return Ok(`🗳️ You voted for ${picked}. ${note}`);
+}
 
 export default button;

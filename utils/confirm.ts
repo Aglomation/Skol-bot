@@ -30,7 +30,7 @@ export async function AskToConfirm(interaction: RepliableInteraction, options: C
 		new ButtonBuilder()
 			.setCustomId(yesId)
 			.setLabel(options.confirmLabel)
-			.setEmoji(options.confirmEmoji ?? "☑️")
+			.setEmoji(options.confirmEmoji ?? "✅")
 			.setStyle(options.confirmStyle ?? ButtonStyle.Danger),
 		new ButtonBuilder()
 			.setCustomId(`${CONFIRM_BUTTON_ID}:no:${interaction.id}`)

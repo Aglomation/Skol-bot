@@ -34,7 +34,7 @@ export default async function command(
 
 	// no point making a config just to clear something
 	const config = await GetFullServerConfig(interaction.guild.id);
-	if (!config?.[setting.key]) {
+	if (config?.[setting.key] === null || config?.[setting.key] === undefined) {
 		await interaction.editReply(Warn(`**${setting.label}** isn't set.`));
 		return;
 	}

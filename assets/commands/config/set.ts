@@ -1,5 +1,6 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { EmbedBuilder, MessageFlags, PermissionFlagsBits } from "discord.js";
+import type { ServerSettings } from "../../../utils/configManager.js";
 import { GetFullServerConfig, UpdateServerConfig } from "../../../utils/configManager.js";
 import { COLORS, Warn } from "../../../utils/embeds.js";
 import { HasPermission } from "../../../utils/permissions.js";
@@ -12,6 +13,15 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) => {
 		.setDescription("Change one or more server settings at once");
 
 	for (const setting of SETTINGS) {
+		if (setting.type === "number") {
+			subcommand.addIntegerOption((option) => {
+				option.setName(setting.name).setDescription(setting.description);
+				if (setting.min !== undefined) option.setMinValue(setting.min);
+				if (setting.max !== undefined) option.setMaxValue(setting.max);
+				return option;
+			});
+			continue;
+		}
 		if (setting.type === "role") {
 			subcommand.addRoleOption((option) =>
 				option.setName(setting.name).setDescription(setting.description),
@@ -39,8 +49,13 @@ export default async function command(
 	if (!(await HasPermission(interaction, PermissionFlagsBits.Administrator))) return;
 
 	// only the options that were filled in get changed
-	const changes: Partial<Record<SettingKey, string>> = {};
+	const changes: Partial<Record<SettingKey, string | number>> = {};
 	for (const setting of SETTINGS) {
+		if (setting.type === "number") {
+			const number = interaction.options.getInteger(setting.name);
+			if (number !== null) changes[setting.key] = number;
+			continue;
+		}
 		const value = setting.type === "role"
 			? interaction.options.getRole(setting.name)
 			: interaction.options.getChannel(setting.name);
@@ -59,7 +74,7 @@ export default async function command(
 		return;
 	}
 
-	await UpdateServerConfig(interaction.guild.id, changes);
+	await UpdateServerConfig(interaction.guild.id, changes as ServerSettings);
 
 	// get it again from the database so we only say saved if it actually saved
 	const saved = await GetFullServerConfig(interaction.guild.id, true);
@@ -68,7 +83,7 @@ export default async function command(
 	let failed = false;
 	for (const setting of SETTINGS) {
 		const id = changes[setting.key];
-		if (!id) continue;
+		if (id === undefined) continue;
 
 		if (saved?.[setting.key] === id) {
 			lines.push(`**${setting.label}:** ${Mention(setting, id)}`);

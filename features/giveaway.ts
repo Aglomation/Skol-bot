@@ -1,11 +1,12 @@
 import { randomInt } from "node:crypto";
 import type { Client, CommandInteraction, Guild, GuildMember, GuildTextBasedChannel } from "discord.js";
-import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, DiscordAPIError, EmbedBuilder, PermissionFlagsBits, RESTJSONErrorCodes } from "discord.js";
+import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, PermissionFlagsBits, RESTJSONErrorCodes } from "discord.js";
 import { COLORS, Fail, Info } from "../utils/embeds.js";
+import { IsDiscordError } from "../utils/errorText.js";
 import { CreateJsonStore } from "../utils/jsonStore.js";
 import { SendLog } from "../utils/logChannel.js";
 import { HasPermission } from "../utils/permissions.js";
-import { DiscordTime } from "../utils/format.js";
+import { DiscordTime, MessageLink } from "../utils/format.js";
 
 // People enter a giveaway by pressing the button on its message, the button shows how many have entered
 // Discord doesn't keep a list of who pressed a button, so the ids of the people are saved in cache/giveaways.json together with what is needed
@@ -67,8 +68,7 @@ export async function GetGiveaway(messageId: string): Promise<Giveaway | null> {
 
 export const IsActive = (giveaway: Giveaway): boolean => giveaway.endedAt === null;
 
-export const GiveawayLink = (giveaway: Giveaway): string =>
-	`https://discord.com/channels/${giveaway.guildId}/${giveaway.channelId}/${giveaway.messageId}`;
+export const GiveawayLink = (giveaway: Giveaway): string => MessageLink(giveaway.guildId, giveaway.channelId, giveaway.messageId);
 
 /**
  * Finds a giveaway of a server from a message id or a message link, null if there is none
@@ -273,7 +273,7 @@ async function FetchChannel(client: Client, giveaway: Giveaway): Promise<GuildTe
 
 // the channel or the message was deleted, so there is nothing to end
 function IsGone(error: unknown): boolean {
-	return error instanceof DiscordAPIError && (error.code === RESTJSONErrorCodes.UnknownChannel || error.code === RESTJSONErrorCodes.UnknownMessage);
+	return IsDiscordError(error, RESTJSONErrorCodes.UnknownChannel, RESTJSONErrorCodes.UnknownMessage);
 }
 
 async function Announce(channel: GuildTextBasedChannel, giveaway: Giveaway, winners: string[], again: boolean): Promise<void> {

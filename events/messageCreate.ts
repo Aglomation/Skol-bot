@@ -10,7 +10,7 @@ import { CompleteVerification, FORM_URL } from "../features/verify/flow.js";
 import { GetServerConfig } from "../utils/configManager.js";
 import { COLORS } from "../utils/embeds.js";
 import { SafeError } from "../utils/errorText.js";
-import { SendLog, SendToChannel } from "../utils/logChannel.js";
+import { DeleteAndLog, SendLog, SendToChannel } from "../utils/logChannel.js";
 import { AddModAction } from "../utils/moderationManager.js";
 import { FindByValue, PROFILE_DUPLICATE, UpdateProfile } from "../utils/profileManager.js";
 import { PurgeChannels } from "../utils/purgeMessages.js";
@@ -103,7 +103,7 @@ async function handleDMLogging(message: Message) {
 
 async function handleAutoDelete(message: Message) {
     if (!message.member?.permissions.has("Administrator")) {
-        await message.delete().catch(() => null);
+        await DeleteAndLog(message, "only admins can write there.");
     }
 }
 

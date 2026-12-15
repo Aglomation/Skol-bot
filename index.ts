@@ -26,8 +26,11 @@ const client = new Client({
 		GatewayIntentBits.DirectMessages,
 		GatewayIntentBits.GuildVoiceStates,
 		GatewayIntentBits.GuildMembers,
+		// the starboard
+		GatewayIntentBits.GuildMessageReactions,
 	],
-	partials: [Partials.Channel, Partials.Message],
+	// reactions on old messages (from before the bot started) only come with these
+	partials: [Partials.Channel, Partials.Message, Partials.Reaction, Partials.User],
 });
 
 client.commands = new Collection();

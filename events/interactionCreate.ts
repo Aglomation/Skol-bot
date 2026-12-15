@@ -1,5 +1,6 @@
 import type { AutocompleteInteraction, ButtonInteraction, ChatInputCommandInteraction, Client, ContextMenuCommandInteraction, Interaction, StringSelectMenuInteraction } from "discord.js";
 import { DiscordAPIError, Events, MessageFlags, RESTJSONErrorCodes } from "discord.js";
+import { CONFIRM_BUTTON_ID } from "../utils/confirm.js";
 import { Fail } from "../utils/embeds.js";
 import { SafeError } from "../utils/errorText.js";
 
@@ -13,7 +14,7 @@ async function ReplyOutdated(interaction: ChatInputCommandInteraction | ContextM
 }
 
 // buttons a command waits for itself with a collector, they have no handler here and that is fine
-const COLLECTOR_BUTTONS = ["privacy_deleteme_", "modprev", "modnext"];
+const COLLECTOR_BUTTONS = [CONFIRM_BUTTON_ID, "modprev", "modnext"];
 
 export default {
     name: Events.InteractionCreate,

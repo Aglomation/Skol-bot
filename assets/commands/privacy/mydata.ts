@@ -9,6 +9,8 @@ import { GetSessions } from "../../../features/lfg.js";
 import { GetListenerData } from "../../../features/radio/listeners.js";
 import { GetReminders } from "../../../features/reminders.js";
 import { GetDeadlines } from "../../../features/deadlines.js";
+import { GetUserPolls } from "../../../features/poll.js";
+import { GetUserStarboard } from "../../../features/starboard.js";
 import { COLORS, Fail, Info } from "../../../utils/embeds.js";
 import { GetProfileStrict } from "../../../utils/profileManager.js";
 
@@ -86,7 +88,13 @@ async function CollectMemberData(guildId: string, userId: string) {
     // favourite stations and where you stopped in documentaries
     const radio = await GetListenerData(guildId, userId);
 
-    if (!profile && lfgSessions.length === 0 && giveawaysWon.length === 0 && giveawaysEntered.length === 0 && reminders.length === 0 && deadlines.length === 0 && !radio) return null;
+    // which of your messages are on the starboard
+    const starboard = await GetUserStarboard(guildId, userId);
+
+    // your votes in running polls (in anonymous ones only that you voted) and the polls you made
+    const polls = await GetUserPolls(guildId, userId);
+
+    if (!profile && lfgSessions.length === 0 && giveawaysWon.length === 0 && giveawaysEntered.length === 0 && reminders.length === 0 && deadlines.length === 0 && !radio && starboard.length === 0 && polls.length === 0) return null;
 
     return {
         ...(profile ? HideStaffNotes(profile) : {}),
@@ -96,6 +104,8 @@ async function CollectMemberData(guildId: string, userId: string) {
         reminders,
         deadlines,
         radio,
+        starboard,
+        polls,
     };
 }
 

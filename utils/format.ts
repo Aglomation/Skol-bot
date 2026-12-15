@@ -9,3 +9,6 @@ export const Cut = (text: string, length: number): string => (text.length > leng
 
 // what the bot calls itself to the websites it reads, so they know who to block if it causes trouble
 export const USER_AGENT = "skol-discord-bot/1.0";
+
+/** A link to a message from its ids, also for one that is gone (the link just doesn't open then) */
+export const MessageLink = (guildId: string, channelId: string, messageId: string): string => `https://discord.com/channels/${guildId}/${channelId}/${messageId}`;

@@ -1,4 +1,4 @@
-import { bigint, boolean, jsonb, pgTable, unique, varchar } from "drizzle-orm/pg-core";
+import { bigint, boolean, integer, jsonb, pgTable, unique, varchar } from "drizzle-orm/pg-core";
 
 // Everything the moderators do to a user gets saved as one of these in user_profiles.moderation
 // The case number is just the position in the list (#1 is the first one), entries are never deleted so the numbers stay the same
@@ -41,6 +41,8 @@ export const serverConfigTable = pgTable("server_config", {
 	ticketCategory: varchar("ticket_category", { length: 255 }),
 	modRoleId: varchar("mod_role_id", { length: 255 }),
 	adminRoleId: varchar("admin_role_id", { length: 255 }),
+	starboardChannel: varchar("starboard_channel", { length: 255 }),
+	starboardThreshold: integer("starboard_threshold"),
 });
 
 export const userProfileTable = pgTable("user_profiles", {

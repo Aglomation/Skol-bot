@@ -1,5 +1,8 @@
 import { DiscordAPIError, HTTPError } from "discord.js";
 
+/** A failed discord request with one of these codes, like RESTJSONErrorCodes.UnknownMessage */
+export const IsDiscordError = (error: unknown, ...codes: number[]): boolean => error instanceof DiscordAPIError && typeof error.code === "number" && codes.includes(error.code);
+
 const KNOWN: Record<number, string> = {
 	10003: "That channel doesn't exist anymore.",
 	10008: "That message doesn't exist anymore.",

@@ -7,12 +7,12 @@ import {
 	LabelBuilder,
 	MessageFlags,
 	ModalBuilder,
-	TextInputBuilder,
 	TextInputStyle,
 } from "discord.js";
 import { Fail } from "../utils/embeds.js";
 import { ExplainError } from "../utils/errorText.js";
 import { SendLog } from "../utils/logChannel.js";
+import { MODAL_TIMEOUT_MS, TextInput } from "../utils/modals.js";
 import type { ImageSlot, Sticky, StickyChanges, StickyImage } from "./sticky.js";
 import {
 	BuildStickyMessage,
@@ -37,8 +37,6 @@ import {
 export const STICKY_BUTTON_ID = "sticky";
 export type EditorPart = "text" | "look";
 
-// the time to fill in a form, after that its answer isn't waited for anymore
-const MODAL_TIMEOUT_MS = 15 * 60 * 1000;
 // what the footer field takes for "no footer"
 const NO_FOOTER = "-";
 
@@ -76,13 +74,6 @@ const ColorText = (color: number | null | undefined) => (color == null ? "" : `#
 
 /** What the link field shows for a picture: the link, or the name of the uploaded file */
 const PictureText = (image: StickyImage | null | undefined): string => (!image ? "" : "url" in image ? image.url : `📎 ${image.name}`);
-
-function TextInput(customId: string, style: TextInputStyle, maxLength: number, value: string, placeholder?: string): TextInputBuilder {
-	const input = new TextInputBuilder().setCustomId(customId).setStyle(style).setMaxLength(maxLength).setRequired(false);
-	if (value) input.setValue(value);
-	if (placeholder) input.setPlaceholder(placeholder);
-	return input;
-}
 
 function TextModal(customId: string, sticky: Sticky | null): ModalBuilder {
 	const text = TextInput("text", TextInputStyle.Paragraph, MAX_STICKY_TEXT, sticky?.text ?? "").setRequired(true);

@@ -6,13 +6,15 @@ import { DeletePersonalData, FindAllNonNullKeys, UpdateProfile } from "../utils/
 import { RemoveUserDeadlines } from "./deadlines.js";
 import { RemoveUserFromGiveaways } from "./giveaway.js";
 import { RemoveUserFromLfg } from "./lfg.js";
+import { RemoveUserPolls } from "./poll.js";
 import { DeleteListener } from "./radio/listeners.js";
 import { RemoveUserReminders } from "./reminders.js";
+import { RemoveUserStarboard } from "./starboard.js";
 
 /** What the choices of /privacy options are called */
 export const PRIVACY_LABELS: Record<number, string> = {
 	[PRIVACY_PREFERENCE.KEEP_ALL]: "Keep everything",
-	[PRIVACY_PREFERENCE.DELETE_OPTIONAL]: "Delete my birthday (default)",
+	[PRIVACY_PREFERENCE.DELETE_OPTIONAL]: "Delete everything but my email (default)",
 	[PRIVACY_PREFERENCE.DELETE_ALL]: "Delete everything, verify again to come back",
 };
 
@@ -24,26 +26,38 @@ export const PRIVACY_LABELS: Record<number, string> = {
  */
 export async function DeleteMemberData(client: Client, guildId: string, userId: string): Promise<boolean> {
 	const keptHistory = await DeletePersonalData(userId, guildId);
-	await RemoveUserFromLfg(client, guildId, userId);
-	await RemoveUserFromGiveaways(guildId, userId);
-	await RemoveUserReminders(guildId, userId);
-	await RemoveUserDeadlines(guildId, userId);
-	await DeleteListener(guildId, userId);
+	await DeleteOptionalData(client, guildId, userId);
 	return keptHistory;
 }
 
 /**
+ * Deletes what the features saved about a member, everything outside the profile
+ * The birthday is in the profile, so it isn't deleted here
+ */
+export async function DeleteOptionalData(client: Client, guildId: string, userId: string): Promise<void> {
+	await RemoveUserFromLfg(client, guildId, userId);
+	await RemoveUserFromGiveaways(guildId, userId);
+	await RemoveUserReminders(guildId, userId);
+	await RemoveUserDeadlines(guildId, userId);
+	await RemoveUserStarboard(client, guildId, userId);
+	await RemoveUserPolls(guildId, userId);
+	await DeleteListener(guildId, userId);
+}
+
+/**
  * Does what the member picked in /privacy options, for someone who left
+ * Without a profile they never picked, so the default is used
  * While a ban is active the email stays (DeletePersonalData keeps it), the daily cleanup deletes it once the ban is over
  */
-export async function ApplyLeavePreference(client: Client, profile: UserProfile): Promise<void> {
-	switch (profile.privacyOption || PRIVACY_PREFERENCE.DELETE_OPTIONAL) {
+export async function ApplyLeavePreference(client: Client, guildId: string, userId: string, profile: UserProfile | null): Promise<void> {
+	switch (profile?.privacyOption || PRIVACY_PREFERENCE.DELETE_OPTIONAL) {
 		case PRIVACY_PREFERENCE.DELETE_ALL:
-			await DeleteMemberData(client, profile.serverId, profile.discordId);
+			await DeleteMemberData(client, guildId, userId);
 			break;
 		case PRIVACY_PREFERENCE.DELETE_OPTIONAL:
-			// the birthday is the only optional data right now
-			if (profile.birthday !== null) await UpdateProfile(profile.discordId, profile.serverId, { birthday: null });
+			// everything but the email and verify code, so they don't have to verify again if they come back
+			if (profile && profile.birthday !== null) await UpdateProfile(userId, guildId, { birthday: null });
+			await DeleteOptionalData(client, guildId, userId);
 			break;
 	}
 }
@@ -70,13 +84,12 @@ export async function CleanUpLeftMembers(guild: Guild): Promise<void> {
 		if (memberIds.has(profile.discordId) || GetActiveBan(profile)) continue;
 
 		const preference = profile.privacyOption || PRIVACY_PREFERENCE.DELETE_OPTIONAL;
-		const hasData =
-			preference === PRIVACY_PREFERENCE.DELETE_ALL
-				? !!(profile.email || profile.verifycode || profile.birthday !== null)
-				: preference === PRIVACY_PREFERENCE.DELETE_OPTIONAL && profile.birthday !== null;
-		if (!hasData) continue;
+		if (preference === PRIVACY_PREFERENCE.KEEP_ALL) continue;
+		// delete everything only has to run once, after that only the moderation history can be left
+		if (preference === PRIVACY_PREFERENCE.DELETE_ALL && !(profile.email || profile.verifycode || profile.birthday !== null)) continue;
 
-		await ApplyLeavePreference(guild.client, profile).catch((error) =>
+		// the rest is checked in the features, which keep their data in memory, so this is cheap
+		await ApplyLeavePreference(guild.client, guild.id, profile.discordId, profile).catch((error) =>
 			console.error("Could not apply the leave preference in the privacy cleanup:", SafeError(error)),
 		);
 	}

@@ -1,5 +1,32 @@
-import type { AttachmentBuilder, Client } from "discord.js";
+import type { AttachmentBuilder, Client, Message, PartialMessage } from "discord.js";
 import { GetServerConfig } from "./configManager.js";
+import { Cut } from "./format.js";
+
+// how much of a deleted message is shown in the log
+const QUOTE_LENGTH = 500;
+
+/** What a message said as a quote for the log, with how many files it had */
+export function QuoteMessage(message: Message | PartialMessage): string {
+	const text = message.content ? Cut(message.content, QUOTE_LENGTH).replace(/\n/g, "\n> ") : "";
+	const files = message.attachments?.size ?? 0;
+	return [text ? `> ${text}` : null, files > 0 ? `-# 📎 ${files} file${files === 1 ? "" : "s"}` : null].filter(Boolean).join("\n");
+}
+
+/**
+ * Deletes someone's message and says in the log channel who wrote it, where, why and what it said
+ * Not for the bot's own messages (panels and so on), those come and go all the time
+ * Nothing is logged if it couldn't be deleted
+ */
+export async function DeleteAndLog(message: Message, reason: string): Promise<void> {
+	const deleted = await message.delete().then(
+		() => true,
+		() => false,
+	);
+	if (!deleted || !message.guildId) return;
+
+	const quote = QuoteMessage(message);
+	await SendLog(message.client, message.guildId, `🗑️ Deleted a message from <@${message.author.id}> in <#${message.channelId}>: ${reason}${quote ? `\n${quote}` : ""}`);
+}
 
 // discord doesn't take messages over 2000 characters
 const MAX_LENGTH = 2000;

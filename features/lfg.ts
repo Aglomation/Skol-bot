@@ -1,7 +1,8 @@
 import type { Client, GuildTextBasedChannel } from "discord.js";
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from "discord.js";
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, RESTJSONErrorCodes } from "discord.js";
 import { ParseDuration } from "../utils/duration.js";
 import { COLORS } from "../utils/embeds.js";
+import { IsDiscordError } from "../utils/errorText.js";
 import { CreateJsonStore } from "../utils/jsonStore.js";
 import type { SwedenParts } from "../utils/swedenTime.js";
 import { GetSwedenParts, SwedenToUtc } from "../utils/swedenTime.js";
@@ -214,8 +215,6 @@ function GetChannel(client: Client, session: LfgSession): GuildTextBasedChannel 
 	return channel as GuildTextBasedChannel;
 }
 
-const IsUnknownMessage = (error: unknown) => typeof error === "object" && error !== null && "code" in error && error.code === 10008;
-
 // the notice is an embed, the pings stay in the content because mentions in an embed don't notify anyone
 async function Say(channel: GuildTextBasedChannel, session: LfgSession, text: string, ids: string[]): Promise<void> {
 	await channel
@@ -235,7 +234,7 @@ export async function RefreshMessage(client: Client, session: LfgSession): Promi
 	try {
 		await channel.messages.edit(session.id, { embeds: [BuildEmbed(session)], components: BuildRows(session) });
 	} catch (error) {
-		if (IsUnknownMessage(error)) {
+		if (IsDiscordError(error, RESTJSONErrorCodes.UnknownMessage)) {
 			session.status = "ended";
 			session.closedAt = Date.now();
 			await SaveSessions();
@@ -274,20 +273,24 @@ export async function CancelSession(client: Client, session: LfgSession, byId: s
 }
 
 export async function RemoveUserFromLfg(client: Client, guildId: string, userId: string): Promise<void> {
+	let changed = false;
 	for (const session of await GetSessions(guildId)) {
 		if (session.hostId === userId) {
 			await GetChannel(client, session)?.messages.delete(session.id).catch(() => null);
 			sessions.delete(session.id);
+			changed = true;
 			continue;
 		}
 
 		if (![...session.going, ...session.maybe, ...session.waitlist].includes(userId)) continue;
 
 		ApplySignup(session, userId, "leave");
+		changed = true;
 		if (IsActive(session)) await RefreshMessage(client, session);
 	}
 
-	await SaveSessions();
+	// the daily privacy cleanup runs this for everyone that left, most have nothing here
+	if (changed) await SaveSessions();
 }
 
 export async function RunLfgTick(client: Client, now = Date.now()): Promise<void> {

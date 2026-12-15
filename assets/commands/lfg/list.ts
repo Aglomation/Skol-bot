@@ -2,6 +2,7 @@ import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from 
 import { EmbedBuilder, MessageFlags } from "discord.js";
 import { GetUpcoming } from "../../../features/lfg.js";
 import { COLORS, Info } from "../../../utils/embeds.js";
+import { MessageLink } from "../../../utils/format.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand.setName("list").setDescription("Shows the list of sessions");
@@ -16,7 +17,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	}
 
 	const lines = sessions.map((session) => {
-		const url = `https://discord.com/channels/${session.guildId}/${session.channelId}/${session.id}`;
+		const url = MessageLink(session.guildId, session.channelId, session.id);
 		const slots = session.maxPlayers === null ? `${session.going.length}` : `${session.going.length}/${session.maxPlayers}`;
 		return `<t:${Math.floor(session.startsAt / 1000)}:R> **[${session.game}](${url})** · <@${session.hostId}> · ${slots} going`;
 	});

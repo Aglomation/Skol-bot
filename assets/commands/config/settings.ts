@@ -1,4 +1,5 @@
 import { ChannelType } from "discord.js";
+import { DEFAULT_THRESHOLD } from "../../../features/starboard.js";
 import type { ServerConfigKey } from "../../../utils/configManager.js";
 
 export type SettingKey = Exclude<ServerConfigKey, "id" | "isDevServer">;
@@ -14,8 +15,12 @@ export type Setting = {
 	key: SettingKey; // the column in server_config
 	label: string;
 	description: string;
-	type: "channel" | "role";
+	type: "channel" | "role" | "number";
 	channelTypes?: SettingChannelType[];
+	/** For a number: the smallest and biggest it can be, and what it is when it isn't set */
+	min?: number;
+	max?: number;
+	fallback?: number;
 };
 
 export const TEXT_CHANNELS: SettingChannelType[] = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
@@ -37,11 +42,17 @@ export const SETTINGS: Setting[] = [
 	{ name: "mod_role", key: "modRoleId", label: "Mod role", description: "The moderator role", type: "role" },
 	{ name: "admin_role", key: "adminRoleId", label: "Admin role", description: "The admin role", type: "role" },
 	{ name: "birthday_role", key: "birthdayRoleId", label: "Birthday role", description: "Given to members on their birthday, taken back the day after", type: "role" },
+	{ name: "starboard", key: "starboardChannel", label: "Starboard channel", description: "Where messages with enough starboard reactions are posted", type: "channel" },
+	{ name: "starboard_threshold", key: "starboardThreshold", label: "Starboard threshold", description: `How many people have to react (default ${DEFAULT_THRESHOLD})`, type: "number", min: 1, max: 100, fallback: DEFAULT_THRESHOLD },
 ];
 
 /**
- * Turns a saved id into a mention
+ * How a saved value is shown: a mention for a channel or role, the number for a number
  */
-export function Mention(setting: Setting, id: string): string {
-	return setting.type === "role" ? `<@&${id}>` : `<#${id}>`;
+export function Mention(setting: Setting, value: string | number): string {
+	if (setting.type === "number") return `**${value}**`;
+	return setting.type === "role" ? `<@&${value}>` : `<#${value}>`;
 }
+
+/** "Not set", or for a number with a default what it is then */
+export const NotSet = (setting: Setting): string => (setting.fallback !== undefined ? `Not set (${setting.fallback})` : "Not set");

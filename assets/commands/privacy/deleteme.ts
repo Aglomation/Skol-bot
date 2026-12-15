@@ -1,66 +1,15 @@
-import type {
-    ButtonInteraction,
-    ChatInputCommandInteraction,
-    Guild,
-    SlashCommandSubcommandBuilder,
-} from "discord.js";
+import type { ChatInputCommandInteraction, Guild, SlashCommandSubcommandBuilder } from "discord.js";
 
-import {
-    ActionRowBuilder,
-    ButtonBuilder,
-    ButtonStyle,
-    ComponentType,
-    MessageFlags,
-} from "discord.js";
+import { MessageFlags } from "discord.js";
 import { DeleteMemberData as DeleteAllData } from "../../../features/privacy.js";
 import { RemoveVerifiedRoles } from "../../../features/verify/flow.js";
-import { Fail, Info, Ok, Warn } from "../../../utils/embeds.js";
+import { AskToConfirm } from "../../../utils/confirm.js";
+import { Fail, Info, Ok } from "../../../utils/embeds.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
     subcommand
         .setName("deleteme")
         .setDescription("Request deletion of your data. This action is irreversible");
-
-const CONFIRM_ID = "privacy_deleteme_confirm";
-const CANCEL_ID = "privacy_deleteme_cancel";
-const CONFIRMATION_TIMEOUT_MS = 30000;
-
-/**
- * Asks "are you sure" with a confirm and a cancel button
- * @returns The press of the confirm button (still to be answered), null if they cancelled or didn't answer in time
- */
-async function AskForConfirmation(interaction: ChatInputCommandInteraction): Promise<ButtonInteraction | null> {
-    const buttons = new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setCustomId(CONFIRM_ID).setLabel("Delete my data").setEmoji("🗑️").setStyle(ButtonStyle.Danger),
-        new ButtonBuilder().setCustomId(CANCEL_ID).setLabel("Cancel").setEmoji("✖️").setStyle(ButtonStyle.Secondary),
-    );
-
-    await interaction.reply({
-        ...Warn("Delete your data? This can't be undone and removes your access to the server."),
-        flags: MessageFlags.Ephemeral,
-        components: [buttons],
-    });
-    const question = await interaction.fetchReply();
-
-    let pressed: ButtonInteraction;
-    try {
-        pressed = await question.awaitMessageComponent({
-            componentType: ComponentType.Button,
-            time: CONFIRMATION_TIMEOUT_MS,
-            filter: (press) => press.user.id === interaction.user.id,
-        });
-    } catch {
-        await interaction.editReply({ ...Info("Timed out, nothing was deleted."), components: [] });
-        return null;
-    }
-
-    if (pressed.customId !== CONFIRM_ID) {
-        await pressed.update({ ...Info("Cancelled, nothing was deleted."), components: [] });
-        return null;
-    }
-
-    return pressed;
-}
 
 /** Takes away the verified role, deletes what the bot has saved about the member, and tells them what is left */
 async function DeleteMemberData(interaction: ChatInputCommandInteraction, guild: Guild) {
@@ -101,7 +50,12 @@ export default async function command(interaction: ChatInputCommandInteraction) 
         return;
     }
 
-    const confirmation = await AskForConfirmation(interaction);
+    const confirmation = await AskToConfirm(interaction, {
+        question: "Delete your data? This can't be undone and removes your access to the server.",
+        confirmLabel: "Delete my data",
+        confirmEmoji: "🗑️",
+        nothingDone: "Nothing was deleted.",
+    });
     if (!confirmation) return;
 
     // answering the button itself, otherwise discord shows "This interaction failed"

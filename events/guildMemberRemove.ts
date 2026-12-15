@@ -9,13 +9,10 @@ export default {
     name: Events.GuildMemberRemove,
     once: false,
     async execute(member: GuildMember | PartialGuildMember) {
-        const profile = await GetProfile(member.id, member.guild.id);
-
-        // we never saved anything about them, UpdateProfile would only make an empty profile
-        if (!profile) return;
-
         try {
-            await ApplyLeavePreference(member.client, profile);
+            // without a profile they can still have votes, sign-ups and so on, the default choice is used then
+            const profile = await GetProfile(member.id, member.guild.id);
+            await ApplyLeavePreference(member.client, member.guild.id, member.id, profile);
         } catch (error) {
             // the daily privacy cleanup tries again
             console.error("Could not apply the leave preference of a member that left:", SafeError(error));

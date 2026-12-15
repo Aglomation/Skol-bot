@@ -1,7 +1,19 @@
-import type { CommandInteraction, GuildMember } from "discord.js";
-import { PermissionFlagsBits } from "discord.js";
+import type { CommandInteraction, GuildMember, GuildTextBasedChannel } from "discord.js";
+import { ChannelType, PermissionFlagsBits } from "discord.js";
 import { GetFullServerConfig, GetServerConfig } from "./configManager.js";
 import { Fail } from "./embeds.js";
+
+/**
+ * A channel everyone, or every verified member, can read
+ * Staff channels, tickets, private threads and nsfw channels aren't, so nothing from them is shown somewhere more people see it
+ */
+export function IsPublicChannel(channel: GuildTextBasedChannel, verifiedRoleId: string | null): boolean {
+	if (channel.type === ChannelType.PrivateThread) return false;
+	if ("nsfw" in channel && channel.nsfw) return false;
+
+	const canSee = (roleId: string) => channel.permissionsFor(roleId)?.has(PermissionFlagsBits.ViewChannel) ?? false;
+	return canSee(channel.guild.roles.everyone.id) || (!!verifiedRoleId && canSee(verifiedRoleId));
+}
 
 /**
  * Checks if the member is allowed to use a command, replies if they arent

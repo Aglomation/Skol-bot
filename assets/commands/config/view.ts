@@ -3,7 +3,7 @@ import { EmbedBuilder, MessageFlags, PermissionFlagsBits } from "discord.js";
 import { GetFullServerConfig } from "../../../utils/configManager.js";
 import { COLORS } from "../../../utils/embeds.js";
 import { HasPermission } from "../../../utils/permissions.js";
-import { Mention, SETTINGS } from "./settings.js";
+import { Mention, NotSet, SETTINGS } from "./settings.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -21,8 +21,8 @@ export default async function command(
 	const config = await GetFullServerConfig(interaction.guild.id);
 
 	const lines = SETTINGS.map((setting) => {
-		const id = config?.[setting.key];
-		return `**${setting.label}:** ${id ? Mention(setting, id) : "Not set"}`;
+		const value = config?.[setting.key];
+		return `**${setting.label}:** ${typeof value === "string" || typeof value === "number" ? Mention(setting, value) : NotSet(setting)}`;
 	});
 
 	const embed = new EmbedBuilder()

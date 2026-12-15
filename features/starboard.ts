@@ -122,7 +122,7 @@ async function BuildPost(message: Message, points: number, threshold: number, ex
 
 	const jump = new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel("Jump to message").setURL(message.url);
 	return {
-		content: [`${StarEmoji(points, threshold)} **${points}**`, extras || null, `<#${message.channelId}>`, DiscordTime(message.createdTimestamp, "R")].filter(Boolean).join(" · "),
+		content: [`${StarEmoji(points, threshold)} **__${points}__**`, extras || null, `<#${message.channelId}>`, DiscordTime(message.createdTimestamp, "R")].filter(Boolean).join(" · "),
 		embeds: [embed, ...gallery],
 		components: [new ActionRowBuilder<ButtonBuilder>().addComponents(jump)],
 		allowedMentions: { parse: [] },

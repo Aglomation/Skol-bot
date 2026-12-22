@@ -23,6 +23,6 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		return;
 	}
 
-	await interaction.editReply(Ok(`📌 The sticky message in <#${channelId}> is removed.`));
+	await interaction.editReply(Ok(`Removed the sticky message in <#${channelId}>.`));
 	await SendLog(interaction.client, interaction.guild.id, `<@${interaction.user.id}> removed the sticky message in <#${channelId}>.`);
 }

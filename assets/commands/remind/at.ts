@@ -48,6 +48,6 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	}
 
 	await interaction.editReply(
-		Ok(`I'll remind you ${DiscordTime(dueAt, "F")} (${DiscordTime(dueAt, "R")}).\n-# In your DMs, or here if they're closed.`, "⏰ Reminder set"),
+		Ok(`I'll remind you ${DiscordTime(dueAt, "F")} (${DiscordTime(dueAt, "R")}).\n-# In your DMs, or here if they're closed.`, "Reminder set"),
 	);
 }

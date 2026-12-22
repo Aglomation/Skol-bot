@@ -1,8 +1,10 @@
 import type { GuildMember, PartialGuildMember } from "discord.js";
 import { AuditLogEvent, Events } from "discord.js";
+import { LogMemberChanges } from "../features/serverLog.js";
 import { SendLog } from "../utils/logChannel.js";
 import { AddModAction, GetActiveMute, IsBotTimeoutChange } from "../utils/moderationManager.js";
 import { GetProfile } from "../utils/profileManager.js";
+import { DiscordTime } from "../utils/format.js";
 
 // the audit log entry shows up a moment after the member update
 const AUDIT_LOG_DELAY_MS = 2000;
@@ -28,8 +30,6 @@ async function FindTimeoutChange(member: GuildMember): Promise<{ executorId: str
 	}
 }
 
-const Time = (ms: number) => `<t:${Math.floor(ms / 1000)}:f>`;
-
 /**
  * Timeouts given or removed straight in Discord (not with /mod) are saved in the moderation history too
  * The bot's own timeouts are skipped, its commands save those themselves
@@ -38,6 +38,8 @@ export default {
 	name: Events.GuildMemberUpdate,
 	once: false,
 	async execute(oldMember: GuildMember | PartialGuildMember, newMember: GuildMember) {
+		await LogMemberChanges(oldMember, newMember);
+
 		const now = Date.now();
 		const wasMuted = (oldMember.communicationDisabledUntilTimestamp ?? 0) > now;
 		const until = newMember.communicationDisabledUntilTimestamp ?? 0;
@@ -62,7 +64,7 @@ export default {
 			await SendLog(
 				newMember.client,
 				guildId,
-				`🔊 The timeout of <@${newMember.id}> was removed in Discord${executorId ? ` by <@${executorId}>` : ""}, the mute is ended in the history too.`,
+				`The timeout of <@${newMember.id}> was removed in Discord${executorId ? ` by <@${executorId}>` : ""}, the mute is ended in the history too.`,
 			);
 			return;
 		}
@@ -74,7 +76,7 @@ export default {
 		await SendLog(
 			newMember.client,
 			guildId,
-			`🔇 <@${executorId}> timed out <@${newMember.id}> in Discord until ${Time(until)}: ${reason}. Saved in the moderation history.`,
+			`<@${executorId}> timed out <@${newMember.id}> in Discord until ${DiscordTime(until)}: ${reason}. Saved in the moderation history.`,
 		);
 	},
 };

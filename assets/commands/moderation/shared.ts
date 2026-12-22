@@ -10,15 +10,16 @@ import { COLORS, Fail, Info } from "../../../utils/embeds.js";
 import type { ModAction, ModActionType, NumberedAction } from "../../../utils/moderationManager.js";
 import { GetActiveBan, GetActiveMute } from "../../../utils/moderationManager.js";
 import { GetProfileStrict } from "../../../utils/profileManager.js";
+import { Plural, DiscordTime, Cut } from "../../../utils/format.js";
 
-export const TYPE_INFO: Record<ModActionType, { emoji: string; label: string; color: number }> = {
-	warn: { emoji: "⚠️", label: "Warn", color: 0xFFA500 },
-	mute: { emoji: "🔇", label: "Mute", color: 0xE67E22 },
-	unmute: { emoji: "🔊", label: "Unmute", color: COLORS.success },
-	kick: { emoji: "👢", label: "Kick", color: 0xD35400 },
-	softban: { emoji: "🔨", label: "Ban", color: COLORS.error },
-	unban: { emoji: "🕊️", label: "Unban", color: COLORS.success },
-	note: { emoji: "📝", label: "Note", color: 0x95A5A6 },
+export const TYPE_INFO: Record<ModActionType, { label: string; color: number }> = {
+	warn: { label: "Warn", color: 0xFFA500 },
+	mute: { label: "Mute", color: 0xE67E22 },
+	unmute: { label: "Unmute", color: COLORS.success },
+	kick: { label: "Kick", color: 0xD35400 },
+	softban: { label: "Ban", color: COLORS.error },
+	unban: { label: "Unban", color: COLORS.success },
+	note: { label: "Note", color: 0x95A5A6 },
 };
 
 // Used for the choices in the commands
@@ -28,17 +29,6 @@ export const TYPE_CHOICES = (Object.keys(TYPE_INFO) as ModActionType[]).map((typ
 }));
 
 /**
- * Discord timestamp, shows in everyones own timezone
- */
-export function Time(ms: number, style: "f" | "F" | "R" | "d" = "f"): string {
-	return `<t:${Math.floor(ms / 1000)}:${style}>`;
-}
-
-function Shorten(text: string, max: number): string {
-	return text.length > max ? `${text.slice(0, max - 1)}…` : text;
-}
-
-/**
  * Makes one history entry into text
  * @param userId Pass this to show who it was done to (for lists with many users)
  */
@@ -46,21 +36,21 @@ export function FormatAction(entry: NumberedAction, userId?: string): string {
 	const { number, action } = entry;
 	const info = TYPE_INFO[action.type];
 
-	let text = `**#${number}** ${info.emoji} **${info.label}**`;
+	let text = `**#${number}** **${info.label}**`;
 	if (userId) text += ` • <@${userId}>`;
-	text += ` • ${Time(action.at, "R")} • ${action.by ? `<@${action.by}>` : "unknown"}\n`;
-	text += `> ${Shorten(action.reason || "No reason", 250)}\n`;
+	text += ` • ${DiscordTime(action.at, "R")} • ${action.by ? `<@${action.by}>` : "unknown"}\n`;
+	text += `> ${Cut(action.reason || "No reason", 250)}\n`;
 
 	const extra: string[] = [];
 	if (action.until !== undefined) {
 		if (action.until === null) extra.push("never ends");
-		else extra.push(`${action.until > Date.now() ? "ends" : "ended"} ${Time(action.until)}`);
+		else extra.push(`${action.until > Date.now() ? "ends" : "ended"} ${DiscordTime(action.until)}`);
 	}
 	if (action.dm === false) extra.push("dm failed");
 	if (extra.length > 0) text += `-# ${extra.join(" • ")}\n`;
 
 	if (action.voided) {
-		text += `-# 🚫 voided by <@${action.voided.by}> ${Time(action.voided.at, "R")}: ${Shorten(action.voided.reason, 100)}\n`;
+		text += `-# 🚫 voided by <@${action.voided.by}> ${DiscordTime(action.voided.at, "R")}: ${Cut(action.voided.reason, 100)}\n`;
 		// strike through the main line so voided cases are easy to see
 		text = text.replace(/^(.*)\n/, "~~$1~~\n");
 	}
@@ -190,14 +180,14 @@ export async function ShowHistory(
 	const counts = CountByType(actions);
 	const summary = (["warn", "mute", "kick", "softban", "note"] as const)
 		.filter((type) => counts[type] > 0)
-		.map((type) => `${TYPE_INFO[type].emoji} ${counts[type]} ${TYPE_INFO[type].label.toLowerCase()}${counts[type] === 1 ? "" : "s"}`)
+		.map((type) => Plural(counts[type], TYPE_INFO[type].label.toLowerCase()))
 		.join(" • ");
 
 	const status: string[] = [];
 	const mute = GetActiveMute(profile);
 	const ban = GetActiveBan(profile);
-	if (mute) status.push(`🔇 **Muted** ${mute.action.until ? `until ${Time(mute.action.until)}` : "forever"} (case #${mute.number})`);
-	if (ban) status.push(`🔨 **Banned** ${ban.action.until ? `until ${Time(ban.action.until)}` : "forever"} (case #${ban.number})`);
+	if (mute) status.push(`**Muted** ${mute.action.until ? `until ${DiscordTime(mute.action.until)}` : "forever"} (case #${mute.number})`);
+	if (ban) status.push(`**Banned** ${ban.action.until ? `until ${DiscordTime(ban.action.until)}` : "forever"} (case #${ban.number})`);
 
 	const header = [summary || "No actions", ...status].join("\n");
 	const pages = MakePages(entries.map((entry) => FormatAction(entry)));

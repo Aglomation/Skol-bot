@@ -274,7 +274,7 @@ export async function GetSrNowPlaying(channelId: number): Promise<SrNowPlaying |
 		const next = schedule.data.channel?.nextscheduledepisode;
 
 		return {
-			song: song?.title ? (song.artist ? `${song.artist} — ${song.title}` : song.title) : null,
+			song: song?.title ? (song.artist ? `${song.artist} - ${song.title}` : song.title) : null,
 			program: current?.title ?? current?.program?.name ?? null,
 			image: current?.socialimage ?? null,
 			next: next?.title ?? null,

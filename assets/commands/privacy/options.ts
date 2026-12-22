@@ -39,7 +39,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
             return;
         }
         const current = profile?.privacyOption || PRIVACY_PREFERENCE.DELETE_OPTIONAL;
-        await interaction.editReply(Info(`🔒 When you leave: **${PRIVACY_LABELS[current]}**\n-# Change it with \`/privacy options option:\``));
+        await interaction.editReply(Info(`When you leave: **${PRIVACY_LABELS[current]}**\n-# Change it with \`/privacy options option:\``));
         return;
     }
 
@@ -49,5 +49,5 @@ export default async function command(interaction: ChatInputCommandInteraction) 
         return;
     }
 
-    await interaction.editReply(Ok(`🔒 When you leave: **${PRIVACY_LABELS[optionValue]}**`));
+    await interaction.editReply(Ok(`When you leave: **${PRIVACY_LABELS[optionValue]}**`));
 }

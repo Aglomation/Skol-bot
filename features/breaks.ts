@@ -146,7 +146,7 @@ export async function GetBreakChoices(guildId: string, typed: string): Promise<{
 	return ((await store.Get())[guildId] ?? [])
 		.filter((schoolBreak) => BreakEnd(schoolBreak) > Date.now() && schoolBreak.name.toLowerCase().includes(search))
 		.slice(0, 25)
-		.map((schoolBreak) => ({ name: `${schoolBreak.name}, ${CityName(schoolBreak.city)} (${schoolBreak.start} — ${schoolBreak.end})`, value: schoolBreak.id }));
+		.map((schoolBreak) => ({ name: `${schoolBreak.name}, ${CityName(schoolBreak.city)} (${schoolBreak.start} to ${schoolBreak.end})`, value: schoolBreak.id }));
 }
 
 // ---- Reading the läsårstider pages ----

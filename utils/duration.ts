@@ -1,3 +1,5 @@
+import { JoinWithAnd } from "./format.js";
+
 // anything longer than this is a typo, and numbers this big stop being exact
 const MAX_DURATION_MS = 100 * 365 * 24 * 60 * 60 * 1000;
 
@@ -84,5 +86,5 @@ export function FormatDuration(ms: number, style: "long" | "short" = "long"): st
 
 	if (parts.length === 0) return style === "long" ? "0 seconds" : "0s";
 	if (style === "short") return parts.join(" ");
-	return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+	return JoinWithAnd(parts);
 }

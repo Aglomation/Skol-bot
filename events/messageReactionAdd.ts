@@ -2,7 +2,6 @@ import type { MessageReaction, PartialMessageReaction, PartialUser, User } from 
 import { Events } from "discord.js";
 import { OnStarReaction } from "../features/starboard.js";
 
-// a starboard emoji can put a message on the starboard
 export default {
 	name: Events.MessageReactionAdd,
 	once: false,

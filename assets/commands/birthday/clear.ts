@@ -29,5 +29,5 @@ export default async function clear(
 		return;
 	}
 
-	await interaction.editReply(Ok("🗑️ Birthday cleared."));
+	await interaction.editReply(Ok("Birthday cleared."));
 }

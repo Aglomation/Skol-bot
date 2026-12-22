@@ -96,12 +96,12 @@ export function BuildColorPicker(colors: ColorRoles, current: ColorOption | null
 	const shownHex = shown ? (shown.hex === 0xffffff ? 0xfffffe : shown.hex) : null;
 	const overview = colors.options.map((option) => `**${option.label}** \`${HexText(option.hex)}\``).join("\n");
 
-	let text = `⬅️ Nuvarande: ${current ? `**${current.label}**` : "ingen"}`;
+	let text = `Nuvarande: ${current ? `**${current.label}**` : "ingen"}`;
 	if (preview === "none") text = "Ta bort din färg?";
-	else if (preview) text = `⬅️ **${preview.label}** \`${HexText(preview.hex)}\``;
+	else if (preview) text = `Förhandsvisning: **${preview.label}** \`${HexText(preview.hex)}\``;
 
 	const embed = new EmbedBuilder()
-		.setTitle("🎨 Välj din färg")
+		.setTitle("Välj din färg")
 		.setDescription(`${overview}\n\n${text}`)
 		.setColor(shownHex ?? COLORS.sky);
 
@@ -130,15 +130,14 @@ export function BuildColorPicker(colors: ColorRoles, current: ColorOption | null
 				new ButtonBuilder()
 					.setCustomId(`${COLOR_BUTTON_ID}:apply:${key}`)
 					.setLabel(preview === "none" ? "Ta bort färg" : "Använd")
-					.setStyle(preview === "none" ? ButtonStyle.Danger : ButtonStyle.Success)
-					.setEmoji(preview === "none" ? "🗑️" : "✅"),
-				new ButtonBuilder().setCustomId(`${COLOR_BUTTON_ID}:cancel`).setLabel("Avbryt").setStyle(ButtonStyle.Secondary).setEmoji("✖️"),
+					.setStyle(preview === "none" ? ButtonStyle.Danger : ButtonStyle.Success),
+				new ButtonBuilder().setCustomId(`${COLOR_BUTTON_ID}:cancel`).setLabel("Avbryt").setStyle(ButtonStyle.Secondary),
 			),
 		);
 	} else {
 		rows.push(
 			new ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>().addComponents(
-				new ButtonBuilder().setCustomId(`${COLOR_BUTTON_ID}:preview`).setLabel("Visa alla färger").setStyle(ButtonStyle.Primary).setEmoji("🔍"),
+				new ButtonBuilder().setCustomId(`${COLOR_BUTTON_ID}:preview`).setLabel("Visa alla färger").setStyle(ButtonStyle.Primary),
 			),
 		);
 	}
@@ -149,7 +148,7 @@ export function BuildColorPicker(colors: ColorRoles, current: ColorOption | null
 export function BuildColorDone(color: ColorOption | null) {
 	const embed = new EmbedBuilder()
 		.setColor(color && color.hex !== 0 ? color.hex : COLORS.sky)
-		.setDescription(color ? `🎨 Din färg är nu **${color.label}**.` : "🗑️ Din färg är borttagen.");
+		.setDescription(color ? `Din färg är nu **${color.label}**.` : "Din färg är borttagen.");
 
 	return { embeds: [embed], components: [] };
 }

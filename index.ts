@@ -26,6 +26,10 @@ const client = new Client({
 		GatewayIntentBits.DirectMessages,
 		GatewayIntentBits.GuildVoiceStates,
 		GatewayIntentBits.GuildMembers,
+		// audit log entries and bans, for the logs
+		GatewayIntentBits.GuildModeration,
+		// who invited a new member
+		GatewayIntentBits.GuildInvites,
 		// the starboard
 		GatewayIntentBits.GuildMessageReactions,
 	],
@@ -35,7 +39,6 @@ const client = new Client({
 
 client.commands = new Collection();
 client.contextMenus = new Collection();
-client.autocompletes = new Collection();
 client.buttons = new Collection();
 client.selectMenus = new Collection();
 
@@ -176,8 +179,11 @@ async function StartRepeatingTasks() {
 		const name = file.replace(/\.(ts|js)$/, "");
 		RegisterTask(name);
 
-		// one task failing must not stop the others or take the bot down
+		// a run that is still going when the next one is due is not started twice
+		let running = false;
 		const run = async () => {
+			if (running) return;
+			running = true;
 			try {
 				await task.execute(client);
 				RecordTaskRun(name);
@@ -185,6 +191,8 @@ async function StartRepeatingTasks() {
 				console.error(`[Error] Repeating task ${file}:`, SafeError(error));
 				// a database error message has the whole query in it, with emails, /admin status shows this one
 				RecordTaskRun(name, SafeError(error));
+			} finally {
+				running = false;
 			}
 		};
 
@@ -204,7 +212,6 @@ async function startBot() {
 	const commandsData = [...(await LoadCommands()), ...(await LoadContextMenus())];
 	await RegisterAssets(client.buttons, "buttons", (button) => button.data.customId);
 	await RegisterAssets(client.selectMenus, "selectmenus", (selectMenu) => selectMenu.data.customId);
-	await RegisterAssets(client.autocompletes, "autocompletes", (autocomplete) => autocomplete.data.name);
 	await RegisterSlashCommands(commandsData);
 
 	// logging in is the last step, the handlers are all in place before the first event arrives

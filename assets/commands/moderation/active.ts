@@ -3,7 +3,8 @@ import { EmbedBuilder, MessageFlags, PermissionFlagsBits } from "discord.js";
 import { Info } from "../../../utils/embeds.js";
 import { GetActiveBan, GetActiveMute, GetModProfiles } from "../../../utils/moderationManager.js";
 import { HasPermission } from "../../../utils/permissions.js";
-import { MakePages, SendPages, Time, TYPE_INFO } from "./shared.js";
+import { MakePages, SendPages, TYPE_INFO } from "./shared.js";
+import { DiscordTime } from "../../../utils/format.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -27,7 +28,7 @@ export default async function command(
 		if (ban) {
 			lines.push({
 				at: ban.action.at,
-				text: `🔨 <@${profile.userId}> • banned ${ban.action.until ? `until ${Time(ban.action.until)}` : "forever"} (case #${ban.number})\n> ${ban.action.reason.slice(0, 200)}\n`,
+				text: `<@${profile.userId}> • banned ${ban.action.until ? `until ${DiscordTime(ban.action.until)}` : "forever"} (case #${ban.number})\n> ${ban.action.reason.slice(0, 200)}\n`,
 			});
 		}
 
@@ -35,7 +36,7 @@ export default async function command(
 		if (mute) {
 			lines.push({
 				at: mute.action.at,
-				text: `🔇 <@${profile.userId}> • muted ${mute.action.until ? `until ${Time(mute.action.until)}` : "forever"} (case #${mute.number})\n> ${mute.action.reason.slice(0, 200)}\n`,
+				text: `<@${profile.userId}> • muted ${mute.action.until ? `until ${DiscordTime(mute.action.until)}` : "forever"} (case #${mute.number})\n> ${mute.action.reason.slice(0, 200)}\n`,
 			});
 		}
 	}
@@ -51,7 +52,7 @@ export default async function command(
 
 	await SendPages(interaction, pages, (text, page, total) =>
 		new EmbedBuilder()
-			.setTitle("🔒 Active mutes and bans")
+			.setTitle("Active mutes and bans")
 			.setDescription(text)
 			.setColor(TYPE_INFO.mute.color)
 			.setFooter({ text: `Page ${page + 1}/${total} • ${lines.length} active • from the bot's history` }),

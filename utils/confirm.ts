@@ -7,22 +7,19 @@ export const CONFIRM_BUTTON_ID = "confirm";
 const DEFAULT_TIMEOUT_MS = 30 * 1000;
 
 export type ConfirmOptions = {
-	// the warning, shown above the buttons
 	question: string;
 	confirmLabel: string;
 	confirmEmoji?: string;
-	// red for things that can't be undone, the default
 	confirmStyle?: ButtonStyle.Danger | ButtonStyle.Primary | ButtonStyle.Success;
 	cancelLabel?: string;
-	// shown after cancel or no answer, like "nothing was deleted"
+	// added after "Cancelled." or "Timed out.", like "Nothing was deleted."
 	nothingDone?: string;
 	timeoutMs?: number;
 };
 
 /**
- * Asks "are you sure" privately, with a confirm and a cancel button only the one who asked can press
  * Works with a fresh or a deferred interaction (a deferred one should be ephemeral)
- * @returns The press of the confirm button, still to be answered (update it), or null if they cancelled or didn't answer in time
+ * @returns the confirm press, still to be answered, or null if they cancelled or didn't answer in time
  */
 export async function AskToConfirm(interaction: RepliableInteraction, options: ConfirmOptions): Promise<ButtonInteraction | null> {
 	const yesId = `${CONFIRM_BUTTON_ID}:yes:${interaction.id}`;

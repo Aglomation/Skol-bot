@@ -5,6 +5,7 @@ import { EmbedBuilder, MessageFlags } from "discord.js";
 import type { PolisenEvent } from "../../features/polisen.js";
 import { GetEventTime, IsEventPath, LoadPolisenCache, ParsePolisenTime } from "../../features/polisen.js";
 import { Fail } from "../../utils/embeds.js";
+import { DiscordTime } from "../../utils/format.js";
 
 type EventDetails = { lastUpdated: string | null; mainContent: string; writer: string };
 
@@ -69,7 +70,7 @@ const formatMainContent = (text: string) => {
 
             const timeRegex = /(?:Uppdatering(?:\s+\d{1,2}[:.]\d{2})?:?|\b\d{1,2}[:.]\d{2}\b)/i;
             if (trimmed.length < 20 && timeRegex.test(trimmed)) {
-                return `📝 **${trimmed}**`;
+                return `**${trimmed}**`;
             }
 
             return line;
@@ -97,7 +98,7 @@ function BuildEventEmbed(event: PolisenEvent, { lastUpdated, mainContent, writer
         .addFields(
             { name: "Typ", value: event.type, inline: true },
             { name: "Plats", value: `[${event.location.name}](https://www.google.com/maps/search/${encodeURIComponent(event.location.name)})`, inline: true },
-            { name: "Tid", value: time ? `<t:${Math.floor(time.getTime() / 1000)}:R>` : "Okänd", inline: true },
+            { name: "Tid", value: time ? DiscordTime(time.getTime(), "R") : "Okänd", inline: true },
             { name: "Skribent", value: writer || "Okänd", inline: true },
         )
         .setColor(0x005293)

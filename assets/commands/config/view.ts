@@ -22,11 +22,11 @@ export default async function command(
 
 	const lines = SETTINGS.map((setting) => {
 		const value = config?.[setting.key];
-		return `**${setting.label}:** ${typeof value === "string" || typeof value === "number" ? Mention(setting, value) : NotSet(setting)}`;
+		return `**${setting.label}:** ${value === null || value === undefined ? NotSet(setting) : Mention(setting, value)}`;
 	});
 
 	const embed = new EmbedBuilder()
-		.setTitle("⚙️ Server settings")
+		.setTitle("Server settings")
 		.setDescription(lines.join("\n"))
 		.setColor(COLORS.info);
 

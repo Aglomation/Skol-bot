@@ -2,7 +2,7 @@ import type { ChatInputCommandInteraction, GuildMember, SlashCommandSubcommandBu
 import { MessageFlags } from "discord.js";
 import { BuildColorPicker, GetColorRoles, GetCurrentColor } from "../../../features/colorRoles.js";
 import { Fail, Warn } from "../../../utils/embeds.js";
-import { IsVerified } from "../../../utils/permissions.js";
+import { IsVerified, VERIFY_FIRST_TEXT } from "../../../utils/permissions.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand.setName("color").setDescription("Change your color");
@@ -13,7 +13,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 
 	const member = interaction.member as GuildMember;
 	if (!(await IsVerified(member))) {
-		await interaction.editReply(Fail("Du måste verifiera dig först, tryck på verify-knappen."));
+		await interaction.editReply(Fail(VERIFY_FIRST_TEXT));
 		return;
 	}
 

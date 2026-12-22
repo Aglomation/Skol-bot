@@ -133,14 +133,14 @@ const command: Command = {
 		const next = GetNextDayOff(date);
 
 		const lines = [`${Day(range.start)} to ${Day(range.end)}`];
-		if (holiday) lines.push(`🎉 ${parsed ? "That day is" : "Today is"} **${holiday}**`);
-		if (next) lines.push(`🏖️ Next day off: **${next.name}**, ${Day(next.date)} (<t:${Stamp(next.date, 0)}:R>)`);
+		if (holiday) lines.push(`${parsed ? "That day is" : "Today is"} **${holiday}**`);
+		if (next) lines.push(`Next day off: **${next.name}**, ${Day(next.date)} (<t:${Stamp(next.date, 0)}:R>)`);
 
 		const embed = new EmbedBuilder()
 			.setTitle(`📅 Week ${GetIsoWeek(date)}`)
 			.setColor(COLORS.info)
 			.setDescription(lines.join("\n"))
-			.setFooter({ text: "Public holidays only, school breaks vary by municipality" });
+			.setFooter({ text: "Public holidays only, use /lov for school breaks" });
 
 		await interaction.reply({ embeds: [embed] });
 	},

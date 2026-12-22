@@ -64,20 +64,20 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 
 	const embed = new EmbedBuilder()
 		.setColor(COLORS.info)
-		.setTitle("✅ Verification status")
+		.setTitle("Verification status")
 		.setDescription(
 			`**${verified.size}** of **${humans.size}** members are verified (${Percent(verified.size, humans.size)}).\n` +
 				`**${emailOf.size}** emails are saved in this server.`,
 		)
 		.addFields(
-			{ name: `⏳ Got a code, no form yet (${started.length})`, value: ListMembers(started) },
-			{ name: `📧 Email but no verified role (${emailNoRole.length})`, value: `${ListMembers(emailNoRole)}\n-# Pressing verify again gives it back, no form needed.` },
-			{ name: `🏷️ Verified role but no email (${roleNoEmail.length})`, value: `${ListMembers(roleNoEmail)}\n-# Given by hand, or from before emails were saved. \`/admin verify manual\` adds one.` },
+			{ name: `Got a code, no form yet (${started.length})`, value: ListMembers(started) },
+			{ name: `Email but no verified role (${emailNoRole.length})`, value: `${ListMembers(emailNoRole)}\n-# Pressing verify again gives it back, no form needed.` },
+			{ name: `Verified role but no email (${roleNoEmail.length})`, value: `${ListMembers(roleNoEmail)}\n-# Given by hand, or from before emails were saved. \`/admin verify manual\` adds one.` },
 		)
 		.setFooter({ text: "Bots aren't counted" });
 
 	if (teacherRoleId) {
-		embed.addFields({ name: `👨‍🏫 Teacher email but no teacher role (${teacherNoRole.length})`, value: ListMembers(teacherNoRole) });
+		embed.addFields({ name: `Teacher email but no teacher role (${teacherNoRole.length})`, value: ListMembers(teacherNoRole) });
 	}
 
 	await interaction.editReply({ embeds: [embed], allowedMentions: { parse: [] } });

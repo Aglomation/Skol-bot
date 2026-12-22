@@ -8,6 +8,7 @@ import { GetNetworkStations } from "../../../features/radio/stations.js";
 import { CountListeners, FormatClock, GetSession, StartRadio } from "../../../features/radio/player.js";
 import { Fail, Ok } from "../../../utils/embeds.js";
 import { IsStaff } from "../../../utils/permissions.js";
+import { Cut } from "../../../utils/format.js";
 
 const MAX_CHOICES = 25;
 const MAX_CHOICE_NAME = 100;
@@ -32,7 +33,7 @@ const LOCAL_P4: Record<string, string> = {
 };
 
 type Choice = { name: string; value: string };
-const ToChoice = (name: string, value: string): Choice => ({ name: name.length > MAX_CHOICE_NAME ? `${name.slice(0, MAX_CHOICE_NAME - 1)}…` : name, value });
+const ToChoice = (name: string, value: string): Choice => ({ name: Cut(name, MAX_CHOICE_NAME), value });
 
 /** Every word typed is somewhere in the text, so "p4 göt" finds "P4 Göteborg" */
 const Matches = (text: string, typed: string) => typed.toLowerCase().split(/\s+/).filter(Boolean).every((word) => text.toLowerCase().includes(word));
@@ -128,5 +129,5 @@ export async function PlayForMember(interaction: ChatInputCommandInteraction, so
 
 	const from = startAt > 0 ? ` from **${FormatClock(startAt)}**` : "";
 	const noPanel = GetSession(channel.guild.id)?.panel ? "" : "\n-# I can't write in the chat of the voice channel, so there are no buttons.";
-	await interaction.editReply({ ...Ok(`Playing **${source.name}**${from} in <#${channel.id}>.${noPanel}`, "📻 Radio"), allowedMentions: { parse: [] } });
+	await interaction.editReply({ ...Ok(`Playing **${source.name}**${from} in <#${channel.id}>.${noPanel}`, "Radio"), allowedMentions: { parse: [] } });
 }

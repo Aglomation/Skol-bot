@@ -54,6 +54,6 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	RefreshPanel(session);
 	const length = session.source.kind === "episode" ? session.source.durationSeconds : 0;
 	await interaction.editReply(
-		Ok(`⏩ Jumped to **${FormatClock(target)}**.${target < seconds ? `\n-# It's only ${FormatClock(length)} long, so it went to the end.` : ""}`),
+		Ok(`Jumped to **${FormatClock(target)}**.${target < seconds ? `\n-# It's only ${FormatClock(length)} long, so it went to the end.` : ""}`),
 	);
 }

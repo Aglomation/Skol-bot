@@ -42,10 +42,10 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	if (minutes === 0) {
 		const hadOne = session.sleepAt !== null;
 		SetSleepTimer(session, null);
-		await interaction.editReply(Ok(hadOne ? "💤 Sleep timer off, it plays until you stop it." : "💤 There was no sleep timer."));
+		await interaction.editReply(Ok(hadOne ? "Sleep timer off." : "There was no sleep timer."));
 		return;
 	}
 
 	SetSleepTimer(session, minutes * 60 * 1000);
-	await interaction.editReply(Ok(`💤 The radio stops ${DiscordTime(session.sleepAt ?? Date.now(), "R")}.\n-# Pick **Turn it off** to cancel.`));
+	await interaction.editReply(Ok(`The radio stops ${DiscordTime(session.sleepAt ?? Date.now(), "R")}.\n-# Pick **Turn it off** to cancel.`));
 }

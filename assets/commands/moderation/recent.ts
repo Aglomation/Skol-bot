@@ -63,7 +63,7 @@ export default async function command(
 
 	await SendPages(interaction, pages, (text, page, total) =>
 		new EmbedBuilder()
-			.setTitle("🕒 Recent moderation actions")
+			.setTitle("Recent moderation actions")
 			.setDescription(text)
 			.setColor(COLORS.info)
 			.setFooter({ text: `Page ${page + 1}/${total} • ${entries.length} entries • last ${days} days` }),

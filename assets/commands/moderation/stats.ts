@@ -91,14 +91,14 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	const active = CountActivePunishments(profiles);
 
 	const actionLines = (Object.keys(TYPE_INFO) as ModActionType[])
-		.map((type) => `${TYPE_INFO[type].emoji} ${TYPE_INFO[type].label}: **${recent[type] ?? 0}** (${total[type] ?? 0} total)`)
+		.map((type) => `${TYPE_INFO[type].label}: **${recent[type] ?? 0}** (${total[type] ?? 0} total)`)
 		.join("\n");
 
 	const embed = new EmbedBuilder()
-		.setTitle(`📊 Moderation stats (last ${days} days)`)
+		.setTitle(`Moderation stats, last ${days} days`)
 		.addFields(
 			{ name: "Actions", value: actionLines },
-			{ name: "Active right now", value: `🔇 ${active.muted} muted\n🔨 ${active.banned} banned`, inline: true },
+			{ name: "Active right now", value: `${active.muted} muted\n${active.banned} banned`, inline: true },
 			{ name: "Users with history", value: `${profiles.length}`, inline: true },
 			{ name: "Most active moderators", value: TopList(moderators) },
 			{ name: "Most actioned users", value: TopList(users) },

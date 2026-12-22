@@ -19,13 +19,13 @@ const contextMenu: ContextMenu = {
 		}
 		if (!(await CanManageGiveaway(interaction, giveaway, "reroll"))) return;
 		if (IsActive(giveaway)) {
-			await interaction.editReply(Warn("Still running, use `Giveaway: End` first."));
+			await interaction.editReply(Warn("That giveaway is still running.\n-# End it first with **Giveaway: End**."));
 			return;
 		}
 
 		try {
 			const winners = await RerollGiveaway(interaction.client, giveaway, 1);
-			await interaction.editReply(winners.length > 0 ? Ok("New winner drawn and announced.") : Warn("No more valid entries, nobody else can win."));
+			await interaction.editReply(winners.length > 0 ? Ok("New winner drawn and announced.") : Warn("Nobody else can win, there are no valid entries left."));
 		} catch (error) {
 			console.error("Could not reroll a giveaway:", error);
 			await interaction.editReply(Fail(`Couldn't reroll the giveaway: ${ExplainError(error)}`));

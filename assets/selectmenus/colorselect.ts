@@ -1,7 +1,7 @@
 import type { GuildMember, StringSelectMenuInteraction } from "discord.js";
 import { BuildColorPicker, BuildColorPickerWithError, COLOR_SELECT_ID, GetColorRoles, GetCurrentColor, ParseChoice } from "../../features/colorRoles.js";
 import { Fail } from "../../utils/embeds.js";
-import { IsVerified } from "../../utils/permissions.js";
+import { IsVerified, VERIFY_FIRST_TEXT } from "../../utils/permissions.js";
 
 const selectMenu: SelectMenu = {
 	data: { customId: COLOR_SELECT_ID },
@@ -10,7 +10,7 @@ const selectMenu: SelectMenu = {
 
 		const member = interaction.member as GuildMember;
 		if (!(await IsVerified(member))) {
-			await interaction.update({ ...Fail("Du måste verifiera dig först, tryck på verify-knappen."), components: [] });
+			await interaction.update({ ...Fail(VERIFY_FIRST_TEXT), components: [] });
 			return;
 		}
 

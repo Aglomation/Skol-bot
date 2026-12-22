@@ -7,7 +7,7 @@ import { GetTicket } from "./shared.js";
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("unclaim")
-		.setDescription("Let go of this ticket, so someone else can take it (staff only)");
+		.setDescription("Let someone else take this ticket (staff)");
 
 export default async function command(interaction: ChatInputCommandInteraction) {
 	if (!interaction.guild) return;

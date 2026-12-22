@@ -22,7 +22,7 @@ import { OpenIcyStream, StationError } from "./icy.js";
 import { GetStationNowPlaying } from "./stations.js";
 import { CleanTitle, GetShoutcastTitle } from "./titles.js";
 import { SaveProgress } from "./listeners.js";
-import { Cut } from "../../utils/format.js";
+import { Cut, DiscordTime } from "../../utils/format.js";
 
 export const RADIO_BUTTON_ID = "radio";
 export const RADIO_COLOR = COLORS.sky;
@@ -239,12 +239,12 @@ export function BuildEmbed(session: Session): EmbedBuilder {
 	const { source, nowPlaying } = session;
 	const embed = new EmbedBuilder()
 		.setColor(RADIO_COLOR)
-		.setFooter({ text: `${session.paused ? "⏸️ Paused" : "▶️ Playing"} · 🔊 ${Math.round(session.volume * 100)}%${SleepText(session)}` });
+		.setFooter({ text: `${session.paused ? "Paused" : "Playing"} · Volume ${Math.round(session.volume * 100)}%${SleepText(session)}` });
 
 	if (source.kind === "episode") {
 		const description = source.description ? `${Cut(source.description, 300)}\n\n` : "";
 		return embed
-			.setAuthor({ name: `🎧 ${source.program}` })
+			.setAuthor({ name: source.program })
 			.setTitle(Cut(source.name, 256))
 			.setURL(SafeUrl(source.pageUrl))
 			.setThumbnail(SafeUrl(source.image))
@@ -252,12 +252,12 @@ export function BuildEmbed(session: Session): EmbedBuilder {
 	}
 
 	const lines = [
-		nowPlaying.title && nowPlaying.program ? `🎙️ ${nowPlaying.program}` : null,
-		nowPlaying.next ? `⏭️ ${nowPlaying.next}${nowPlaying.nextAt ? ` <t:${Math.floor(nowPlaying.nextAt / 1000)}:t>` : ""}` : null,
+		nowPlaying.title && nowPlaying.program ? nowPlaying.program : null,
+		nowPlaying.next ? `-# Next: ${nowPlaying.next}${nowPlaying.nextAt ? ` ${DiscordTime(nowPlaying.nextAt, "t")}` : ""}` : null,
 	].filter(Boolean);
 
 	return embed
-		.setAuthor({ name: `📻 ${Cut(source.name, 200)}`, iconURL: SafeUrl(source.image) ?? undefined })
+		.setAuthor({ name: Cut(source.name, 200), iconURL: SafeUrl(source.image) ?? undefined })
 		.setTitle(Cut(nowPlaying.title ?? nowPlaying.program ?? "Live", 256))
 		.setThumbnail(SafeUrl(nowPlaying.image) ?? SafeUrl(source.image))
 		.setDescription(lines.length > 0 ? lines.join("\n") : null);
@@ -283,7 +283,7 @@ function BuildButtons(session: Session): ActionRowBuilder<ButtonBuilder>[] {
 
 	const extras = [Button("songs", "🎶"), sleep];
 	const song = session.nowPlaying.title;
-	if (song) extras.push(new ButtonBuilder().setStyle(ButtonStyle.Link).setEmoji("🎧").setLabel("Spotify").setURL(SpotifySearch(song)));
+	if (song) extras.push(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel("Spotify").setURL(SpotifySearch(song)));
 	if (session.previous) extras.push(Button("previous", "↩️", ButtonStyle.Secondary, Cut(session.previous.name, 40)));
 
 	return [
@@ -524,7 +524,7 @@ async function StopWithNotice(session: Session, why: string): Promise<void> {
 	await StopRadio(session.guildId);
 	if (!channel?.isSendable()) return;
 
-	const notice = new EmbedBuilder().setColor(COLORS.warning).setDescription(`📻 The radio stopped. ${why}`);
+	const notice = new EmbedBuilder().setColor(COLORS.warning).setDescription(`The radio stopped. ${why}`);
 	await channel.send({ embeds: [notice] }).catch(() => null);
 }
 

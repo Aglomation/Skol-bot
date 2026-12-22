@@ -31,7 +31,7 @@ async function DeleteMemberData(interaction: ChatInputCommandInteraction, guild:
                 "Your data is deleted and your access to the server is removed." +
                     (keptHistory ? "\n-# Your moderation history is kept, as the privacy policy says." : "") +
                     "\n-# Tickets and the staff's log channels aren't cleared automatically, open a ticket if you want that.",
-                "🗑️ Data deleted",
+                "Data deleted",
             ),
             components: [],
         });
@@ -51,7 +51,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
     }
 
     const confirmation = await AskToConfirm(interaction, {
-        question: "Delete your data? This can't be undone and removes your access to the server.",
+        question: "Delete all your data?\n-# This can't be undone and removes your access to the server.",
         confirmLabel: "Delete my data",
         confirmEmoji: "🗑️",
         nothingDone: "Nothing was deleted.",
@@ -59,7 +59,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
     if (!confirmation) return;
 
     // answering the button itself, otherwise discord shows "This interaction failed"
-    await confirmation.update({ ...Info("⏳ Deleting your data..."), components: [] });
+    await confirmation.update({ ...Info("Deleting your data..."), components: [] });
 
     await DeleteMemberData(interaction, interaction.guild);
 }

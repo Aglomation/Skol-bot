@@ -34,7 +34,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	try {
 		await ticket.setName(name, `Renamed by ${interaction.user.username}`);
 		NoteRename(ticket.id);
-		await interaction.editReply(Ok(`✏️ Renamed to **${name}**`));
+		await interaction.editReply(Ok(`Renamed to **${name}**.`));
 	} catch (error) {
 		await interaction.editReply(Fail(`Couldn't rename the ticket: ${ExplainError(error)}`));
 	}

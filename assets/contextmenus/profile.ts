@@ -13,7 +13,7 @@ import { DiscordTime } from "../../utils/format.js";
 /** The options of one verify question that the member has the role of, like "🐟 Göteborg" */
 function PickedOptions(member: GuildMember, options: VerifyOption[]): string | null {
 	const picked = options.filter((option) => option.roleId && member.roles.cache.has(option.roleId));
-	return picked.length > 0 ? picked.map((option) => (option.emoji ? `${option.emoji} ${option.label}` : option.label)).join(", ") : null;
+	return picked.length > 0 ? picked.map((option) => option.label).join(", ") : null;
 }
 
 /** Verified, teacher or neither, shown next to the name */
@@ -45,13 +45,13 @@ const contextMenu: ContextMenu = {
 		const badge = await Badge(member);
 
 		const fields = [
-			{ name: "🏙️ City", value: PickedOptions(member, CITIES) },
-			{ name: "🎓 Program", value: PickedOptions(member, CLASSES) },
-			{ name: "📅 Year", value: PickedOptions(member, YEARS) },
+			{ name: "City", value: PickedOptions(member, CITIES) },
+			{ name: "Program", value: PickedOptions(member, CLASSES) },
+			{ name: "Year", value: PickedOptions(member, YEARS) },
 			// 0 is a real date (1970-01-01)
-			{ name: "🎂 Birthday", value: profile?.birthday != null ? FormatBirthday(profile.birthday) : null },
-			{ name: "📥 Joined", value: member.joinedTimestamp ? DiscordTime(member.joinedTimestamp, "D") : null },
-			{ name: "🗓️ Account made", value: DiscordTime(member.user.createdTimestamp, "D") },
+			{ name: "Birthday", value: profile?.birthday != null ? FormatBirthday(profile.birthday) : null },
+			{ name: "Joined", value: member.joinedTimestamp ? DiscordTime(member.joinedTimestamp, "D") : null },
+			{ name: "Account created", value: DiscordTime(member.user.createdTimestamp, "D") },
 		]
 			.filter((field): field is { name: string; value: string } => !!field.value)
 			.map((field) => ({ ...field, inline: true }));

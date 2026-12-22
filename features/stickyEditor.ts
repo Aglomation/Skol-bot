@@ -12,7 +12,7 @@ import {
 import { Fail } from "../utils/embeds.js";
 import { ExplainError } from "../utils/errorText.js";
 import { SendLog } from "../utils/logChannel.js";
-import { MODAL_TIMEOUT_MS, TextInput } from "../utils/modals.js";
+import { AskWithModal, TextInput } from "../utils/modals.js";
 import type { ImageSlot, Sticky, StickyChanges, StickyImage } from "./sticky.js";
 import {
 	BuildStickyMessage,
@@ -75,18 +75,17 @@ const ColorText = (color: number | null | undefined) => (color == null ? "" : `#
 /** What the link field shows for a picture: the link, or the name of the uploaded file */
 const PictureText = (image: StickyImage | null | undefined): string => (!image ? "" : "url" in image ? image.url : `📎 ${image.name}`);
 
-function TextModal(customId: string, sticky: Sticky | null): ModalBuilder {
-	const text = TextInput("text", TextInputStyle.Paragraph, MAX_STICKY_TEXT, sticky?.text ?? "").setRequired(true);
+function TextModal(sticky: Sticky | null): ModalBuilder {
+	const text = TextInput("text", TextInputStyle.Paragraph, { maxLength: MAX_STICKY_TEXT, value: sticky?.text, required: true });
 	const footer = sticky?.footer === undefined ? "" : (sticky.footer ?? NO_FOOTER);
 
 	return new ModalBuilder()
-		.setCustomId(customId)
-		.setTitle("📌 Sticky message")
+		.setTitle("Sticky message")
 		.addLabelComponents(
 			new LabelBuilder()
 				.setLabel("Title")
 				.setDescription("Optional, shown in bold at the top")
-				.setTextInputComponent(TextInput("title", TextInputStyle.Short, MAX_STICKY_TITLE, sticky?.title ?? "")),
+				.setTextInputComponent(TextInput("title", TextInputStyle.Short, { maxLength: MAX_STICKY_TITLE, value: sticky?.title })),
 			new LabelBuilder()
 				.setLabel("Text")
 				.setDescription("Markdown works, like **bold**, # headings and -# small text")
@@ -94,7 +93,7 @@ function TextModal(customId: string, sticky: Sticky | null): ModalBuilder {
 			new LabelBuilder()
 				.setLabel("Footer")
 				.setDescription(`Small text at the bottom. Empty is the default, ${NO_FOOTER} is no footer`)
-				.setTextInputComponent(TextInput("footer", TextInputStyle.Short, MAX_STICKY_FOOTER, footer, DEFAULT_FOOTER)),
+				.setTextInputComponent(TextInput("footer", TextInputStyle.Short, { maxLength: MAX_STICKY_FOOTER, value: footer, placeholder: DEFAULT_FOOTER })),
 		);
 }
 
@@ -104,7 +103,7 @@ function PictureLabels(slot: ImageSlot, current: StickyImage | null | undefined,
 		new LabelBuilder()
 			.setLabel(slot === "image" ? "Big image" : "Thumbnail")
 			.setDescription(`A link, ${where}. Empty it to remove the picture`)
-			.setTextInputComponent(TextInput(`${slot}Link`, TextInputStyle.Short, 2000, PictureText(current), "https://...")),
+			.setTextInputComponent(TextInput(`${slot}Link`, TextInputStyle.Short, { maxLength: 2000, value: PictureText(current), placeholder: "https://..." })),
 		new LabelBuilder()
 			.setLabel(slot === "image" ? "Or upload the big image" : "Or upload the thumbnail")
 			.setDescription(`png, jpg, gif or webp, at most ${MAX_IMAGE_MB} MB. Replaces the link`)
@@ -112,15 +111,14 @@ function PictureLabels(slot: ImageSlot, current: StickyImage | null | undefined,
 	];
 }
 
-function LookModal(customId: string, sticky: Sticky): ModalBuilder {
+function LookModal(sticky: Sticky): ModalBuilder {
 	return new ModalBuilder()
-		.setCustomId(customId)
-		.setTitle("🎨 Sticky look")
+		.setTitle("Sticky look")
 		.addLabelComponents(
 			new LabelBuilder()
 				.setLabel("Color")
 				.setDescription("Like #FF73B3, or blue, pink, green... Empty is the default")
-				.setTextInputComponent(TextInput("color", TextInputStyle.Short, 20, ColorText(sticky.color), ColorText(STICKY_COLOR))),
+				.setTextInputComponent(TextInput("color", TextInputStyle.Short, { maxLength: 20, value: ColorText(sticky.color), placeholder: ColorText(STICKY_COLOR) })),
 			...PictureLabels("image", sticky.image, "shown under the text"),
 			...PictureLabels("thumbnail", sticky.thumbnail, "small in the top right corner"),
 		);
@@ -129,12 +127,12 @@ function LookModal(customId: string, sticky: Sticky): ModalBuilder {
 /** The preview with the buttons, only the admin sees it */
 export async function BuildEditor(channelId: string, sticky: Sticky) {
 	const buttons = new ActionRowBuilder<ButtonBuilder>().addComponents(
-		new ButtonBuilder().setCustomId(`${STICKY_BUTTON_ID}:text:${channelId}`).setLabel("Text").setEmoji("✏️").setStyle(ButtonStyle.Primary),
-		new ButtonBuilder().setCustomId(`${STICKY_BUTTON_ID}:look:${channelId}`).setLabel("Color & images").setEmoji("🎨").setStyle(ButtonStyle.Secondary),
+		new ButtonBuilder().setCustomId(`${STICKY_BUTTON_ID}:text:${channelId}`).setLabel("Text").setStyle(ButtonStyle.Primary),
+		new ButtonBuilder().setCustomId(`${STICKY_BUTTON_ID}:look:${channelId}`).setLabel("Color & images").setStyle(ButtonStyle.Secondary),
 	);
 
 	return {
-		content: `-# 👀 Preview, the sticky is live in <#${channelId}>. \`/admin sticky remove\` takes it away.`,
+		content: `-# Preview, the sticky is live in <#${channelId}>. \`/admin sticky remove\` takes it away.`,
 		...(await BuildStickyMessage(sticky)),
 		// the pictures of the preview before are replaced, not added to
 		attachments: [],
@@ -201,11 +199,7 @@ export async function EditSticky(interaction: ChatInputCommandInteraction | Butt
 		return;
 	}
 
-	// the form is the first answer, so this can't be deferred
-	const customId = `stickymodal:${interaction.id}`;
-	await interaction.showModal(part === "look" && sticky ? LookModal(customId, sticky) : TextModal(customId, sticky));
-
-	const submitted = await interaction.awaitModalSubmit({ time: MODAL_TIMEOUT_MS, filter: (modal) => modal.customId === customId }).catch(() => null);
+	const submitted = await AskWithModal(interaction, part === "look" && sticky ? LookModal(sticky) : TextModal(sticky));
 	if (!submitted) return;
 
 	const fromEditor = submitted.isFromMessage();

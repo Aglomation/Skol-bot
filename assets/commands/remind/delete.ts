@@ -19,5 +19,5 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		return;
 	}
 
-	await interaction.editReply({ ...Ok(`Deleted: ${deleted.text}`, "🗑️ Reminder deleted"), allowedMentions: { parse: [] } });
+	await interaction.editReply({ ...Ok(`Deleted: ${deleted.text}`, "Reminder deleted"), allowedMentions: { parse: [] } });
 }

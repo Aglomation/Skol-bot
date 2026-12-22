@@ -20,5 +20,5 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	}
 
 	await StopRadio(interaction.guild.id);
-	await interaction.editReply(Ok("⏹️ The radio stopped."));
+	await interaction.editReply(Ok("The radio stopped."));
 }

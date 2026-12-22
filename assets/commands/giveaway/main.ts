@@ -20,7 +20,7 @@ function ChoiceKind(subcommand: string): "active" | "ended" | "all" {
 const command: Command = {
 	data: new SlashCommandBuilder()
 		.setName("giveaway")
-		.setDescription("Run giveaways, people enter by pressing a button")
+		.setDescription("Run giveaways")
 		.setContexts(InteractionContextType.Guild)
 		.addSubcommand(startBuilder)
 		.addSubcommand(endBuilder)

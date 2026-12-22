@@ -43,7 +43,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 
 	const dm = deadline.remindAt ? `\n-# I'll DM you ${DiscordTime(deadline.remindAt, "R")} as a heads-up.` : "";
 	await interaction.editReply({
-		...Ok(`**${deadline.text}** is due ${DiscordTime(dueAt, "f")} (${DiscordTime(dueAt, "R")}).${dm}`, "📌 Deadline added"),
+		...Ok(`**${deadline.text}** is due ${DiscordTime(dueAt, "f")} (${DiscordTime(dueAt, "R")}).${dm}`, "Deadline added"),
 		allowedMentions: { parse: [] },
 	});
 }

@@ -2,7 +2,7 @@ import type { ChatInputCommandInteraction, GuildMember, SlashCommandSubcommandBu
 import { MessageFlags } from "discord.js";
 import { BuildStep } from "../../../features/verify/flow.js";
 import { Fail } from "../../../utils/embeds.js";
-import { IsVerified } from "../../../utils/permissions.js";
+import { IsVerified, VERIFY_FIRST_TEXT } from "../../../utils/permissions.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -18,7 +18,7 @@ export default async function command(
 	// only verified members, the others use the verify button
 	const member = interaction.member as GuildMember;
 	if (!(await IsVerified(member))) {
-		await interaction.editReply(Fail("Du måste verifiera dig först, tryck på verify-knappen."));
+		await interaction.editReply(Fail(VERIFY_FIRST_TEXT));
 		return;
 	}
 

@@ -4,7 +4,7 @@ import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, EmbedB
 import { COLORS, Fail, Info } from "../utils/embeds.js";
 import { IsDiscordError } from "../utils/errorText.js";
 import { CreateJsonStore } from "../utils/jsonStore.js";
-import { SendLog } from "../utils/logChannel.js";
+import { SendLog, SendRoutineLog } from "../utils/logChannel.js";
 import { HasPermission } from "../utils/permissions.js";
 import { DiscordTime, MessageLink } from "../utils/format.js";
 
@@ -41,7 +41,6 @@ const store = CreateJsonStore<{ giveaways: Giveaway[] }>(FILE, () => ({ giveaway
 const giveaways = new Map<string, Giveaway>();
 const finishing = new Set<string>(); // giveaways that are being ended right now, so the tick and /giveaway end can't both do it
 let loading: Promise<void> | null = null;
-let ticking = false;
 
 const Load = (): Promise<void> =>
 	(loading ??= store.Get().then((data) => {
@@ -59,11 +58,6 @@ async function Save(): Promise<void> {
 export async function GetGiveaways(guildId?: string): Promise<Giveaway[]> {
 	await Load();
 	return [...giveaways.values()].filter((giveaway) => !guildId || giveaway.guildId === guildId);
-}
-
-export async function GetGiveaway(messageId: string): Promise<Giveaway | null> {
-	await Load();
-	return giveaways.get(messageId) ?? null;
 }
 
 export const IsActive = (giveaway: Giveaway): boolean => giveaway.endedAt === null;
@@ -106,7 +100,7 @@ export async function GetGiveawayChoices(guildId: string, kind: "active" | "ende
 export async function CanManageGiveaway(interaction: CommandInteraction, giveaway: Giveaway, action = "manage"): Promise<boolean> {
 	if (interaction.user.id === giveaway.ownerId) return true;
 	if (await HasPermission(interaction, PermissionFlagsBits.Administrator)) return true;
-	await interaction.editReply(Fail(`Only the host and the admins can ${action} this giveaway.`));
+	await interaction.editReply(Fail(`Only the host or an admin can ${action} this giveaway.`));
 	return false;
 }
 
@@ -134,14 +128,14 @@ export function BuildGiveawayMessage(giveaway: Giveaway) {
 			]
 		: [
 				`**Ended:** ${DiscordTime(giveaway.endedAt ?? giveaway.endsAt, "R")}`,
-				`**Winners:** ${giveaway.winnerIds.length > 0 ? Mentions(giveaway.winnerIds) : "Nobody, there were no valid entries"}`,
+				`**Winners:** ${giveaway.winnerIds.length > 0 ? Mentions(giveaway.winnerIds) : "Nobody, no valid entries"}`,
 				`**Entries:** ${giveaway.entrants.length}`,
 				`**Hosted by:** <@${giveaway.ownerId}>`,
 			];
 	if (giveaway.roleId && IsActive(giveaway)) lines.push(`**Only for:** <@&${giveaway.roleId}>`);
 
 	return {
-		content: IsActive(giveaway) ? `${GIVEAWAY_EMOJI} **GIVEAWAY** ${GIVEAWAY_EMOJI}` : `${GIVEAWAY_EMOJI} **GIVEAWAY ENDED** ${GIVEAWAY_EMOJI}`,
+		content: IsActive(giveaway) ? "**Giveaway**" : "**Giveaway ended**",
 		embeds: [
 			new EmbedBuilder()
 				.setTitle(giveaway.prize)
@@ -177,7 +171,7 @@ export function BuildEntriesReply(giveaway: Giveaway) {
 	if (mentions.length > MAX_ENTRIES_IN_EMBED) {
 		return {
 			content: "",
-			embeds: Info(`${giveaway.entrants.length} people entered, too many for a message, so their ids are in the file.`).embeds,
+			embeds: Info(`${giveaway.entrants.length} people entered, too many to list here.\n-# Their ids are in the file.`).embeds,
 			files: [new AttachmentBuilder(Buffer.from(giveaway.entrants.join("\n")), { name: "entries.txt" })],
 		};
 	}
@@ -185,7 +179,7 @@ export function BuildEntriesReply(giveaway: Giveaway) {
 	return {
 		embeds: [
 			new EmbedBuilder()
-				.setTitle(`🎉 Entries for ${giveaway.prize.slice(0, 200)}`)
+				.setTitle(`Entries for ${giveaway.prize.slice(0, 200)}`)
 				.setDescription(mentions)
 				.setFooter({ text: `${giveaway.entrants.length} entered` })
 				.setColor(IsActive(giveaway) ? COLOR_ACTIVE : COLOR_ENDED),
@@ -221,10 +215,10 @@ type EntryResult = { state: "entered" | "left" } | { state: "blocked"; reason: s
 export async function ToggleGiveawayEntry(giveaway: Giveaway, member: GuildMember, now = Date.now()): Promise<EntryResult> {
 	if (!IsActive(giveaway)) return { state: "blocked", reason: "This giveaway has ended." };
 	// the time is up, the winners are drawn by the next check (at most 15 seconds later)
-	if (now >= giveaway.endsAt) return { state: "blocked", reason: "This giveaway is over, winners are drawn in a moment." };
+	if (now >= giveaway.endsAt) return { state: "blocked", reason: "Time's up. The winners are drawn in a moment." };
 	if (giveaway.roleId && !member.roles.cache.has(giveaway.roleId)) return { state: "blocked", reason: `Only members with <@&${giveaway.roleId}> can enter.` };
 	// the host is never drawn, so entering would only make the count wrong
-	if (member.id === giveaway.ownerId) return { state: "blocked", reason: "You started this giveaway, so you can't enter it." };
+	if (member.id === giveaway.ownerId) return { state: "blocked", reason: "You can't enter your own giveaway." };
 
 	// everything up to the save happens without waiting, so two presses at the same moment can't both think they were first
 	const entered = giveaway.entrants.includes(member.id);
@@ -297,7 +291,7 @@ async function GiveUp(client: Client, giveaway: Giveaway, now: number): Promise<
 	giveaway.endedAt = now;
 	giveaway.winnerIds = [];
 	await Save();
-	await SendLog(client, giveaway.guildId, `The giveaway for **${giveaway.prize}** could not be ended, the message or the channel was deleted.`);
+	await SendLog(client, giveaway.guildId, `Couldn't end the giveaway for **${giveaway.prize}**, its message or channel was deleted.`);
 	return [];
 }
 
@@ -324,7 +318,7 @@ export async function FinishGiveaway(client: Client, giveaway: Giveaway, now = D
 
 		await message.edit(BuildGiveawayMessage(giveaway)).catch((error) => console.error("Could not edit a giveaway:", error));
 		await Announce(channel, giveaway, winners, false);
-		await SendLog(client, giveaway.guildId, `The giveaway for **${giveaway.prize}** ended. Winners: ${winners.length > 0 ? Mentions(winners) : "nobody"}. ${GiveawayLink(giveaway)}`);
+		await SendRoutineLog(client, giveaway.guildId, `The giveaway for **${giveaway.prize}** ended. Winners: ${winners.length > 0 ? Mentions(winners) : "nobody"}. ${GiveawayLink(giveaway)}`);
 
 		return winners;
 	} catch (error) {
@@ -350,7 +344,7 @@ export async function RerollGiveaway(client: Client, giveaway: Giveaway, count: 
 	giveaway.winnerIds.push(...winners);
 	await Save();
 	await Announce(channel, giveaway, winners, true);
-	await SendLog(client, giveaway.guildId, `The giveaway for **${giveaway.prize}** was rerolled. New winners: ${Mentions(winners)}. ${GiveawayLink(giveaway)}`);
+	await SendRoutineLog(client, giveaway.guildId, `The giveaway for **${giveaway.prize}** was rerolled. New winners: ${Mentions(winners)}. ${GiveawayLink(giveaway)}`);
 	return winners;
 }
 
@@ -416,39 +410,32 @@ export async function GetGiveawaysEnteredBy(guildId: string, userId: string): Pr
  * Ends the giveaways whose time has run out (also the ones that ran out while the bot was off) and forgets the old ones
  */
 export async function RunGiveawayTick(client: Client, now = Date.now()): Promise<void> {
-	if (ticking) return;
-	ticking = true;
-
-	try {
-		let changed = false;
-		for (const giveaway of await GetGiveaways()) {
-			if (!IsActive(giveaway)) {
-				if (now - (giveaway.endedAt ?? now) > KEEP_ENDED_MS) {
-					giveaways.delete(giveaway.messageId);
-					changed = true;
-				}
-				continue;
-			}
-
-			if (now < giveaway.endsAt) continue;
-			// during an outage the server isn't there, it is not a reason to give up on the giveaway
-			if (!client.guilds.cache.has(giveaway.guildId)) continue;
-
-			try {
-				await FinishGiveaway(client, giveaway, now);
-			} catch (error) {
-				giveaway.attempts++;
-				console.error(`Could not end a giveaway (try ${giveaway.attempts} of ${MAX_ATTEMPTS}):`, error);
-				if (giveaway.attempts >= MAX_ATTEMPTS) {
-					giveaway.endedAt = now;
-					await SendLog(client, giveaway.guildId, `The giveaway for **${giveaway.prize}** could not be ended after ${MAX_ATTEMPTS} tries. Use \`/giveaway reroll\` or draw the winner by hand: ${GiveawayLink(giveaway)}`);
-				}
+	let changed = false;
+	for (const giveaway of await GetGiveaways()) {
+		if (!IsActive(giveaway)) {
+			if (now - (giveaway.endedAt ?? now) > KEEP_ENDED_MS) {
+				giveaways.delete(giveaway.messageId);
 				changed = true;
 			}
+			continue;
 		}
 
-		if (changed) await Save();
-	} finally {
-		ticking = false;
+		if (now < giveaway.endsAt) continue;
+		// during an outage the server isn't there, it is not a reason to give up on the giveaway
+		if (!client.guilds.cache.has(giveaway.guildId)) continue;
+
+		try {
+			await FinishGiveaway(client, giveaway, now);
+		} catch (error) {
+			giveaway.attempts++;
+			console.error(`Could not end a giveaway (try ${giveaway.attempts} of ${MAX_ATTEMPTS}):`, error);
+			if (giveaway.attempts >= MAX_ATTEMPTS) {
+				giveaway.endedAt = now;
+				await SendLog(client, giveaway.guildId, `Couldn't end the giveaway for **${giveaway.prize}** after ${MAX_ATTEMPTS} tries. Use \`/giveaway reroll\` or pick the winners by hand: ${GiveawayLink(giveaway)}`);
+			}
+			changed = true;
+		}
 	}
+
+	if (changed) await Save();
 }

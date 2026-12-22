@@ -54,7 +54,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		if (block) await channel.permissionOverwrites.edit(user.id, { Connect: false });
 
 		await interaction.editReply(
-			Ok(`👢 Removed <@${user.id}> from <#${channel.id}>${block ? " and blocked them" : ""}`),
+			Ok(`Removed <@${user.id}> from <#${channel.id}>${block ? " and blocked them" : ""}.`),
 		);
 	} catch (error) {
 		await interaction.editReply(Fail(`Couldn't remove them: ${ExplainError(error)}`));

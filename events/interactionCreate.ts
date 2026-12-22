@@ -6,7 +6,7 @@ import { SafeError } from "../utils/errorText.js";
 
 const ERROR_TEXT = "Something went wrong, try again.";
 // a command or button the bot doesn't have anymore, discord updates the command list a while after a change
-const OUTDATED_TEXT = "This doesn't exist anymore, it will disappear from Discord soon.";
+const OUTDATED_TEXT = "That no longer exists, Discord will remove it soon.";
 
 /** Answers something the bot has no handler for, so they don't get "This interaction failed" */
 async function ReplyOutdated(interaction: ChatInputCommandInteraction | ContextMenuCommandInteraction | ButtonInteraction | StringSelectMenuInteraction) {
@@ -94,19 +94,6 @@ async function handleContextMenu(interaction: ContextMenuCommandInteraction, cli
 const TooLate = (error: unknown) => error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownInteraction;
 
 async function handleAutocomplete(interaction: AutocompleteInteraction, client: Client) {
-    const standaloneAutocomplete = client.autocompletes.get(interaction.commandName);
-
-    if (standaloneAutocomplete) {
-        try {
-            await standaloneAutocomplete.execute(interaction);
-        } catch (error) {
-            if (TooLate(error)) return;
-            console.error(`[Error] Executing standalone autocomplete for ${interaction.commandName}:`, SafeError(error));
-        }
-        return;
-    }
-
-    // Check the command file for autocomplete handler if no file found
     const command = client.commands.get(interaction.commandName);
     if (!command || typeof command.autocomplete !== "function") return;
 

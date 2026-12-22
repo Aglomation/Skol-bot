@@ -27,13 +27,12 @@ async function AskWhoToPing(interaction: ButtonInteraction) {
 			new ButtonBuilder()
 				.setCustomId(`${TICKET_BUTTON_ID}:new:${urgency}`)
 				.setLabel(choice.label)
-				.setEmoji(choice.emoji)
 				.setStyle(choice.style),
 		),
 	);
 
 	await interaction.reply({
-		...Info("Who should be pinged?\n-# No rush pings nobody, the staff see it when they can. Verification problems: pick Admins.", "🎫 New ticket"),
+		...Info("Who should be pinged?\n-# No rush pings nobody. For verification problems, pick Admins.", "New ticket"),
 		components: [row],
 		flags: MessageFlags.Ephemeral,
 	});
@@ -69,7 +68,7 @@ async function CloseConfirmed(interaction: ButtonInteraction, ticket: TextChanne
 async function DeleteTicket(interaction: ButtonInteraction, guildId: string, ticket: TextChannel) {
 	// an open ticket has no saved copy of the messages yet, closing it makes one
 	if (!IsTicketClosed(ticket)) {
-		await interaction.reply({ ...Warn("Close the ticket first, that saves a copy of the messages. Then it can be deleted."), flags: MessageFlags.Ephemeral });
+		await interaction.reply({ ...Warn("Close the ticket first so a copy gets saved, then delete it."), flags: MessageFlags.Ephemeral });
 		return;
 	}
 	await interaction.reply({ ...Info("Deleting the ticket..."), flags: MessageFlags.Ephemeral });

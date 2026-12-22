@@ -11,7 +11,7 @@ const MAX_NICKNAME_LENGTH = 32;
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("nick")
-		.setDescription("Changes or resets the nickname of a member")
+		.setDescription("Change or reset a member's nickname")
 		.addUserOption((option) => option.setName("user").setDescription("The member").setRequired(true))
 		.addStringOption((option) =>
 			option.setName("nickname").setDescription("The new nickname, leave it empty to reset it").setMaxLength(MAX_NICKNAME_LENGTH),
@@ -47,7 +47,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	}
 
 	const now = nickname ? `**${nickname}**` : "reset";
-	await interaction.editReply(Ok(`✏️ The nickname of <@${member.id}> is ${now}.`));
+	await interaction.editReply(Ok(`The nickname of <@${member.id}> is ${now}.`));
 	await SendLog(
 		interaction.client,
 		interaction.guild.id,

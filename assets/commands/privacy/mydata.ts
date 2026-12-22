@@ -5,6 +5,7 @@ import type {
 
 import { AttachmentBuilder, EmbedBuilder, MessageFlags } from "discord.js";
 import { GetGiveawaysEnteredBy, GetGiveawaysWonBy } from "../../../features/giveaway.js";
+import { GetInvites } from "../../../features/invites.js";
 import { GetSessions } from "../../../features/lfg.js";
 import { GetListenerData } from "../../../features/radio/listeners.js";
 import { GetReminders } from "../../../features/reminders.js";
@@ -94,7 +95,10 @@ async function CollectMemberData(guildId: string, userId: string) {
     // your votes in running polls (in anonymous ones only that you voted) and the polls you made
     const polls = await GetUserPolls(guildId, userId);
 
-    if (!profile && lfgSessions.length === 0 && giveawaysWon.length === 0 && giveawaysEntered.length === 0 && reminders.length === 0 && deadlines.length === 0 && !radio && starboard.length === 0 && polls.length === 0) return null;
+    // who invited you, the others' ids are theirs so your own invites are only counted
+    const { invitedBy, invited } = await GetInvites(guildId, userId);
+
+    if (!profile && lfgSessions.length === 0 && giveawaysWon.length === 0 && giveawaysEntered.length === 0 && reminders.length === 0 && deadlines.length === 0 && !radio && starboard.length === 0 && polls.length === 0 && !invitedBy && invited.length === 0) return null;
 
     return {
         ...(profile ? HideStaffNotes(profile) : {}),
@@ -106,6 +110,7 @@ async function CollectMemberData(guildId: string, userId: string) {
         radio,
         starboard,
         polls,
+        invites: { invitedBy, peopleYouInvited: invited.length },
     };
 }
 
@@ -125,14 +130,14 @@ export default async function command(interaction: ChatInputCommandInteraction) 
     const json = JSON.stringify(data, null, 2);
     if (json.length > MAX_INLINE_LENGTH) {
         await interaction.editReply({
-            ...Info(`Your data is too long for a message, so it's in the file.${NOT_INCLUDED}`, "📄 Your data"),
+            ...Info(`Your data is too long for a message, so it's in the file.${NOT_INCLUDED}`, "Your data"),
             files: [new AttachmentBuilder(Buffer.from(json), { name: "mydata.json" })],
         });
         return;
     }
 
     const embed = new EmbedBuilder()
-        .setTitle("📄 Your data")
+        .setTitle("Your data")
         .setColor(COLORS.info)
         .setDescription(`\`\`\`json\n${json}\n\`\`\`${NOT_INCLUDED}`);
     await interaction.editReply({ content: "", embeds: [embed] });

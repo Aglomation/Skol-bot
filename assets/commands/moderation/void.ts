@@ -112,7 +112,7 @@ export default async function command(
 
 	const dm = new EmbedBuilder()
 		.setColor(COLORS.success)
-		.setTitle(`🧹 Case voided in ${interaction.guild.name}`)
+		.setTitle(`Case voided in ${interaction.guild.name}`)
 		.addFields(
 			{ name: "Case", value: `#${caseNumber} (${label})`, inline: true },
 			{ name: "Voided by", value: interaction.user.tag, inline: true },

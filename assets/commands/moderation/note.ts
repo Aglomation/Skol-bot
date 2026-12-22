@@ -8,7 +8,7 @@ import { HasPermission } from "../../../utils/permissions.js";
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("note")
-		.setDescription("Add a staff-note (the user is not told)")
+		.setDescription("Add a staff note, the user isn't told")
 		.addUserOption((option) =>
 			option.setName("user").setDescription("User to add the note to").setRequired(true),
 		)
@@ -41,7 +41,7 @@ export default async function command(
 		return;
 	}
 
-	await interaction.editReply(Ok(`📝 Note added to **${user.tag}**. (case #${caseNumber})`));
+	await interaction.editReply(Ok(`Note added to **${user.tag}** (case #${caseNumber}).`));
 
 	await SendLog(interaction.client, interaction.guild.id, `${interaction.user.tag} added a note to <@${user.id}>: ${note} (case #${caseNumber})`);
 }

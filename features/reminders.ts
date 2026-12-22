@@ -4,6 +4,7 @@ import { EmbedBuilder } from "discord.js";
 import { FormatDuration } from "../utils/duration.js";
 import { COLORS } from "../utils/embeds.js";
 import { CreateJsonStore } from "../utils/jsonStore.js";
+import { DiscordTime } from "../utils/format.js";
 
 // Reminders are kept in cache/reminders.json, so a restart (or a bot that was off when one was due) loses nothing
 // /remind makes them, the repeating task sends them, and /privacy can show and delete them
@@ -92,7 +93,7 @@ export function BuildReminderEmbed(reminder: Reminder): EmbedBuilder {
 	return new EmbedBuilder()
 		.setColor(REMINDER_COLOR)
 		.setTitle("⏰ Reminder")
-		.setDescription(`${reminder.text}\n-# Set <t:${Math.floor(reminder.createdAt / 1000)}:R> in <#${reminder.channelId}>`);
+		.setDescription(`${reminder.text}\n-# Set ${DiscordTime(reminder.createdAt, "R")} in <#${reminder.channelId}>`);
 }
 
 /**

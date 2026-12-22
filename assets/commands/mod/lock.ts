@@ -16,7 +16,7 @@ const MIN_LOCK_MS = 60 * 1000;
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("lock")
-		.setDescription("Stops everyone except the staff from writing in a channel")
+		.setDescription("Only let staff write in a channel")
 		.addStringOption((option) => option.setName("reason").setDescription("Shown in the channel").setMaxLength(300))
 		.addStringOption((option) => option.setName("duration").setDescription("Opens again by itself after this, like 30m or 2h. Empty: until /mod unlock").setMaxLength(30))
 		.addChannelOption((option) =>
@@ -61,7 +61,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	await channel.send({ embeds: [notice], allowedMentions: { parse: [] } }).catch(() => null);
 
 	const opens = until ? `It opens again ${DiscordTime(until, "R")}, or with \`/mod unlock\`.` : "`/mod unlock` opens it again.";
-	await interaction.editReply(Ok(`🔒 <#${channel.id}> is locked. ${opens}`));
+	await interaction.editReply(Ok(`<#${channel.id}> is locked. ${opens}`));
 	await SendLog(
 		interaction.client,
 		interaction.guild.id,

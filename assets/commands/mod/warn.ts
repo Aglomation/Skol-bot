@@ -1,16 +1,16 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { PermissionFlagsBits } from "discord.js";
-import { ApplyWarnLimit, WARN_LIMIT } from "../../../features/warnLimit.js";
-import { COLORS, Fail, Ok, Warn } from "../../../utils/embeds.js";
+import { GiveWarning, WARN_RULE } from "../../../features/warnLimit.js";
+import { Fail, Ok, Warn } from "../../../utils/embeds.js";
 import { ExplainError } from "../../../utils/errorText.js";
 import { SendLog } from "../../../utils/logChannel.js";
 import { CheckHierarchy } from "../../../utils/permissions.js";
-import { CaseLabel, ModDm, RecordCase, SendDirectMessage, StartModRequest } from "./shared.js";
+import { CaseLabel, StartModRequest } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("warn")
-		.setDescription("Warns a user in the server")
+		.setDescription("Warn a user")
 		.addUserOption((option) =>
 			option
 				.setName("user")
@@ -20,14 +20,14 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 		.addStringOption((option) =>
 			option
 				.setName("reason")
-				.setDescription(`Reason for the warning, ${WARN_LIMIT} in 30 days gives a 1 day mute`)
+				.setDescription(`Reason for the warning, ${WARN_RULE}`)
 				.setMaxLength(400)
 				.setRequired(true),
 		)
 		.addBooleanOption((option) =>
 			option
 				.setName("announce")
-				.setDescription("Whether to send the warning publicly or not")
+				.setDescription("Show the reply to everyone in the channel")
 				.setRequired(false)
 		);
 
@@ -43,15 +43,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	}
 
 	try {
-		const dmSent = await SendDirectMessage(
-			user,
-			ModDm(COLORS.warning, `⚠️ Warned in ${guild.name}`, [
-				{ name: "Reason", value: reason },
-			], "Please follow the rules to avoid further action. Questions? Reply here and the staff will see it."),
-		);
-		const caseNumber = await RecordCase(request, "warn", { dmSent });
-		// too many warns gives an automatic mute, only when this one was saved (otherwise it isn't counted)
-		const autoMute = caseNumber !== null && member ? await ApplyWarnLimit(member) : null;
+		const { caseNumber, autoMute } = await GiveWarning({ guild, user, member, reason, by: interaction.user.id });
 
 		await interaction.editReply(
 			(caseNumber === null ? Warn : Ok)(
@@ -60,7 +52,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 					(autoMute ? `\n${autoMute}` : ""),
 			),
 		);
-		await SendLog(interaction.client, guild.id, `${interaction.user.tag} has warned <@${user.id}> for the reason: ${reason} (${CaseLabel(caseNumber)})`);
+		await SendLog(interaction.client, guild.id, `${interaction.user.tag} warned <@${user.id}>. Reason: ${reason} (${CaseLabel(caseNumber)})`);
 	} catch (error) {
 		console.error(error);
 		await interaction.editReply(

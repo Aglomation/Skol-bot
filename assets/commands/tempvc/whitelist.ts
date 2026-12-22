@@ -38,7 +38,7 @@ export default async function command(
 		// the whitelist is on when everyone is denied connecting
 		if (state === "state") {
 			const enabled = channel.permissionOverwrites.cache.get(everyone.id)?.deny.has(PermissionFlagsBits.Connect);
-			await interaction.editReply(Info(`🔒 Whitelist is **${enabled ? "on" : "off"}**`));
+			await interaction.editReply(Info(`Whitelist is **${enabled ? "on" : "off"}**.`));
 			return;
 		}
 
@@ -49,8 +49,8 @@ export default async function command(
 
 		await interaction.editReply(
 			Ok(
-				`${enabled ? "🔒" : "🔓"} Whitelist **${enabled ? "on" : "off"}** in <#${channel.id}>` +
-					(enabled ? "\n-# Only invited people and operators can join now, invite with `/tempvc invite`." : ""),
+				`Whitelist **${enabled ? "on" : "off"}** in <#${channel.id}>.` +
+					(enabled ? "\n-# Only operators and invited people can join, use `/tempvc invite`." : ""),
 			),
 		);
 	} catch (error) {

@@ -4,10 +4,12 @@ import type {
     Message,
 } from "discord.js";
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, Events } from "discord.js";
+import { RunAutomod } from "../features/automod.js";
 import { IsSchoolEmail, MaskEmail } from "../features/emails.js";
 import { OnChannelMessage } from "../features/sticky.js";
 import { CompleteVerification, FORM_URL } from "../features/verify/flow.js";
 import { GetServerConfig } from "../utils/configManager.js";
+import { RateLimit } from "../utils/rateLimit.js";
 import { COLORS } from "../utils/embeds.js";
 import { SafeError } from "../utils/errorText.js";
 import { DeleteAndLog, SendLog, SendToChannel } from "../utils/logChannel.js";
@@ -44,6 +46,8 @@ export default {
             return;
         }
 
+        if (await RunAutomod(message)) return;
+
         // a sticky message is posted again under new messages
         await OnChannelMessage(message);
 
@@ -61,24 +65,10 @@ export default {
 };
 
 // anyone in a server with the bot can dm it, this stops one person from flooding the log channel
-const DM_LIMIT = 5;
-const DM_WINDOW_MS = 60 * 1000;
-const recentDms = new Map<string, number[]>();
-
-function IsDmFlooding(userId: string): boolean {
-    const now = Date.now();
-    for (const [id, times] of recentDms) {
-        if (times.every((time) => now - time >= DM_WINDOW_MS)) recentDms.delete(id);
-    }
-
-    const times = (recentDms.get(userId) ?? []).filter((time) => now - time < DM_WINDOW_MS);
-    times.push(now);
-    recentDms.set(userId, times);
-    return times.length > DM_LIMIT;
-}
+const loggedDms = RateLimit(60 * 1000, 5);
 
 async function handleDMLogging(message: Message) {
-    if (IsDmFlooding(message.author.id)) return;
+    if (!loggedDms.Try(message.author.id)) return;
 
     // dms only goes to the private log channel, by its id (SendLog wants a server)
     const attachments = message.attachments.size > 0 ? `\n(${message.attachments.size} attachment(s))` : "";
@@ -107,19 +97,8 @@ async function handleAutoDelete(message: Message) {
     }
 }
 
-const HONEYPOT_WINDOW_MS = 60 * 1000;
-const honeypotHandled = new Map<string, number>();
-
 // a spam bot sends many messages at once, they are all handled by the first one
-function IsHoneypotHandled(key: string): boolean {
-    if (Date.now() - (honeypotHandled.get(key) ?? 0) < HONEYPOT_WINDOW_MS) return true;
-
-    for (const [oldKey, time] of honeypotHandled) {
-        if (Date.now() - time >= HONEYPOT_WINDOW_MS) honeypotHandled.delete(oldKey);
-    }
-    honeypotHandled.set(key, Date.now());
-    return false;
-}
+const honeypotHits = RateLimit(60 * 1000);
 
 async function handleHoneypot(message: Message) {
     if (!message.guild) return;
@@ -131,7 +110,7 @@ async function handleHoneypot(message: Message) {
     const client = message.client;
     const compromisedUserId = message.author.id;
 
-    if (IsHoneypotHandled(`${message.guild.id}:${compromisedUserId}`)) {
+    if (!honeypotHits.Try(`${message.guild.id}:${compromisedUserId}`)) {
         await message.delete().catch(() => null);
         return;
     }
@@ -265,7 +244,7 @@ async function sendInvalidEmailNotice(message: Message, userId: string, email: s
         : `\`${email}\` slutar inte på **@lbs.se**, byt konto och försök igen.`;
 
     const embed = new EmbedBuilder()
-        .setTitle("❌ Ogiltig LBS-mail")
+        .setTitle("Ogiltig LBS-mail")
         .setDescription(
             reason +
             (supportChannel ? `\n-# Problem? Skapa en ticket i <#${supportChannel}>.` : "")
@@ -274,7 +253,6 @@ async function sendInvalidEmailNotice(message: Message, userId: string, email: s
 
     const button = new ButtonBuilder()
         .setLabel("Försök igen")
-        .setEmoji("🔄")
         .setStyle(ButtonStyle.Link)
         .setURL(`${FORM_URL}${verifyCode}`);
 
@@ -293,7 +271,7 @@ async function sendEmailInUseNotice(client: Client, serverId: string, userId: st
     const supportChannel = await GetServerConfig(serverId, "supportChannel");
 
     const embed = new EmbedBuilder()
-        .setTitle("❌ Mailen används redan")
+        .setTitle("Mailen används redan")
         .setDescription(
             `Mailen är redan kopplad till ett annat Discord-konto.` +
             (supportChannel ? `\n-# Ditt gamla konto? Skapa en ticket i <#${supportChannel}>.` : "")

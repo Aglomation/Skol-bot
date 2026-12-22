@@ -47,7 +47,7 @@ export default async function command(
 				return;
 		}
 
-		await interaction.editReply(Ok(`🏷️ Type set to **${type}** in <#${channel.id}>`));
+		await interaction.editReply(Ok(`Type set to **${type}** in <#${channel.id}>.`));
 	} catch (error) {
 		console.error("Failed to update temporary channel type:", error);
 		await interaction.editReply(Fail(`Couldn't change it: ${ExplainError(error)}`));

@@ -211,6 +211,6 @@ export async function RunLockExpiry(client: Client): Promise<void> {
 		}
 
 		await channel.send({ embeds: [UnlockedNotice("The lock ran out, everyone can write here again.")] }).catch(() => null);
-		await SendLog(client, lock.guildId, `🔓 <#${channelId}> opened again, the lock from <@${lock.lockedBy}> ran out.`);
+		await SendLog(client, lock.guildId, `<#${channelId}> opened again, the lock from <@${lock.lockedBy}> ran out.`);
 	}
 }

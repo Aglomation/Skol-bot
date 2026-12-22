@@ -22,7 +22,7 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 			.addIntegerOption((option) =>
 				option
 					.setName("quality")
-					.setDescription("The bitrate, what the server boosts allow is checked")
+					.setDescription("The bitrate, server boosts set the limit")
 					.setRequired(true)
 					.addChoices(
 						{ name: "8000 bps (Very Low)", value: 8000 },
@@ -55,7 +55,7 @@ export default async function command(
 
 	try {
 		await channel.setBitrate(bitrate);
-		await interaction.editReply(Ok(`🎚️ Bitrate set to **${bitrate / 1000} kbps** in <#${channel.id}>`));
+		await interaction.editReply(Ok(`Bitrate set to **${bitrate / 1000} kbps** in <#${channel.id}>.`));
 	} catch (error) {
 		console.error("Failed to update temporary channel bitrate:", error);
 		await interaction.editReply(Fail(`Couldn't change it: ${ExplainError(error)}`));

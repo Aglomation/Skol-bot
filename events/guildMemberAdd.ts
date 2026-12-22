@@ -1,5 +1,7 @@
 import type { Client, GuildMember, TextChannel } from "discord.js";
 import { EmbedBuilder, Events, PermissionFlagsBits } from "discord.js";
+import { RecordInvite } from "../features/invites.js";
+import { LogJoin } from "../features/serverLog.js";
 import { GetServerConfig } from "../utils/configManager.js";
 import { COLORS } from "../utils/embeds.js";
 import { SafeError } from "../utils/errorText.js";
@@ -11,6 +13,13 @@ export default {
     name: Events.GuildMemberAdd,
     once: false,
     async execute(member: GuildMember, client: Client) {
+        // a failure here mustn't stop the ban check
+        const invite = await RecordInvite(member).catch((error) => {
+            console.error("Could not record the invite:", SafeError(error));
+            return null;
+        });
+        await LogJoin(member, invite);
+
         const profile = await loadProfile(member, client);
 
         // Check if the user is banned
@@ -86,7 +95,7 @@ async function sendWelcomeMessage(member: GuildMember, client: Client) {
 
     const embed = new EmbedBuilder()
         .setTitle("👋 Välkommen")
-        .setDescription(`🎨 <id:customize> för en egen färg\n📂 <id:browse> för dolda kanaler`)
+        .setDescription(`<id:customize> för en egen färg\n<id:browse> för dolda kanaler`)
         .setColor(COLORS.neutral)
         .setThumbnail(member.user.displayAvatarURL({ forceStatic: false }))
         .setFooter({

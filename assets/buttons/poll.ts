@@ -2,13 +2,12 @@ import type { ButtonInteraction } from "discord.js";
 import { ButtonStyle, MessageFlags } from "discord.js";
 import { BuildPollMessage, GetPoll, HasVoted, POLL_BUTTON_ID, type Poll, Vote, type VoteResult } from "../../features/poll.js";
 import { AskToConfirm } from "../../utils/confirm.js";
-import { Fail, Info, Ok, Warn } from "../../utils/embeds.js";
+import { Info, Ok, Warn } from "../../utils/embeds.js";
 import { SafeError } from "../../utils/errorText.js";
 
-const ENDED = Fail("This poll has ended.");
-const ALREADY_VOTED = Warn("You already voted. Anonymous votes can't be changed. Nobody can see what you originally picked, not even the bot.");
+const CLOSED = Info("This poll is closed.");
+const ALREADY_VOTED = Warn("You've already voted. Anonymous votes are final.");
 
-// poll:<option index>, the poll is found from the message the button is on
 const button: Button = {
 	data: {
 		customId: POLL_BUTTON_ID,
@@ -17,7 +16,7 @@ const button: Button = {
 		const poll = await GetPoll(interaction.message.id);
 		const index = Number(interaction.customId.split(":")[1]);
 		if (!poll?.options[index]) {
-			await interaction.reply({ ...ENDED, flags: MessageFlags.Ephemeral });
+			await interaction.reply({ ...CLOSED, flags: MessageFlags.Ephemeral });
 			return;
 		}
 
@@ -29,12 +28,12 @@ const button: Button = {
 async function VotePublicly(interaction: ButtonInteraction, poll: Poll, index: number) {
 	const result = await Vote(poll, interaction.user.id, index);
 	if (result.state === "full") {
-		await interaction.reply({ ...Warn(`You can pick ${result.max} at most. Press one of yours to take it back first.`), flags: MessageFlags.Ephemeral });
+		await interaction.reply({ ...Warn(`You can pick up to ${result.max}. Unpick one first.`), flags: MessageFlags.Ephemeral });
 		return;
 	}
 
 	await interaction.update(await BuildPollMessage(interaction.client, poll));
-	await interaction.followUp({ ...VoteMessage(result, "Press it again to take it back."), flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+	await interaction.followUp({ ...VoteMessage(result, "Press it again to undo."), flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
 }
 
 // the press is answered with the question, so the poll message is edited directly after
@@ -45,29 +44,29 @@ async function VoteAnonymously(interaction: ButtonInteraction, poll: Poll, index
 	}
 
 	const confirmation = await AskToConfirm(interaction, {
-		question: `Vote for **${poll.options[index]}**? The poll is anonymous, and therefore your vote is permanent.`,
+		question: `Vote for **${poll.options[index]}**?\n-# Anonymous votes are final, you can't change it later.`,
 		confirmLabel: "Vote",
 		confirmEmoji: "🗳️",
 		confirmStyle: ButtonStyle.Primary,
-		nothingDone: "You didn't vote.",
+		nothingDone: "No vote was cast.",
 	});
 	if (!confirmation) return;
 
 	const stillRunning = await GetPoll(interaction.message.id);
 	if (!stillRunning) {
-		await confirmation.update({ ...ENDED, components: [] });
+		await confirmation.update({ ...CLOSED, components: [] });
 		return;
 	}
 
 	const result = await Vote(stillRunning, interaction.user.id, index);
-	await confirmation.update({ ...(result.state === "already" ? ALREADY_VOTED : VoteMessage(result, "🕵️ Nobody can see it.")), components: [], allowedMentions: { parse: [] } });
+	await confirmation.update({ ...(result.state === "already" ? ALREADY_VOTED : VoteMessage(result, "Nobody can see what you picked.")), components: [], allowedMentions: { parse: [] } });
 	await interaction.message.edit(await BuildPollMessage(interaction.client, stillRunning)).catch((error) => console.error("Could not update a poll message:", SafeError(error)));
 }
 
 function VoteMessage(result: VoteResult, note: string) {
-	if (result.state !== "voted") return Info("Your vote was taken back.");
+	if (result.state !== "voted") return Info("Vote removed.");
 	const picked = result.picked.map((option) => `**${option}**`).join(", ");
-	return Ok(`🗳️ You voted for ${picked}. ${note}`);
+	return Ok(`Voted for ${picked}\n-# ${note}`);
 }
 
 export default button;

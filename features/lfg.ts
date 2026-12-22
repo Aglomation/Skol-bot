@@ -6,6 +6,7 @@ import { IsDiscordError } from "../utils/errorText.js";
 import { CreateJsonStore } from "../utils/jsonStore.js";
 import type { SwedenParts } from "../utils/swedenTime.js";
 import { GetSwedenParts, SwedenToUtc } from "../utils/swedenTime.js";
+import { DiscordTime } from "../utils/format.js";
 
 export const LFG_BUTTON_ID = "lfg";
 
@@ -68,7 +69,6 @@ const WEEKDAY_NAMES: Record<string, number> = {
 
 const sessions = new Map<string, LfgSession>();
 let loading: Promise<void> | null = null;
-let ticking = false;
 
 const Load = (): Promise<void> =>
 	(loading ??= store.Get().then((data) => {
@@ -148,7 +148,6 @@ export function ApplySignup(session: LfgSession, userId: string, choice: Signup)
 	return { outcome, promoted };
 }
 
-const Seconds = (timestamp: number) => Math.floor(timestamp / 1000);
 
 function List(ids: string[]): string {
 	if (ids.length === 0) return "Nobody yet";
@@ -163,26 +162,26 @@ export function BuildEmbed(session: LfgSession): EmbedBuilder {
 
 	const colors: Record<LfgStatus, number> = { open: isFull ? FULL_COLOR : COLORS.success, started: COLORS.info, ended: ENDED_COLOR, cancelled: COLORS.error };
 	const footers: Record<LfgStatus, string | null> = {
-		open: isFull ? "Full, I'm in puts you on the waitlist" : null,
+		open: isFull ? "Full, press I'm in to join the waitlist" : null,
 		started: "Started, you can still join",
 		ended: "Over",
 		cancelled: "Cancelled",
 	};
 
 	const embed = new EmbedBuilder()
-		.setTitle(`🎮 ${session.game}`)
+		.setTitle(session.game)
 		.setColor(colors[session.status])
 		.setDescription(
 			[
-				`**When:** <t:${Seconds(session.startsAt)}:F> (<t:${Seconds(session.startsAt)}:R>)`,
+				`**When:** ${DiscordTime(session.startsAt, "F")} (${DiscordTime(session.startsAt, "R")})`,
 				`**Host:** <@${session.hostId}>`,
 				...(session.note ? ["", session.note] : []),
 			].join("\n"),
 		)
-		.addFields({ name: `✅ Going (${slots})`, value: List(session.going), inline: true });
+		.addFields({ name: `Going (${slots})`, value: List(session.going), inline: true });
 
-	if (session.waitlist.length > 0) embed.addFields({ name: `⏳ Waitlist (${session.waitlist.length})`, value: List(session.waitlist), inline: true });
-	if (session.maybe.length > 0) embed.addFields({ name: `❔ Maybe (${session.maybe.length})`, value: List(session.maybe), inline: true });
+	if (session.waitlist.length > 0) embed.addFields({ name: `Waitlist (${session.waitlist.length})`, value: List(session.waitlist), inline: true });
+	if (session.maybe.length > 0) embed.addFields({ name: `Maybe (${session.maybe.length})`, value: List(session.maybe), inline: true });
 
 	const footer = footers[session.status];
 	return embed.setFooter(footer ? { text: footer } : null);
@@ -192,16 +191,16 @@ export function BuildRows(session: LfgSession): ActionRowBuilder<ButtonBuilder>[
 	if (!IsActive(session)) return [];
 
 	const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-		new ButtonBuilder().setCustomId(`${LFG_BUTTON_ID}:join`).setLabel("I'm in").setEmoji("✅").setStyle(ButtonStyle.Success),
-		new ButtonBuilder().setCustomId(`${LFG_BUTTON_ID}:maybe`).setLabel("Maybe").setEmoji("❔").setStyle(ButtonStyle.Secondary),
-		new ButtonBuilder().setCustomId(`${LFG_BUTTON_ID}:leave`).setLabel("Out").setEmoji("❌").setStyle(ButtonStyle.Secondary),
+		new ButtonBuilder().setCustomId(`${LFG_BUTTON_ID}:join`).setLabel("I'm in").setStyle(ButtonStyle.Success),
+		new ButtonBuilder().setCustomId(`${LFG_BUTTON_ID}:maybe`).setLabel("Maybe").setStyle(ButtonStyle.Secondary),
+		new ButtonBuilder().setCustomId(`${LFG_BUTTON_ID}:leave`).setLabel("Out").setStyle(ButtonStyle.Secondary),
 	);
 
 	if (session.status === "open") {
-		row.addComponents(new ButtonBuilder().setCustomId(`${LFG_BUTTON_ID}:start`).setLabel("Start now").setEmoji("▶️").setStyle(ButtonStyle.Primary));
+		row.addComponents(new ButtonBuilder().setCustomId(`${LFG_BUTTON_ID}:start`).setLabel("Start now").setStyle(ButtonStyle.Primary));
 	}
 
-	row.addComponents(new ButtonBuilder().setCustomId(`${LFG_BUTTON_ID}:cancel`).setLabel("Cancel").setEmoji("🗑️").setStyle(ButtonStyle.Danger));
+	row.addComponents(new ButtonBuilder().setCustomId(`${LFG_BUTTON_ID}:cancel`).setLabel("Cancel").setStyle(ButtonStyle.Danger));
 	return [row];
 }
 
@@ -255,7 +254,7 @@ export async function StartSession(client: Client, session: LfgSession, now = Da
 	const channel = GetChannel(client, session);
 	if (channel) {
 		const maybeNote = session.maybe.length > 0 ? "\n-# Maybe? You can still join with the button." : "";
-		await Say(channel, session, `🎮 Time to play **${session.game}**!${maybeNote}`, [...session.going, ...session.maybe]);
+		await Say(channel, session, `Time to play **${session.game}**!${maybeNote}`, [...session.going, ...session.maybe]);
 	}
 	await RefreshMessage(client, session);
 }
@@ -269,7 +268,7 @@ export async function CancelSession(client: Client, session: LfgSession, byId: s
 
 	const channel = GetChannel(client, session);
 	const others = [...session.going, ...session.waitlist].filter((id) => id !== byId);
-	if (channel) await Say(channel, session, `🗑️ **${session.game}** was cancelled by <@${byId}>.`, others);
+	if (channel) await Say(channel, session, `**${session.game}** was cancelled by <@${byId}>.`, others);
 }
 
 export async function RemoveUserFromLfg(client: Client, guildId: string, userId: string): Promise<void> {
@@ -294,53 +293,46 @@ export async function RemoveUserFromLfg(client: Client, guildId: string, userId:
 }
 
 export async function RunLfgTick(client: Client, now = Date.now()): Promise<void> {
-	if (ticking) return;
-	ticking = true;
-
-	try {
-		for (const session of await GetSessions()) {
-			if (!IsActive(session)) {
-				if (session.closedAt !== null && now - session.closedAt > KEEP_CLOSED_MS) {
-					sessions.delete(session.id);
-					await SaveSessions();
-				}
-				continue;
-			}
-
-			if (!client.guilds.cache.has(session.guildId)) continue;
-
-			const channel = GetChannel(client, session);
-			if (!channel) {
-				session.status = "ended";
-				session.closedAt = now;
+	for (const session of await GetSessions()) {
+		if (!IsActive(session)) {
+			if (session.closedAt !== null && now - session.closedAt > KEEP_CLOSED_MS) {
+				sessions.delete(session.id);
 				await SaveSessions();
-				continue;
 			}
-
-			if (session.status === "open" && now >= session.startsAt) {
-				await StartSession(client, session, now);
-				continue;
-			}
-
-			if (session.status === "open" && session.remindedAt === null && now >= session.startsAt - REMIND_BEFORE_MS) {
-				session.remindedAt = now;
-				await SaveSessions();
-
-				const ids = [...session.going, ...session.maybe];
-				const maybeNote = session.maybe.length > 0 ? "\n-# Maybe? Press ✅ if you're coming." : "";
-				await Say(channel, session, `⏰ **${session.game}** starts <t:${Seconds(session.startsAt)}:R>!${maybeNote}`, ids);
-				continue;
-			}
-
-			if (session.status === "started" && now >= (session.startedAt ?? session.startsAt) + END_AFTER_MS) {
-				session.status = "ended";
-				session.closedAt = now;
-				await SaveSessions();
-				await RefreshMessage(client, session);
-			}
+			continue;
 		}
-	} finally {
-		ticking = false;
+
+		if (!client.guilds.cache.has(session.guildId)) continue;
+
+		const channel = GetChannel(client, session);
+		if (!channel) {
+			session.status = "ended";
+			session.closedAt = now;
+			await SaveSessions();
+			continue;
+		}
+
+		if (session.status === "open" && now >= session.startsAt) {
+			await StartSession(client, session, now);
+			continue;
+		}
+
+		if (session.status === "open" && session.remindedAt === null && now >= session.startsAt - REMIND_BEFORE_MS) {
+			session.remindedAt = now;
+			await SaveSessions();
+
+			const ids = [...session.going, ...session.maybe];
+			const maybeNote = session.maybe.length > 0 ? "\n-# Maybe? Press **I'm in** if you're coming." : "";
+			await Say(channel, session, `**${session.game}** starts ${DiscordTime(session.startsAt, "R")}!${maybeNote}`, ids);
+			continue;
+		}
+
+		if (session.status === "started" && now >= (session.startedAt ?? session.startsAt) + END_AFTER_MS) {
+			session.status = "ended";
+			session.closedAt = now;
+			await SaveSessions();
+			await RefreshMessage(client, session);
+		}
 	}
 }
 

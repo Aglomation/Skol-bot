@@ -40,7 +40,7 @@ export default async function command(
 
 		if (who === "everyone") {
 			await channel.permissionOverwrites.edit(viewers, { ViewChannel: true });
-			await interaction.editReply(Ok(`👁️ <#${channel.id}> is visible to **everyone**`));
+			await interaction.editReply(Ok(`<#${channel.id}> is now visible to **everyone**.`));
 			return;
 		}
 
@@ -57,7 +57,7 @@ export default async function command(
 
 		await channel.permissionOverwrites.edit(viewers, { ViewChannel: false });
 
-		await interaction.editReply(Ok(`🙈 <#${channel.id}> is now **join only**`));
+		await interaction.editReply(Ok(`<#${channel.id}> is now **join only**.`));
 	} catch (error) {
 		console.error("Failed to update temporary channel visibility:", error);
 		await interaction.editReply(Fail(`Couldn't change it: ${ExplainError(error)}`));

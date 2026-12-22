@@ -1,11 +1,11 @@
 import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { EmbedBuilder, MessageFlags, PermissionFlagsBits } from "discord.js";
-import { GetPoll } from "../../../features/poll.js";
+import { CanSeeVoters, GetPoll } from "../../../features/poll.js";
 import { COLORS, Fail } from "../../../utils/embeds.js";
 import { Cut } from "../../../utils/format.js";
 
-// an embed field takes 1024 characters, the description 4096
-const FIELD_LENGTH = 1024;
+const MAX_TITLE_LENGTH = 256;
+const MAX_FIELD_VALUE_LENGTH = 1024;
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -22,27 +22,23 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		await interaction.editReply(Fail("Poll not found, pick one from the list."));
 		return;
 	}
-	if (poll.anonymous) {
-		await interaction.editReply(Fail("🕵️ That poll is anonymous, nobody can see who voted."));
-		return;
-	}
-	// who voted for what would give the hidden numbers away, only the admins can look before it ends
-	if (poll.hideResults && !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
-		await interaction.editReply(Fail("🙈 That poll hides its results until it ends."));
+	if (!CanSeeVoters(poll, interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ?? false)) {
+		await interaction.editReply(Fail(poll.anonymous ? "🕵️ That poll is anonymous, nobody can see who voted." : "🙈 That poll hides its results until it ends."));
 		return;
 	}
 
-	const byOption = poll.options.map(() => [] as string[]);
-	for (const [userId, picked] of Object.entries(poll.votes)) for (const i of picked) byOption[i]?.push(`<@${userId}>`);
-
-	// 25 fields fit, one per option
+	const votersByOption = poll.options.map((_, index) =>
+		Object.entries(poll.picks)
+			.filter(([, picks]) => picks.includes(index))
+			.map(([userId]) => `<@${userId}>`),
+	);
 	const embed = new EmbedBuilder()
 		.setColor(COLORS.info)
-		.setTitle(Cut(`📊 ${poll.question}`, 256))
+		.setTitle(Cut(`📊 ${poll.question}`, MAX_TITLE_LENGTH))
 		.addFields(
-			poll.options.map((option, i) => ({
-				name: Cut(`${i + 1}. ${option} (${byOption[i]?.length ?? 0})`, 256),
-				value: Cut(byOption[i]?.join(" ") || "-# Nobody", FIELD_LENGTH),
+			poll.options.map((option, index) => ({
+				name: Cut(`${index + 1}. ${option} (${votersByOption[index]?.length ?? 0})`, MAX_TITLE_LENGTH),
+				value: Cut(votersByOption[index]?.join(" ") || "-# Nobody", MAX_FIELD_VALUE_LENGTH),
 			})),
 		);
 	await interaction.editReply({ embeds: [embed], allowedMentions: { parse: [] } });

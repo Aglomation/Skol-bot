@@ -67,7 +67,7 @@ async function Songs(interaction: ButtonInteraction, session: Session): Promise<
 		const title = escapeMarkdown(Cut(song.title, 80)).replace(/[[\]]/g, "");
 		return `${DiscordTime(song.at, "t")} [${title}](${SpotifySearch(song.title)})${manyStations ? ` · ${escapeMarkdown(Cut(song.station, 30))}` : ""}`;
 	});
-	const embed = new EmbedBuilder().setColor(RADIO_COLOR).setTitle("🎶 Recent songs").setDescription(lines.join("\n")).setFooter({ text: "The links search Spotify" });
+	const embed = new EmbedBuilder().setColor(RADIO_COLOR).setTitle("Recent songs").setDescription(lines.join("\n")).setFooter({ text: "The links search Spotify" });
 	await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
 }
 
@@ -91,7 +91,7 @@ async function Favorite(interaction: ButtonInteraction, session: Session): Promi
 	const source = session.source;
 	const added = await ToggleFavorite(session.guildId, interaction.user.id, { id: source.id, name: source.name });
 	await interaction.reply({
-		...Ok(added ? `⭐ **${source.name}** is one of your favourites, it comes first in \`/radio play\`.` : `Removed **${source.name}** from your favourites.`),
+		...Ok(added ? `Added **${source.name}** to your favourites.\n-# Favourites come first in \`/radio play\`.` : `Removed **${source.name}** from your favourites.`),
 		flags: MessageFlags.Ephemeral,
 		allowedMentions: { parse: [] },
 	});

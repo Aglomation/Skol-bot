@@ -5,12 +5,13 @@ import { SendLog } from "../../../utils/logChannel.js";
 import { GetActiveMute, NoteBotTimeoutChange } from "../../../utils/moderationManager.js";
 import { CheckHierarchy } from "../../../utils/permissions.js";
 import { GetProfile } from "../../../utils/profileManager.js";
-import { CaseLabel, ModDm, RecordCase, SendDirectMessage, StartModRequest } from "./shared.js";
+import { ModDm, SendDirectMessage } from "../../../utils/modDm.js";
+import { CaseLabel, RecordCase, StartModRequest } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("unmute")
-		.setDescription("Unmutes a user (timeout)")
+		.setDescription("Remove a user's timeout")
 		.addUserOption((option) =>
 			option.setName("user").setDescription("User to unmute").setRequired(true),
 		)
@@ -24,7 +25,7 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 		.addBooleanOption((option) =>
 			option
 				.setName("announce")
-				.setDescription("Whether to send the unmute command publicly or not")
+				.setDescription("Show the reply to everyone in the channel")
 				.setRequired(false)
 		);
 
@@ -53,7 +54,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 
 		const dmSent = await SendDirectMessage(
 			user,
-			ModDm(COLORS.success, `🔊 Unmuted in ${guild.name}`, [{ name: "Reason", value: reason }], "You can talk again :D"),
+			ModDm(COLORS.success, `🔊 Unmuted in ${guild.name}`, [{ name: "Reason", value: reason }], "You can talk again."),
 		);
 		const caseNumber = await RecordCase(request, "unmute", { dmSent });
 
@@ -64,7 +65,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 					(member ? "" : "\nNot in the server, they won't be muted when they join."),
 			),
 		);
-		await SendLog(interaction.client, guild.id, `${interaction.user.tag} has unmuted <@${user.id}> for the reason: ${reason} (${CaseLabel(caseNumber)})`);
+		await SendLog(interaction.client, guild.id, `${interaction.user.tag} unmuted <@${user.id}>. Reason: ${reason} (${CaseLabel(caseNumber)})`);
 	} catch (error) {
 		console.error(error);
 		await interaction.editReply(Fail("Couldn't unmute them, check that my role is high enough."));

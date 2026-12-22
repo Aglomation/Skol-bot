@@ -14,21 +14,21 @@ const TRY_AGAIN_TEXT = "Något gick fel, försök igen om en stund.";
 // the buttons that show the rules and the privacy policy, the answer is only seen by the person who pressed
 export function BuildReadButtons() {
 	return [
-		new ButtonBuilder().setCustomId("verify:rules").setLabel("Regler").setEmoji("📋").setStyle(ButtonStyle.Secondary),
-		new ButtonBuilder().setCustomId("verify:privacy").setLabel("Integritetspolicy").setEmoji("📜").setStyle(ButtonStyle.Secondary),
+		new ButtonBuilder().setCustomId("verify:rules").setLabel("Regler").setStyle(ButtonStyle.Secondary),
+		new ButtonBuilder().setCustomId("verify:privacy").setLabel("Integritetspolicy").setStyle(ButtonStyle.Secondary),
 	];
 }
 
 // what they get when they press verify, the questions start when they accept
 function BuildTermsStep() {
 	const embed = new EmbedBuilder()
-		.setTitle("📜 Regler och integritetspolicy")
+		.setTitle("Regler och integritetspolicy")
 		.setDescription(
-			"Läs reglerna och integritetspolicyn med knapparna nedan. De kan ändras när som helst, större ändringar meddelas i servern.\n" +
-			"-# Utan att godkänna kan du inte verifiera dig.",
+			"Läs igenom båda innan du går vidare, du måste godkänna för att verifiera dig.\n" +
+			"-# De kan ändras när som helst, större ändringar meddelas i servern.",
 		)
 		.setColor(COLORS.sky);
-	const accept = new ButtonBuilder().setCustomId("verify:accept").setLabel("Jag godkänner").setEmoji("✅").setStyle(ButtonStyle.Success);
+	const accept = new ButtonBuilder().setCustomId("verify:accept").setLabel("Jag godkänner").setStyle(ButtonStyle.Success);
 
 	return { embeds: [embed], components: [new ActionRowBuilder<ButtonBuilder>().addComponents(...BuildReadButtons(), accept)] };
 }

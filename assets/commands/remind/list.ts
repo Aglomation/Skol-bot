@@ -2,6 +2,7 @@ import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from 
 import { EmbedBuilder, MessageFlags } from "discord.js";
 import { GetReminders, MAX_REMINDERS_PER_USER, REMINDER_COLOR } from "../../../features/reminders.js";
 import { Info } from "../../../utils/embeds.js";
+import { DiscordTime, Cut } from "../../../utils/format.js";
 
 // one line each, a long text is cut so 25 reminders fit in one embed
 const MAX_LINE_TEXT = 120;
@@ -19,13 +20,13 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	}
 
 	const lines = reminders.map((reminder) => {
-		const text = reminder.text.length > MAX_LINE_TEXT ? `${reminder.text.slice(0, MAX_LINE_TEXT - 1)}…` : reminder.text;
-		return `<t:${Math.floor(reminder.dueAt / 1000)}:R> · ${text}`;
+		const text = Cut(reminder.text, MAX_LINE_TEXT);
+		return `${DiscordTime(reminder.dueAt, "R")} · ${text}`;
 	});
 
 	const embed = new EmbedBuilder()
 		.setColor(REMINDER_COLOR)
-		.setTitle("⏰ Your reminders")
+		.setTitle("Your reminders")
 		.setDescription(lines.join("\n"))
 		.setFooter({ text: `${reminders.length}/${MAX_REMINDERS_PER_USER} • /remind delete removes one` });
 

@@ -34,12 +34,6 @@ declare global {
 		data: { customId: string };
 		execute: (interaction: ButtonInteraction) => Promise<void>;
 	}
-	interface Autocomplete {
-		data: { name: string };
-		execute: (
-			interaction: AutocompleteInteraction,
-		) => Promise<void>;
-	}
 	interface Repeating {
 		data: {
 			time: number | null;
@@ -66,7 +60,6 @@ declare module "discord.js" {
 	export interface Client {
 		commands: Collection<string, Command>;
 		contextMenus: Collection<string, ContextMenu>;
-		autocompletes: Collection<string, Autocomplete>;
 		buttons: Collection<string, Button>;
 		selectMenus: Collection<string, SelectMenu>;
 	}

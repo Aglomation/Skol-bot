@@ -24,7 +24,7 @@ const button: Button = {
 		// the new number is on the button for everyone, and the person who pressed it is told what happened
 		await interaction.update(BuildGiveawayMessage(giveaway));
 		await interaction.followUp({
-			...(result.state === "entered" ? Ok("🎉 You're in! Press again to leave.") : Info("You left the giveaway.")),
+			...(result.state === "entered" ? Ok("You're in.\n-# Press it again to leave.") : Info("You left the giveaway.")),
 			flags: MessageFlags.Ephemeral,
 		});
 	},

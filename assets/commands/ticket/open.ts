@@ -17,5 +17,5 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	if (!ticket) return;
 
 	const error = await OpenTicket(ticket, interaction.user);
-	await interaction.editReply(error ? Fail(error) : Ok("🔓 Ticket opened."));
+	await interaction.editReply(error ? Fail(error) : Ok("Ticket opened."));
 }

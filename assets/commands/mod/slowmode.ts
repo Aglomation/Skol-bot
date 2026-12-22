@@ -10,7 +10,7 @@ const MAX_SECONDS = 6 * 60 * 60;
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("slowmode")
-		.setDescription("Sets how often people can write in a channel")
+		.setDescription("Set how often people can write in a channel")
 		.addIntegerOption((option) =>
 			option
 				.setName("seconds")
@@ -45,7 +45,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		await channel.setRateLimitPerUser(seconds, `Set by ${interaction.user.username}`);
 
 		const text = seconds === 0 ? "**off**" : `**${seconds}s**`;
-		await interaction.editReply(Ok(`🐢 Slowmode in <#${channel.id}> is ${text}.`));
+		await interaction.editReply(Ok(`Slowmode in <#${channel.id}> is ${text}.`));
 		await SendLog(interaction.client, interaction.guild.id, `<@${interaction.user.id}> ${seconds === 0 ? "turned off" : `set ${seconds}s`} slowmode in <#${channel.id}>.`);
 	} catch (error) {
 		await interaction.editReply(Fail(`Couldn't change the slowmode: ${ExplainError(error)}`));

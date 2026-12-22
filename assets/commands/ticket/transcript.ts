@@ -4,10 +4,11 @@ import { BuildTranscriptFile } from "../../../features/tickets.js";
 import { Fail, Ok, Warn } from "../../../utils/embeds.js";
 import { ExplainError } from "../../../utils/errorText.js";
 import { GetTicket } from "./shared.js";
+import { DiscordTime } from "../../../utils/format.js";
+import { RateLimit } from "../../../utils/rateLimit.js";
 
 // reading a whole ticket takes up to 10 requests to discord, so a ticket can only be asked for once a minute
-const COOLDOWN_MS = 60 * 1000;
-const lastRequest = new Map<string, number>();
+const requests = RateLimit(60 * 1000);
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -21,20 +22,16 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	const ticket = await GetTicket(interaction, false, true);
 	if (!ticket) return;
 
-	const wait = (lastRequest.get(ticket.id) ?? 0) + COOLDOWN_MS - Date.now();
-	if (wait > 0) {
-		await interaction.editReply(Warn(`Someone just asked for this, try again <t:${Math.ceil((Date.now() + wait) / 1000)}:R>.`));
+	const freeAt = requests.FreeAt(ticket.id);
+	if (freeAt !== null) {
+		await interaction.editReply(Warn(`Someone just asked for this, try again ${DiscordTime(freeAt, "R")}.`));
 		return;
 	}
-	// old entries go, a deleted ticket would stay in here forever
-	for (const [id, time] of lastRequest) {
-		if (Date.now() - time >= COOLDOWN_MS) lastRequest.delete(id);
-	}
-	lastRequest.set(ticket.id, Date.now());
+	requests.Use(ticket.id);
 
 	try {
 		const file = await BuildTranscriptFile(ticket, interaction.user, "Requested by");
-		await interaction.editReply({ ...Ok("📄 Transcript of this ticket"), files: [file] });
+		await interaction.editReply({ ...Ok("Here's the transcript."), files: [file] });
 	} catch (error) {
 		await interaction.editReply(Fail(`Couldn't make the transcript: ${ExplainError(error)}`));
 	}

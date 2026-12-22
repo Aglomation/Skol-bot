@@ -10,11 +10,11 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 
 	const session = GetSession(interaction.guild.id);
 	if (!session) {
-		await interaction.reply({ ...Info("Nothing is playing right now. Start something with `/radio play` or `/radio dokumentär`.", "📻 Radio"), flags: MessageFlags.Ephemeral });
+		await interaction.reply({ ...Info("Nothing is playing right now. Start something with `/radio play` or `/radio dokumentär`.", "Radio"), flags: MessageFlags.Ephemeral });
 		return;
 	}
 
 	// the same card as the panel in the voice chat, without the buttons
-	const embed = BuildEmbed(session).addFields({ name: "📍 Where", value: `<#${session.channelId}> · started by <@${session.startedBy}>` });
+	const embed = BuildEmbed(session).addFields({ name: "Where", value: `<#${session.channelId}> · started by <@${session.startedBy}>` });
 	await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
 }

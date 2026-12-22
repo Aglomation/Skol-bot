@@ -1,7 +1,7 @@
 import type { ButtonInteraction } from "discord.js";
 import { TICKET_RATING_ID } from "../../features/tickets.js";
 import { Fail, Ok } from "../../utils/embeds.js";
-import { SendLog } from "../../utils/logChannel.js";
+import { SendRoutineLog } from "../../utils/logChannel.js";
 
 const button: Button = {
 	data: {
@@ -16,10 +16,10 @@ const button: Button = {
 			return;
 		}
 
-		await interaction.update({ ...Ok(`Thanks for rating! ${"⭐".repeat(rating)}`), components: [] });
+		await interaction.update({ ...Ok(`Thanks, you rated it ${rating}/5.`), components: [] });
 
 		const handledBy = claimerId && claimerId !== "0" ? ` for the help of <@${claimerId}>` : "";
-		await SendLog(interaction.client, guildId, `⭐ <@${interaction.user.id}> rated a ticket ${rating}/5${handledBy}.`);
+		await SendRoutineLog(interaction.client, guildId, `<@${interaction.user.id}> rated a ticket ${rating}/5${handledBy}.`);
 	},
 };
 

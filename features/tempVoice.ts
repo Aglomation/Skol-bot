@@ -4,6 +4,7 @@ import { GetServerConfig } from "../utils/configManager.js";
 import { Notice } from "../utils/embeds.js";
 import { CreateJsonStore } from "../utils/jsonStore.js";
 import { NoteRename, RenameBlockedUntil } from "../utils/renameLimit.js";
+import { RateLimit } from "../utils/rateLimit.js";
 
 // Who made which temporary channel, so an operator can't take it from them
 // Kept in memory so the checks don't wait, and in a file so a restart doesn't forget them
@@ -73,7 +74,7 @@ export async function HandOverTempChannel(channel: VoiceChannel, leaver: GuildMe
 			NoteRename(channel.id);
 		}
 		await channel
-			.send({ content: `<@${next.id}>`, embeds: [Notice("info", "👑 You now own this channel.")], allowedMentions: { users: [next.id] } })
+			.send({ content: `<@${next.id}>`, embeds: [Notice("info", "You now own this channel.")], allowedMentions: { users: [next.id] } })
 			.catch(() => null);
 		return next;
 	} catch (error) {
@@ -83,25 +84,12 @@ export async function HandOverTempChannel(channel: VoiceChannel, leaver: GuildMe
 }
 
 // Joining the main channel over and over would make a pile of channels
-const CREATE_COOLDOWN_MS = 5 * 1000;
-const lastCreated = new Map<string, number>();
+const creations = RateLimit(5 * 1000);
 
 /**
  * @returns true if this user can get a new temporary channel now, and notes that they got one
  */
-export function CanCreateTempChannel(userId: string): boolean {
-	const now = Date.now();
-
-	if (lastCreated.size > 500) {
-		for (const [id, time] of lastCreated) {
-			if (now - time >= CREATE_COOLDOWN_MS) lastCreated.delete(id);
-		}
-	}
-
-	if (now - (lastCreated.get(userId) ?? 0) < CREATE_COOLDOWN_MS) return false;
-	lastCreated.set(userId, now);
-	return true;
-}
+export const CanCreateTempChannel = (userId: string): boolean => creations.Try(userId);
 
 /**
  * Deletes the empty temporary channels, for the ones that were left behind when the bot was off

@@ -18,7 +18,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	const now = Date.now();
 	const embed = new EmbedBuilder()
 		.setColor(DEADLINE_COLOR)
-		.setTitle("📚 Your deadlines")
+		.setTitle("Your deadlines")
 		.setDescription(deadlines.map((deadline) => FormatDeadline(deadline, now)).join("\n"))
 		.setFooter({ text: `${deadlines.length}/${MAX_DEADLINES_PER_USER} • /deadline done removes one` });
 

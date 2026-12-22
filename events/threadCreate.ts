@@ -12,9 +12,9 @@ export default {
         if (thread.parentId !== await GetServerConfig(thread.guildId, "supportChannel")) return;
 
         const embed = new EmbedBuilder()
-            .setTitle("🛟 Support")
+            .setTitle("Support")
             .setDescription(
-                "Describe your issue, staff will be with you soon.\nUrgent? Ping them below.\n" +
+                "Describe your problem and staff will be with you soon.\nUrgent? Ping them below.\n" +
                 "-# Verification issues: ping an administrator or the owner, not a moderator.",
             )
             .setColor(COLORS.info);
@@ -29,7 +29,6 @@ export default {
                 new ButtonBuilder()
                     .setCustomId(`${button.data.customId}:&${modRoleId}`)
                     .setLabel("Moderator")
-                    .setEmoji("🛡️")
                     .setStyle(ButtonStyle.Primary),
             );
         }
@@ -40,7 +39,6 @@ export default {
                 new ButtonBuilder()
                     .setCustomId(`${button.data.customId}:&${adminRoleId}`)
                     .setLabel("Administrator")
-                    .setEmoji("🐦")
                     .setStyle(ButtonStyle.Secondary),
             );
         }
@@ -49,7 +47,6 @@ export default {
             new ButtonBuilder()
                 .setCustomId(`${button.data.customId}:${thread.guild.ownerId}`)
                 .setLabel("Owner")
-                .setEmoji("👑")
                 .setStyle(ButtonStyle.Danger),
         );
 

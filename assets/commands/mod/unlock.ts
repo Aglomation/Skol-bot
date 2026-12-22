@@ -9,7 +9,7 @@ import { HasPermission } from "../../../utils/permissions.js";
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("unlock")
-		.setDescription("Lets everyone write in a locked channel again")
+		.setDescription("Unlock a locked channel")
 		.addChannelOption((option) =>
 			option.setName("channel").setDescription("The channel, default is this one").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement),
 		);
@@ -35,6 +35,6 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 
 	await channel.send({ embeds: [UnlockedNotice()] }).catch(() => null);
 
-	await interaction.editReply(Ok(`🔓 <#${channel.id}> is unlocked.`));
+	await interaction.editReply(Ok(`<#${channel.id}> is unlocked.`));
 	await SendLog(interaction.client, interaction.guild.id, `<@${interaction.user.id}> unlocked <#${channel.id}>.`);
 }

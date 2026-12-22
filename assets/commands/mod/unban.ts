@@ -4,12 +4,13 @@ import { COLORS, Fail, Ok, Warn } from "../../../utils/embeds.js";
 import { SendLog } from "../../../utils/logChannel.js";
 import { GetActiveBan } from "../../../utils/moderationManager.js";
 import { GetProfileStrict } from "../../../utils/profileManager.js";
-import { ModDm, RecordCase, SendDirectMessage, SERVER_INVITE, StartModRequest } from "./shared.js";
+import { ModDm, SendDirectMessage } from "../../../utils/modDm.js";
+import { RecordCase, SERVER_INVITE, StartModRequest } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("unban")
-		.setDescription("Removes a user from the ban list")
+		.setDescription("Unban a user")
 		.addUserOption((option) =>
 			option.setName("user").setDescription("User to unban").setRequired(true),
 		)
@@ -50,6 +51,6 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		return;
 	}
 
-	await interaction.editReply(Ok(`**${user.tag}** was unbanned. (case #${caseNumber})`));
-	await SendLog(interaction.client, guild.id, `<@${user.id}> has been unbanned by <@${interaction.user.id}> for the reason: ${reason} (case #${caseNumber})`);
+	await interaction.editReply(Ok(`**${user.tag}** is unbanned (case #${caseNumber}).`));
+	await SendLog(interaction.client, guild.id, `<@${user.id}> was unbanned by <@${interaction.user.id}>. Reason: ${reason} (case #${caseNumber})`);
 }

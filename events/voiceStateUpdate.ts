@@ -1,6 +1,7 @@
 import type { GuildMember, VoiceChannel, VoiceState } from "discord.js";
 import { ChannelType, EmbedBuilder, Events, PermissionFlagsBits } from "discord.js";
 import { CheckListeners } from "../features/radio/player.js";
+import { LogVoice } from "../features/serverLog.js";
 import { CanCreateTempChannel, ForgetTempChannel, HandOverTempChannel, IsTempChannel, SetTempOwner } from "../features/tempVoice.js";
 import { GetServerConfig } from "../utils/configManager.js";
 import { COLORS } from "../utils/embeds.js";
@@ -64,7 +65,7 @@ async function CreateTempChannel(joinState: VoiceState, member: GuildMember, cat
                 embeds: [
                     new EmbedBuilder()
                         .setColor(COLORS.info)
-                        .setTitle("🔊 Your voice channel")
+                        .setTitle("Your voice channel")
                         .setDescription(
                             "`/tempvc name` · `/tempvc limit` · `/tempvc visibility` · `/tempvc invite`\n" +
                             "-# Whitelist is off by default.",
@@ -90,6 +91,9 @@ export default {
     async execute(oldState: VoiceState, newState: VoiceState) {
         // muting, deafening and streaming also end up here, only joining, leaving and moving matters
         if (oldState.channelId === newState.channelId) return;
+
+        // not awaited, a temporary channel shouldn't wait for the log
+        LogVoice(oldState, newState).catch((error) => console.error("Could not log a voice change:", error));
 
         // the radio leaves a while after the last listener did
         CheckListeners(newState.guild);

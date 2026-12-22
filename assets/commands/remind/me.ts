@@ -3,6 +3,7 @@ import { MessageFlags } from "discord.js";
 import { AddReminder, MAX_REMINDER_DELAY_MS } from "../../../features/reminders.js";
 import { FormatDuration, ParseDuration } from "../../../utils/duration.js";
 import { Fail, Ok } from "../../../utils/embeds.js";
+import { DiscordTime } from "../../../utils/format.js";
 
 const MIN_DELAY_MS = 60 * 1000;
 
@@ -36,6 +37,6 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	}
 
 	await interaction.editReply(
-		Ok(`I'll remind you in **${FormatDuration(delayMs)}** (<t:${Math.floor(reminder.dueAt / 1000)}:f>).\n-# In your DMs, or here if they're closed.`, "⏰ Reminder set"),
+		Ok(`I'll remind you in **${FormatDuration(delayMs)}** (${DiscordTime(reminder.dueAt)}).\n-# In your DMs, or here if they're closed.`, "Reminder set"),
 	);
 }

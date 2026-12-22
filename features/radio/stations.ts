@@ -129,7 +129,7 @@ export async function GetStationNowPlaying(station: WebSource): Promise<StationN
 			const now = response.data.find((entry) => entry.stationCode === code);
 			const track = now?.stationNowPlaying;
 			return {
-				song: track?.nowPlayingTrack ? [track.nowPlayingArtist, track.nowPlayingTrack].filter(Boolean).join(" — ") : null,
+				song: track?.nowPlayingTrack ? [track.nowPlayingArtist, track.nowPlayingTrack].filter(Boolean).join(" - ") : null,
 				program: now?.stationOnAir?.episodeTitle || null,
 				image: track?.nowPlayingImage ?? null,
 			};
@@ -140,7 +140,7 @@ export async function GetStationNowPlaying(station: WebSource): Promise<StationN
 			const song = response.data[0]?.song;
 			const artist = song?.artist_name ?? song?.artist?.name;
 			return {
-				song: song?.title ? [artist, song.title].filter(Boolean).join(" — ") : null,
+				song: song?.title ? [artist, song.title].filter(Boolean).join(" - ") : null,
 				program: null,
 				image: song?.cover_art ? `${KHZ_IMAGES}/${song.cover_art}` : null,
 			};

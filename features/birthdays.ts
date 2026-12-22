@@ -198,7 +198,7 @@ export async function AnnounceBirthdays(client: Client, guild: Guild, members: U
 	);
 
 	const embed = new EmbedBuilder()
-		.setTitle("🎉 Happy Birthday! 🎉")
+		.setTitle("🎉 Happy Birthday!")
 		.setDescription(descriptionLines.join("\n"))
 		.setFooter({ text: SET_YOURS_FOOTER })
 		.setColor(BIRTHDAY_COLOR);

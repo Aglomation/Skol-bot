@@ -32,6 +32,7 @@ export const serverConfigTable = pgTable("server_config", {
 	tempvcCategory: varchar("tempvc_category", { length: 255 }),
 	tempVcMainChannel: varchar("tempvc_main_channel", { length: 255 }),
 	logChannel: varchar("log_channel", { length: 255 }),
+	serverLogChannel: varchar("server_log_channel", { length: 255 }),
 	policeChannel: varchar("police_channel", { length: 255 }),
 	honeypotChannel: varchar("honeypot_channel", { length: 255 }),
 	birthdayChannel: varchar("birthday_channel", { length: 255 }),
@@ -43,6 +44,7 @@ export const serverConfigTable = pgTable("server_config", {
 	adminRoleId: varchar("admin_role_id", { length: 255 }),
 	starboardChannel: varchar("starboard_channel", { length: 255 }),
 	starboardThreshold: integer("starboard_threshold"),
+	automod: boolean("automod"), // null is on
 });
 
 export const userProfileTable = pgTable("user_profiles", {

@@ -4,10 +4,12 @@ import {
     PermissionFlagsBits,
 } from "discord.js";
 import { COLORS, Fail, Ok, Warn } from "../../utils/embeds.js";
+import { DiscordTime } from "../../utils/format.js";
+import { RateLimit } from "../../utils/rateLimit.js";
 
 // the same person can ping the same staff in the same channel once per this long
 const COOLDOWN_MS = 10 * 60 * 1000;
-const lastPing = new Map<string, number>();
+const pings = RateLimit(COOLDOWN_MS);
 
 // a role with more people than this is too many to ping
 const MAX_ROLE_MEMBERS = 30;
@@ -49,16 +51,12 @@ const button: Button = {
         }
 
         const key = `${channel.id}:${interaction.user.id}:${userid}`;
-        const last = lastPing.get(key) ?? 0;
-        if (Date.now() - last < COOLDOWN_MS) {
-            await interaction.editReply(Warn(`Already pinged, you can ping again <t:${Math.ceil((last + COOLDOWN_MS) / 1000)}:R>.`));
+        const freeAt = pings.FreeAt(key);
+        if (freeAt !== null) {
+            await interaction.editReply(Warn(`Already pinged, you can ping again ${DiscordTime(freeAt, "R")}.`));
             return;
         }
 
-        // clean out the old ones so the map doesnt just grow
-        for (const [oldKey, time] of lastPing) {
-            if (Date.now() - time >= COOLDOWN_MS) lastPing.delete(oldKey);
-        }
         await channel.send({
             content: isRole ? `<@&${id}>` : `<@${id}>`,
             embeds: [{ color: COLORS.info, description: `🔔 <@${interaction.user.id}> needs help.` }],
@@ -66,7 +64,7 @@ const button: Button = {
             allowedMentions: isRole ? { roles: [id] } : { users: [id] },
         });
         // only after it was sent, a ping that failed shouldn't lock them out
-        lastPing.set(key, Date.now());
+        pings.Use(key);
 
         await interaction.editReply(Ok("Staff pinged."));
     },

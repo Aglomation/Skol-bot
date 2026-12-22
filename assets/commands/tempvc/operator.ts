@@ -9,7 +9,7 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	WithChannelOption(
 		subcommand
 			.setName("operator")
-			.setDescription("Make someone an operator of your temporary voice channel, or remove them again")
+			.setDescription("Add or remove an operator of your temporary voice channel")
 			.addUserOption((option) =>
 				option
 					.setName("user")
@@ -61,8 +61,8 @@ export default async function command(
 
 		await interaction.editReply(
 			isOperator
-				? Ok(`🛡️ <@${user.id}> is no longer an operator in <#${channel.id}>`)
-				: Ok(`🛡️ <@${user.id}> is now an operator in <#${channel.id}>`),
+				? Ok(`<@${user.id}> is no longer an operator in <#${channel.id}>.`)
+				: Ok(`<@${user.id}> is now an operator in <#${channel.id}>.`),
 		);
 	} catch (error) {
 		console.error("Failed to update temporary channel operator:", error);

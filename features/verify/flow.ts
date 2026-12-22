@@ -9,7 +9,7 @@ import {
 import { GetServerConfig } from "../../utils/configManager.js";
 import { COLORS, Fail, Notice, Ok, Warn } from "../../utils/embeds.js";
 import { SafeError } from "../../utils/errorText.js";
-import { IsVerified } from "../../utils/permissions.js";
+import { IsVerified, VERIFY_FIRST_TEXT } from "../../utils/permissions.js";
 import { GetProfile, PROFILE_DUPLICATE, UpdateProfile } from "../../utils/profileManager.js";
 import { IsTeacherEmail } from "../emails.js";
 import type { VerifyOption } from "./options.js";
@@ -22,11 +22,11 @@ export type VerifyStep = "city" | "class" | "year" | "pronouns";
 
 const STEP_ORDER: VerifyStep[] = ["city", "class", "year", "pronouns"];
 
-const STEPS: Record<VerifyStep, { question: string; placeholder: string; options: VerifyOption[] }> = {
+const STEPS: Record<VerifyStep, { question: string; note?: string; placeholder: string; options: VerifyOption[] }> = {
 	city: { question: "Vilken stad går du i?", placeholder: "Välj din stad", options: CITIES },
 	class: { question: "Vilken inriktning läser du?", placeholder: "Välj din inriktning", options: CLASSES },
 	year: { question: "Vilken årskull går du i?", placeholder: "Välj ditt år", options: YEARS },
-	pronouns: { question: "Vilka pronomen vill du använda?\nDu kan välja flera, eller hoppa över.", placeholder: "Välj pronomen", options: PRONOUNS },
+	pronouns: { question: "Vilka pronomen vill du använda?", note: "Välj flera, eller hoppa över.", placeholder: "Välj pronomen", options: PRONOUNS },
 };
 
 // The answers are only kept in memory, never in the database for privacy
@@ -56,7 +56,7 @@ export function TakePendingRoles(guildId: string, userId: string): PendingRoles 
 	return { roleIds: pending.roleIds, asked: pending.asked };
 }
 
-const ROLES_FAILED = "Kunde inte ge dig rollerna, botens roll är nog för låg. Skapa en ticket så fixar staff det.";
+const ROLES_FAILED = "Kunde inte ge dig rollerna.\n-# Skapa en ticket så fixar staff det.";
 
 // a DM about their roles after verifying, their DMs might be closed so a failure is ignored
 async function SendRolesWarning(member: GuildMember, text: string): Promise<void> {
@@ -69,7 +69,7 @@ async function SendRolesWarning(member: GuildMember, text: string): Promise<void
 export async function NotifyNoRoleAnswers(member: GuildMember): Promise<void> {
 	await SendRolesWarning(
 		member,
-		"Du är verifierad! 🎉 Välj stad, klass och år med `/roles all`, dina svar från förut finns inte kvar.",
+		"Du är verifierad. Välj stad, klass och år med `/roles all`.\n-# Dina svar från förut finns inte kvar.",
 	);
 }
 
@@ -77,7 +77,7 @@ export async function NotifyNoRoleAnswers(member: GuildMember): Promise<void> {
  * For when they got verified but some of their roles couldn't be given (the bots role is probably too low)
  */
 async function NotifyRolesFailed(member: GuildMember): Promise<void> {
-	await SendRolesWarning(member, "Du är verifierad! 🎉 Men jag kunde inte ge dig alla roller, testa `/roles all`. Funkar det inte, skapa en ticket.");
+	await SendRolesWarning(member, "Du är verifierad, men jag kunde inte ge dig alla roller.\n-# Testa `/roles all`, funkar det inte så skapa en ticket.");
 }
 
 // the groups in ROLE_GROUPS
@@ -103,6 +103,7 @@ function GenerateRandomString(length: number) {
  */
 export function BuildStep(step: VerifyStep, state: string[], mode: "verify" | "roles" = "verify", pronounsOnly = false) {
 	const info = STEPS[step];
+	const note = pronounsOnly ? "Ersätter dina nuvarande pronomen." : info.note;
 
 	const menu = new StringSelectMenuBuilder()
 		.setCustomId([`${mode}select`, step, ...state].join(":"))
@@ -118,7 +119,7 @@ export function BuildStep(step: VerifyStep, state: string[], mode: "verify" | "r
 				? "Pronomen"
 				: `${mode === "verify" ? "Verifiering" : "Ändra roller"} · ${STEP_ORDER.indexOf(step) + 1}/${STEP_ORDER.length}`,
 		)
-		.setDescription(info.question + (pronounsOnly ? "\n-# Ersätter dina nuvarande pronomen." : ""))
+		.setDescription(note ? `${info.question}\n-# ${note}` : info.question)
 		.setColor(COLORS.sky);
 
 	const rows: ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>[] = [
@@ -129,7 +130,6 @@ export function BuildStep(step: VerifyStep, state: string[], mode: "verify" | "r
 		const skip = new ButtonBuilder()
 			.setCustomId(pronounsOnly ? "rolesskip:clear" : [`${mode}skip`, ...state].join(":"))
 			.setLabel(pronounsOnly ? "Ta bort mina pronomen" : "Hoppa över")
-			.setEmoji(pronounsOnly ? "🗑️" : "⏭️")
 			.setStyle(ButtonStyle.Secondary);
 		rows.push(new ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>().addComponents(skip));
 	}
@@ -213,7 +213,7 @@ async function GetVerifiedMember(interaction: StringSelectMenuInteraction | Butt
 	if (!interaction.guild) return null;
 	const member = interaction.member as GuildMember | null;
 	if (!member || !(await IsVerified(member))) {
-		await interaction.update({ ...Fail("Du måste verifiera dig först, tryck på verify-knappen."), components: [] });
+		await interaction.update({ ...Fail(VERIFY_FIRST_TEXT), components: [] });
 		return null;
 	}
 	return member;
@@ -358,7 +358,7 @@ async function RestoreVerifiedMember(
 	await interaction.update({
 		...(rolesGiven ? Ok : Warn)(
 			`Kopplad till **${email}**.` +
-				(rolesGiven ? "" : "\nKunde inte ge dig alla roller, testa `/roles all`. Funkar det inte, skapa en ticket."),
+				(rolesGiven ? "" : "\n-# Kunde inte ge dig alla roller, testa `/roles all` eller skapa en ticket."),
 			"Verifierad",
 		),
 		components: [],
@@ -389,7 +389,7 @@ async function GetVerifyCode(userId: string, guildId: string, existingCode: stri
 function BuildFormMessage(verificationCode: string, alumni: boolean) {
 	const embed = alumni
 		? new EmbedBuilder()
-				.setTitle("🎓 Verifiering för alumner")
+				.setTitle("Verifiering för alumner")
 				.setDescription(
 					`**Tagit studenten** utan skolmail? Svara **Ja** i formuläret och skicka bevis, en moderator verifierar dig.\n` +
 						`**Går du kvar?** Logga in med ditt **@*lbs.se**-konto och svara **Nej**.\n\n` +
@@ -398,12 +398,11 @@ function BuildFormMessage(verificationCode: string, alumni: boolean) {
 				.setColor(COLORS.warning)
 		: new EmbedBuilder()
 				.setTitle("⚠️ Viktigt")
-				.setDescription(`Webbläsaren måste vara inloggad på ditt **@*lbs.se**-konto.\n\nDin kod: \`${verificationCode}\``)
+				.setDescription(`Logga in med ditt **@*lbs.se**-konto i webbläsaren först.\n\nDin kod: \`${verificationCode}\``)
 				.setColor(COLORS.warning);
 
 	const formLinkButton = new ButtonBuilder()
 		.setLabel("Gå till formuläret")
-		.setEmoji("📝")
 		.setStyle(ButtonStyle.Link)
 		.setURL(`${FORM_URL}${verificationCode}`);
 

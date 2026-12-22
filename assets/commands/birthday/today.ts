@@ -26,7 +26,7 @@ export default async function today(interaction: ChatInputCommandInteraction) {
 	const lines = matches.flatMap(({ user, birthday }) => {
 		const name = GetDisplayName(interaction.guild, user.discordId);
 		if (!name || !birthday) return [];
-		return `🎂 **${name}**${HasBirthYear(birthday) ? ` turns ${date.year - birthday.year}` : ""}`;
+		return `**${name}**${HasBirthYear(birthday) ? ` turns ${date.year - birthday.year}` : ""}`;
 	});
 
 	if (lines.length === 0) {

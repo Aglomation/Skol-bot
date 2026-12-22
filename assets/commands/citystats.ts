@@ -5,6 +5,7 @@ import { FormatGrowth, GetSnapshots } from "../../features/memberHistory.js";
 import { YEARS } from "../../features/verify/options.js";
 import { GetServerConfig } from "../../utils/configManager.js";
 import { COLORS, Fail, Warn } from "../../utils/embeds.js";
+import { Plural } from "../../utils/format.js";
 
 const SCHOOLS_FILE = "./cache/schools.json"; // written by repeating/schools.ts
 // a school has about three classes of students (the three years), so one year is a third of it
@@ -77,10 +78,10 @@ function CountCities(guild: Guild, schools: SchoolFile, verifiedRoleId: string, 
 
 function FormatCityLine(city: CityStats, mode: OrderMode): string {
 	const percentage = Math.round(city.percentage);
-	if (mode.byPercentage) return `\`👥(${city.members}) • 🏫(${city.students}) • ${percentage}%\``;
-	if (mode.singleYear) return `\`👥(${city.members}) • 🏫(≈${Math.round(city.students / YEARS_AT_SCHOOL)}) • ${percentage}%\``;
+	if (mode.byPercentage) return `${city.members} av ${city.students} elever · **${percentage}%**`;
+	if (mode.singleYear) return `${city.members} av ≈${Math.round(city.students / YEARS_AT_SCHOOL)} elever · **${percentage}%**`;
 
-	return `\`👥 (${city.members})\``;
+	return Plural(city.members, "medlem", "medlemmar");
 }
 
 function FormatSummary(cities: CityStats[], mode: OrderMode): string {
@@ -91,7 +92,7 @@ function FormatSummary(cities: CityStats[], mode: OrderMode): string {
 	const participation = students > 0 ? (members / students) * 100 : 0;
 	const studentsShown = mode.singleYear ? `≈${Math.round(students)}` : students;
 
-	return `Servermedlemmar: **${members}** • Nationell total: **${studentsShown}** • Deltagande: **≈${Math.round(participation)}%**`;
+	return `Servermedlemmar: **${members}** · Elever totalt: **${studentsShown}** · Deltagande: **≈${Math.round(participation)}%**`;
 }
 
 /** How many verified members each city got over the last days */
@@ -139,7 +140,7 @@ async function ShowLeaderboard(interaction: ChatInputCommandInteraction, guild: 
 	);
 
 	const embed = new EmbedBuilder()
-		.setTitle(`🏙️ Deltagare per stad (${mode.label}) ( ♻️ ${mode.byPercentage ? "%" : "Antal"} )`)
+		.setTitle(`Deltagare per stad · ${mode.label}`)
 		.setDescription(FormatSummary(cities, mode))
 		.addFields(cities.map((city, index) => ({ name: `${MedalOrPosition(index + 1)} ${city.name}`, value: FormatCityLine(city, mode), inline: false })))
 		.setColor(COLORS.info)

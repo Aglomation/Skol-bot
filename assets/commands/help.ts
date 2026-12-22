@@ -40,7 +40,7 @@ function ListContextMenus(interaction: ChatInputCommandInteraction): string {
 
 	const members = byType(ApplicationCommandType.User);
 	const messages = byType(ApplicationCommandType.Message);
-	return [members && `👤 Member: ${members}`, messages && `💬 Message: ${messages}`].filter(Boolean).join("\n");
+	return [members && `Member: ${members}`, messages && `Message: ${messages}`].filter(Boolean).join("\n");
 }
 
 const command: Command = {
@@ -60,7 +60,7 @@ const command: Command = {
 
 		const embed = new EmbedBuilder()
 			.setColor(COLORS.info)
-			.setTitle("📖 Commands")
+			.setTitle("Commands")
 			.setDescription(lines.join("\n").slice(0, MAX_DESCRIPTION_LENGTH));
 
 		await interaction.editReply({ embeds: [embed] });

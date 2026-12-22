@@ -3,6 +3,7 @@ import { EmbedBuilder, MessageFlags, OverwriteType } from "discord.js";
 import { GetTicketClaimer, GetTicketOwner, IsTicketClosed } from "../../../features/tickets.js";
 import { COLORS } from "../../../utils/embeds.js";
 import { GetTicket } from "./shared.js";
+import { DiscordTime } from "../../../utils/format.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -25,13 +26,13 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		.map((overwrite) => `<@${overwrite.id}>`);
 
 	const embed = new EmbedBuilder()
-		.setTitle(`🎫 ${ticket.name}`)
+		.setTitle(ticket.name)
 		.setColor(IsTicketClosed(ticket) ? COLORS.error : COLORS.success)
 		.addFields(
 			{ name: "Owner", value: ownerId ? `<@${ownerId}>` : "Unknown", inline: true },
-			{ name: "Status", value: IsTicketClosed(ticket) ? "🔴 Closed" : "🟢 Open", inline: true },
+			{ name: "Status", value: IsTicketClosed(ticket) ? "Closed" : "Open", inline: true },
 			{ name: "Handled by", value: claimerId ? `<@${claimerId}>` : "Nobody yet", inline: true },
-			{ name: "Created", value: `<t:${Math.floor(ticket.createdTimestamp / 1000)}:R>`, inline: true },
+			{ name: "Created", value: DiscordTime(ticket.createdTimestamp, "R"), inline: true },
 			{ name: "Added people", value: added.length > 0 ? added.join(", ").slice(0, 1024) : "Nobody" },
 		);
 

@@ -1,18 +1,16 @@
 import type { ChatInputCommandInteraction, Guild, GuildMember, GuildTextBasedChannel, User } from "discord.js";
-import { EmbedBuilder, MessageFlags } from "discord.js";
+import { MessageFlags } from "discord.js";
 import type { ModActionType } from "../../../db/schema.js";
 import { Fail } from "../../../utils/embeds.js";
 import { SendLog } from "../../../utils/logChannel.js";
 import { AddModAction } from "../../../utils/moderationManager.js";
 import { HasPermission } from "../../../utils/permissions.js";
 import { PurgeChannels } from "../../../utils/purgeMessages.js";
+import { Plural } from "../../../utils/format.js";
 
 export const SERVER_INVITE = "https://discord.gg/dUYHv8Dv94";
 
 export const INVALID_DURATION = "Invalid duration. Use e.g. `30m`, `1h` or `inf`.";
-
-// the footer of most dms to punished users, replies to the bot reach the staff
-export const DM_FOOTER = "Think it's a mistake? Reply here and the staff will see it.";
 
 // The choices of the deletemessages option in /mod ban and /mod mute, the values are read by ParseDuration
 export const DELETE_MESSAGES_CHOICES = [
@@ -66,33 +64,6 @@ export async function StartModRequest(interaction: ChatInputCommandInteraction, 
 		member: interaction.options.getMember("user") as GuildMember | null,
 		reason: interaction.options.getString("reason", true),
 	};
-}
-
-/**
- * The dm a user gets about a moderation action, a small embed instead of a wall of text
- * @param fields Short lines like Reason or Ends, shown under the title
- */
-export function ModDm(
-	color: number,
-	title: string,
-	fields: { name: string; value: string; inline?: boolean }[],
-	footer = DM_FOOTER,
-): EmbedBuilder {
-	return new EmbedBuilder()
-		.setColor(color)
-		.setTitle(title)
-		.addFields(fields.map((field) => ({ ...field, value: field.value.slice(0, 1024) })))
-		.setFooter({ text: footer });
-}
-
-/**
- * Sends a DM, false if it couldn't be delivered (closed DMs, blocked the bot...)
- */
-export async function SendDirectMessage(user: User, embed: EmbedBuilder): Promise<boolean> {
-	return await user.send({ embeds: [embed] }).then(
-		() => true,
-		() => false,
-	);
 }
 
 /** When something ends, as a unix timestamp in seconds (null if it never does), what discord's <t:> tags want */
@@ -157,5 +128,5 @@ export async function PurgeAndLog(
 
 	const deletedPerChannel = await PurgeChannels(channels, request.user.id, purgeDurationMs);
 	const total = deletedPerChannel.reduce((sum, count) => sum + count, 0);
-	await SendLog(request.interaction.client, request.guild.id, `Deleted ${total} message${total === 1 ? "" : "s"} from <@${request.user.id}> as part of the ${action}.`);
+	await SendLog(request.interaction.client, request.guild.id, `Deleted ${Plural(total, "message")} from <@${request.user.id}> as part of the ${action}.`);
 }

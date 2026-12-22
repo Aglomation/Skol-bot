@@ -20,6 +20,6 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		return;
 	}
 
-	await interaction.editReply(Ok(`🗑️ **${removed.name}** is removed from \`/lov\`.`));
-	await SendLog(interaction.client, interaction.guild.id, `<@${interaction.user.id}> removed the break **${removed.name}** (${removed.start} — ${removed.end}, ${CityName(removed.city)}).`);
+	await interaction.editReply(Ok(`Removed **${removed.name}** from \`/lov\`.`));
+	await SendLog(interaction.client, interaction.guild.id, `<@${interaction.user.id}> removed the break **${removed.name}** (${removed.start} to ${removed.end}, ${CityName(removed.city)}).`);
 }

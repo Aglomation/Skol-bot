@@ -7,7 +7,8 @@ import {
 import { ParseDuration } from "../../../utils/duration.js";
 import { Fail, Ok } from "../../../utils/embeds.js";
 import { ExplainError } from "../../../utils/errorText.js";
-import { SendLog } from "../../../utils/logChannel.js";
+import { SendRoutineLog } from "../../../utils/logChannel.js";
+import { BotPermissionProblem } from "../../../utils/permissions.js";
 
 // more winners than this don't fit in the announcement
 const MAX_WINNERS = 20;
@@ -17,9 +18,9 @@ const MAX_DURATION_MS = 60 * 24 * 60 * 60 * 1000;
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("start")
-		.setDescription("Start a giveaway, people enter by pressing a button")
+		.setDescription("Start a giveaway, people enter with a button")
 		.addStringOption((option) =>
-			option.setName("prize").setDescription("What is given away").setMaxLength(200).setRequired(true),
+			option.setName("prize").setDescription("What the winner gets").setMaxLength(200).setRequired(true),
 		)
 		.addStringOption((option) =>
 			option.setName("duration").setDescription("How long it runs, like 30m, 2h or 1d").setRequired(true),
@@ -30,7 +31,7 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 		.addChannelOption((option) =>
 			option
 				.setName("channel")
-				.setDescription("Where to post it (default: this channel)")
+				.setDescription("Where to post it (default this channel)")
 				.addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement),
 		)
 		.addRoleOption((option) =>
@@ -38,12 +39,7 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 		);
 
 // what the bot needs in the channel: to post the giveaway, and to answer it with the winners (a reply needs Read Message History)
-const NEEDED = [
-	[PermissionFlagsBits.ViewChannel, "View Channel"],
-	[PermissionFlagsBits.SendMessages, "Send Messages"],
-	[PermissionFlagsBits.EmbedLinks, "Embed Links"],
-	[PermissionFlagsBits.ReadMessageHistory, "Read Message History"],
-] as const;
+const NEEDED = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.ReadMessageHistory];
 
 type GiveawayOptions = { prize: string; winnerCount: number; durationMs: number; roleId: string | null };
 
@@ -56,7 +52,7 @@ function ReadGiveawayOptions(interaction: ChatInputCommandInteraction, guildId: 
 	if (!prize) return { error: "The prize can't be empty." };
 	// inf can't be saved as a time, and a giveaway has to end some day
 	if (durationMs === null || durationMs < 1000 || !Number.isFinite(durationMs)) {
-		return { error: "The duration has to be at least 1 second, like `30m`, `2h` or `1d`." };
+		return { error: "Use a duration of at least 1 second, like `30m`, `2h` or `1d`." };
 	}
 	if (durationMs > MAX_DURATION_MS) return { error: "A giveaway can run for 60 days at most." };
 
@@ -87,10 +83,9 @@ async function FindPostableChannel(interaction: ChatInputCommandInteraction, gui
 		return null;
 	}
 
-	const botPermissions = guild.members.me ? channel.permissionsFor(guild.members.me) : null;
-	const missing = NEEDED.filter(([flag]) => !botPermissions?.has(flag)).map(([, name]) => name);
-	if (missing.length > 0) {
-		await interaction.editReply(Fail(`I need these permissions in <#${channel.id}>: ${missing.join(", ")}.`));
+	const problem = BotPermissionProblem(channel, NEEDED);
+	if (problem) {
+		await interaction.editReply(Fail(problem));
 		return null;
 	}
 
@@ -120,8 +115,8 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 			roleId: options.roleId,
 		});
 
-		await interaction.editReply(Ok(`🎉 The giveaway is live: ${GiveawayLink(giveaway)}`));
-		await SendLog(interaction.client, guild.id, `${interaction.user.tag} started a giveaway for **${options.prize}** in <#${channel.id}>. ${GiveawayLink(giveaway)}`);
+		await interaction.editReply(Ok(`Giveaway posted: ${GiveawayLink(giveaway)}`));
+		await SendRoutineLog(interaction.client, guild.id, `${interaction.user.tag} started a giveaway for **${options.prize}** in <#${channel.id}>. ${GiveawayLink(giveaway)}`);
 	} catch (error) {
 		console.error("Could not start a giveaway:", error);
 		await interaction.editReply(Fail(`Couldn't start the giveaway: ${ExplainError(error)}`));

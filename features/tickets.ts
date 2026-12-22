@@ -14,6 +14,8 @@ import { COLORS, Fail, Ok, Warn } from "../utils/embeds.js";
 import { ExplainError, SafeError } from "../utils/errorText.js";
 import { SendLog, SendToChannel } from "../utils/logChannel.js";
 import { IsStaff } from "../utils/permissions.js";
+import { DiscordTime } from "../utils/format.js";
+import { RateLimit } from "../utils/rateLimit.js";
 
 export const TICKET_BUTTON_ID = "ticket";
 
@@ -22,8 +24,7 @@ const MAX_CHANNELS_IN_CATEGORY = 50;
 const MAX_TRANSCRIPT_PAGES = 10;
 
 // closing a ticket and opening a new one straight away would still ping the staff every time
-const CREATE_COOLDOWN_MS = 5 * 60 * 1000;
-const recentTickets = new Map<string, number>();
+const ticketCreations = RateLimit(5 * 60 * 1000);
 
 // what the owner and the mods can do in a ticket
 const TICKET_PERMISSIONS = [
@@ -117,8 +118,8 @@ export function IsTicketClosed(channel: TextChannel): boolean {
 export function BuildClosedRows(): ActionRowBuilder<ButtonBuilder>[] {
 	return [
 		new ActionRowBuilder<ButtonBuilder>().addComponents(
-			new ButtonBuilder().setCustomId(`${TICKET_BUTTON_ID}:delete`).setLabel("Delete ticket").setEmoji("🗑️").setStyle(ButtonStyle.Danger),
-			new ButtonBuilder().setCustomId(`${TICKET_BUTTON_ID}:open`).setLabel("Open ticket").setEmoji("🔓").setStyle(ButtonStyle.Success),
+			new ButtonBuilder().setCustomId(`${TICKET_BUTTON_ID}:delete`).setLabel("Delete ticket").setStyle(ButtonStyle.Danger),
+			new ButtonBuilder().setCustomId(`${TICKET_BUTTON_ID}:open`).setLabel("Open ticket").setStyle(ButtonStyle.Success),
 		),
 	];
 }
@@ -130,7 +131,6 @@ export function BuildTicketRows(claimed: boolean): ActionRowBuilder<ButtonBuilde
 			new ButtonBuilder()
 				.setCustomId(`${TICKET_BUTTON_ID}:claim`)
 				.setLabel(claimed ? "Unclaim" : "Claim")
-				.setEmoji("✋")
 				.setStyle(ButtonStyle.Secondary),
 		),
 	];
@@ -172,11 +172,11 @@ const TICKET_PING_ROLE_ID: string = "1560617409998757992";
 export type TicketUrgency = "none" | "mods" | "admins" | "owner";
 
 /** What the owner picks when opening a ticket: who gets pinged */
-export const TICKET_URGENCIES: Record<TicketUrgency, { label: string; emoji: string; style: ButtonStyle }> = {
-	none: { label: "No rush", emoji: "💤", style: ButtonStyle.Secondary },
-	mods: { label: "Moderators", emoji: "🛡️", style: ButtonStyle.Primary },
-	admins: { label: "Admins", emoji: "⭐", style: ButtonStyle.Primary },
-	owner: { label: "Owner", emoji: "👑", style: ButtonStyle.Danger },
+export const TICKET_URGENCIES: Record<TicketUrgency, { label: string; style: ButtonStyle }> = {
+	none: { label: "No rush", style: ButtonStyle.Secondary },
+	mods: { label: "Moderators", style: ButtonStyle.Primary },
+	admins: { label: "Admins", style: ButtonStyle.Primary },
+	owner: { label: "Owner", style: ButtonStyle.Danger },
 };
 
 // the urgency comes from a button id, and anyone can send any id
@@ -245,23 +245,6 @@ function FindOpenTicket(guild: Guild, categoryId: string, ownerId: string): Text
 	);
 }
 
-/**
- * Takes the cooldown for a new ticket, before the channel is made so two fast presses can't both get through
- * @returns When they can open one again, null if they can now (and the cooldown is taken)
- */
-function ReserveTicketCooldown(userId: string): number | null {
-	const now = Date.now();
-	for (const [id, time] of recentTickets) {
-		if (now - time >= CREATE_COOLDOWN_MS) recentTickets.delete(id);
-	}
-
-	const lastCreated = recentTickets.get(userId);
-	if (lastCreated !== undefined) return lastCreated + CREATE_COOLDOWN_MS;
-
-	recentTickets.set(userId, now);
-	return null;
-}
-
 /** Only the owner, the staff and the bot can see the ticket */
 function BuildTicketOverwrites(guild: Guild, ownerId: string, staffRoleIds: string[], botMemberId: string) {
 	return [
@@ -282,14 +265,14 @@ async function SendWelcomeMessage(channel: TextChannel, ownerId: string, urgency
 	const mention = ping.roleId ? ` <@&${ping.roleId}>` : ping.userId ? ` <@${ping.userId}>` : "";
 
 	const embed = new EmbedBuilder()
-		.setTitle("🎫 Ticket")
+		.setTitle("Ticket")
 		.setColor(COLORS.info)
 		.setDescription(
-			`Hi <@${ownerId}>, describe what you need help with.\n` +
-				`-# A copy of the messages is saved for the staff when it's closed.`,
+			`Hi <@${ownerId}>, what do you need help with?\n` +
+				`-# A copy of the messages is saved for staff when the ticket closes.`,
 		)
 		.addFields(HandledByField(null))
-		.setFooter({ text: `${choice.emoji} ${choice.label}` });
+		.setFooter({ text: choice.label });
 
 	await channel
 		.send({
@@ -324,20 +307,21 @@ export async function CreateTicket(interaction: ButtonInteraction, urgency: Tick
 		return;
 	}
 
-	const nextAllowed = ReserveTicketCooldown(user.id);
-	if (nextAllowed !== null) {
-		await interaction.editReply({ ...Warn(`You can open a new ticket <t:${Math.ceil(nextAllowed / 1000)}:R>.`), components: [] });
+	const freeAt = ticketCreations.FreeAt(user.id);
+	if (freeAt !== null) {
+		await interaction.editReply({ ...Warn(`You can open a new ticket ${DiscordTime(freeAt, "R")}.`), components: [] });
 		return;
 	}
+	ticketCreations.Use(user.id);
 
 	// once the channel exists the cooldown stays, even if something after it fails
 	let channel: TextChannel | null = null;
 	try {
 		if (guild.channels.cache.filter((existing) => existing.parentId === category.id).size >= MAX_CHANNELS_IN_CATEGORY) {
-			recentTickets.delete(user.id);
+			ticketCreations.Forget(user.id);
 			await interaction.editReply({ ...Fail("There are too many tickets right now, ask a moderator in the chat instead."), components: [] });
 			// discord allows 50 channels in a category, closed tickets count too
-			await SendLog(interaction.client, guild.id, `<@${user.id}> couldn't open a ticket, the ticket category is full. Delete some closed tickets with their 🗑️ button.`);
+			await SendLog(interaction.client, guild.id, `<@${user.id}> couldn't open a ticket, the ticket category is full. Delete some closed tickets.`);
 			return;
 		}
 
@@ -357,14 +341,14 @@ export async function CreateTicket(interaction: ButtonInteraction, urgency: Tick
 
 		const choice = TICKET_URGENCIES[urgency];
 		await interaction.editReply({ ...Ok(`Ticket created: <#${channel.id}>`), components: [] });
-		await SendLog(interaction.client, guild.id, `<@${user.id}> opened a ticket: <#${channel.id}> (${choice.emoji} ${choice.label})`);
+		await SendLog(interaction.client, guild.id, `<@${user.id}> opened a ticket: <#${channel.id}> (${choice.label})`);
 	} catch (error) {
 		console.error("Could not create a ticket:", SafeError(error));
 		if (channel) {
 			await interaction.editReply({ ...Ok(`Ticket created: <#${channel.id}>`), components: [] }).catch(() => null);
 			return;
 		}
-		recentTickets.delete(user.id);
+		ticketCreations.Forget(user.id);
 		await interaction.editReply({ ...Fail("Couldn't create your ticket, contact a moderator."), components: [] }).catch(() => null);
 	}
 }
@@ -402,7 +386,7 @@ export function TakeCloseReason(userId: string, channelId: string): string | und
 export function CloseConfirmRow(): ActionRowBuilder<ButtonBuilder> {
 	return new ActionRowBuilder<ButtonBuilder>().addComponents(
 		new ButtonBuilder().setCustomId(`${TICKET_BUTTON_ID}:confirm`).setLabel("Close ticket").setEmoji("🔒").setStyle(ButtonStyle.Danger),
-		new ButtonBuilder().setCustomId(`${TICKET_BUTTON_ID}:cancel`).setLabel("Cancel").setEmoji("✖️").setStyle(ButtonStyle.Secondary),
+		new ButtonBuilder().setCustomId(`${TICKET_BUTTON_ID}:cancel`).setLabel("Cancel").setStyle(ButtonStyle.Secondary),
 	);
 }
 
@@ -522,7 +506,7 @@ async function ClaimNow(channel: TextChannel, member: GuildMember, claiming: boo
 			embeds: [
 				new EmbedBuilder()
 					.setColor(COLORS.info)
-					.setDescription(claiming ? `✋ <@${member.id}> will help with this ticket.` : `👋 <@${member.id}> is no longer handling this ticket.`),
+					.setDescription(claiming ? `<@${member.id}> will help with this ticket.` : `<@${member.id}> is no longer handling this ticket.`),
 			],
 			allowedMentions: { parse: [] },
 		})

@@ -8,6 +8,7 @@ import { GetActiveBan, UntilFromDuration } from "../../../utils/moderationManage
 import { CheckHierarchy } from "../../../utils/permissions.js";
 import { GetProfile } from "../../../utils/profileManager.js";
 import type { ModRequest } from "./shared.js";
+import { ModDm, SendDirectMessage } from "../../../utils/modDm.js";
 import {
 	DELETE_MESSAGES_CHOICES,
 	DescribeEnd,
@@ -15,10 +16,8 @@ import {
 	ExpiresAt,
 	FindChannelsToPurge,
 	INVALID_DURATION,
-	ModDm,
 	PurgeAndLog,
 	RecordCase,
-	SendDirectMessage,
 	SERVER_INVITE,
 	StartModRequest,
 } from "./shared.js";
@@ -26,7 +25,7 @@ import {
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("ban")
-		.setDescription("Bans a user from the server (ban)")
+		.setDescription("Ban a user from the server")
 		.addUserOption((option) =>
 			option
 				.setName("user")
@@ -43,20 +42,20 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 		.addStringOption((option) =>
 			option
 				.setName("duration")
-				.setDescription("Duration of the ban (s, m, h, d, w, mo, y, inf)")
+				.setDescription("How long, like 12h, 7d, 1mo or inf")
 				.setRequired(true),
 		)
 		.addStringOption((option) =>
 			option
 				.setName("deletemessages")
-				.setDescription("Whether to delete the user's messages")
+				.setDescription("Also delete their recent messages")
 				.setRequired(false)
 				.setChoices(...DELETE_MESSAGES_CHOICES),
 		)
 		.addBooleanOption((option) =>
 			option
 				.setName("announce")
-				.setDescription("Whether to send the ban command publicly or not")
+				.setDescription("Show the reply to everyone in the channel")
 				.setRequired(false)
 		);
 
@@ -136,7 +135,7 @@ async function ChangeExistingBan(ban: BanRequest) {
 	await interaction.editReply(
 		(kickFailed ? Warn : Ok)(`**${user.tag}** was already banned, ban updated. (case #${caseNumber})${stillInServerNote}`),
 	);
-	await SendLog(interaction.client, guild.id, `${interaction.user.tag} has edited the ban of <@${user.id}>, now until: ${DescribeEndForLog(expiresAt)} for the reason: ${reason} (case #${caseNumber})`);
+	await SendLog(interaction.client, guild.id, `${interaction.user.tag} changed the ban of <@${user.id}>, now until ${DescribeEndForLog(expiresAt)}. Reason: ${reason} (case #${caseNumber})`);
 }
 
 /**
@@ -185,7 +184,7 @@ async function CreateBan(ban: BanRequest) {
 					(kickFailed ? "\nBan saved, but I couldn't kick them, do it by hand." : ""),
 			),
 		);
-		await SendLog(interaction.client, guild.id, `${interaction.user.tag} has banned <@${user.id}> until: ${DescribeEndForLog(expiresAt)} for the reason: ${reason} (case #${caseNumber})`);
+		await SendLog(interaction.client, guild.id, `${interaction.user.tag} banned <@${user.id}> until ${DescribeEndForLog(expiresAt)}. Reason: ${reason} (case #${caseNumber})`);
 
 		await PurgeAndLog(ban, channelsToPurge, purgeDurationMs, "ban");
 	} catch (error) {

@@ -28,14 +28,14 @@ export default async function command(
 	if (!(await HasPermission(interaction, PermissionFlagsBits.BanMembers))) return;
 
 	const embed = new EmbedBuilder()
-		.setTitle("Verifiera din LBS-mejl 🔒")
-		.setDescription("Klicka på den gröna knappen nedan för att verifiera dig.")
+		.setTitle("Verifiera din LBS-mejl")
+		.setDescription("Tryck på knappen nedan för att verifiera dig.")
 		.setColor(COLORS.sky)
 		.setThumbnail("https://cdn.discordapp.com/icons/1497140069746741338/28df0568dc08e6808436dcc53f3bc09b.webp");
 
 	const vbtn = new ButtonBuilder()
 		.setCustomId(button.data.customId)
-		.setLabel("Verifiera Här!")
+		.setLabel("Verifiera dig")
 		.setEmoji("✅")
 		.setStyle(ButtonStyle.Success);
 	const row = new ActionRowBuilder<ButtonBuilder>().addComponents(vbtn, ...BuildReadButtons());

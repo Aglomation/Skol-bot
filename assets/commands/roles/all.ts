@@ -2,8 +2,8 @@ import type { ChatInputCommandInteraction, GuildMember, SlashCommandSubcommandBu
 import { MessageFlags } from "discord.js";
 import { BuildStep } from "../../../features/verify/flow.js";
 import { Fail } from "../../../utils/embeds.js";
-import { IsVerified } from "../../../utils/permissions.js";
-import { SendLog } from "../../../utils/logChannel.js";
+import { IsVerified, VERIFY_FIRST_TEXT } from "../../../utils/permissions.js";
+import { SendRoutineLog } from "../../../utils/logChannel.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -19,14 +19,14 @@ export default async function command(
 	// only verified members, the others use the verify button
 	const member = interaction.member as GuildMember;
 	if (!(await IsVerified(member))) {
-		await interaction.editReply(Fail("Du måste verifiera dig först, tryck på verify-knappen."));
+		await interaction.editReply(Fail(VERIFY_FIRST_TEXT));
 		return;
 	}
 	const previousRoles = member.roles.cache
 		.filter((role) => role.id !== interaction.guild?.roles.everyone.id)
 		.map((role) => role.name)
 		.join(", ");
-	await SendLog(interaction.client, interaction.guild.id, `${member.user.tag} (${member.id}) used \`/roles all\`. Previous roles: ${previousRoles || "none"}`);
+	await SendRoutineLog(interaction.client, interaction.guild.id, `${member.user.tag} (${member.id}) used \`/roles all\`. Previous roles: ${previousRoles || "none"}`);
 	// the same questions as the verify button, the last step gives the roles straight away
 	await interaction.editReply(BuildStep("city", [], "roles"));
 }

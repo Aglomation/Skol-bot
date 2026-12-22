@@ -46,8 +46,8 @@ export function StartupEmbed(last: LastRun | null, cacheFiles: number, commit: s
 
 	const embed = new EmbedBuilder()
 		.setColor(allGood ? COLORS.success : COLORS.warning)
-		.setTitle("👋 Hi, I'm back online")
-		.addFields({ name: "⏹️ Last stop", value: lastStop, inline: true }, { name: "📦 Cache", value: cache, inline: true });
+		.setTitle("Back online")
+		.addFields({ name: "Last stop", value: lastStop, inline: true }, { name: "Cache", value: cache, inline: true });
 	if (commit) embed.setFooter({ text: `Version ${commit}` });
 	return embed;
 }

@@ -8,6 +8,7 @@ import { SendLog } from "../../../utils/logChannel.js";
 import { GetActiveBan, GetActiveMute } from "../../../utils/moderationManager.js";
 import { HasPermission } from "../../../utils/permissions.js";
 import { FindByValue } from "../../../utils/profileManager.js";
+import { Plural, DiscordTime } from "../../../utils/format.js";
 
 const MAX_REASON_LENGTH = 300;
 
@@ -39,42 +40,40 @@ function ReadSearch(interaction: ChatInputCommandInteraction): Search | null {
 	return searches.length === 1 ? searches[0] : null;
 }
 
-const Time = (ms: number, style = "D") => `<t:${Math.floor(ms / 1000)}:${style}>`;
-
 /** The cases, and the mute or ban that is going on right now */
 function ModerationText(profile: UserProfile): string {
 	const counted = profile.moderation.filter((action) => !action.voided);
 	if (counted.length === 0) return "Nothing";
 
-	const lines = [`${counted.length} case${counted.length === 1 ? "" : "s"} · \`/moderation history\``];
+	const lines = [`${Plural(counted.length, "case")} · \`/moderation history\``];
 	const ban = GetActiveBan(profile);
 	const mute = GetActiveMute(profile);
-	if (ban) lines.push(`🔨 Banned, ${ban.action.until ? `ends ${Time(ban.action.until, "R")}` : "forever"}`);
-	if (mute) lines.push(`🔇 Muted, ${mute.action.until ? `ends ${Time(mute.action.until, "R")}` : "forever"}`);
+	if (ban) lines.push(`Banned, ${ban.action.until ? `ends ${DiscordTime(ban.action.until, "R")}` : "forever"}`);
+	if (mute) lines.push(`Muted, ${mute.action.until ? `ends ${DiscordTime(mute.action.until, "R")}` : "forever"}`);
 	return lines.join("\n");
 }
 
 function BuildResult(profile: UserProfile, user: User | null, member: GuildMember | null, reason: string, told: string): EmbedBuilder {
 	const name = member?.displayName ?? user?.username ?? "Unknown user";
 	const fields = [
-		{ name: "✅ Verified", value: profile.email ? "Yes" : "No" },
-		{ name: "📧 Email", value: profile.email ? `\`${profile.email}\`` : null },
-		{ name: "🔑 Verify code", value: profile.verifycode ? `\`${profile.verifycode}\`` : null },
+		{ name: "Verified", value: profile.email ? "Yes" : "No" },
+		{ name: "Email", value: profile.email ? `\`${profile.email}\`` : null },
+		{ name: "Verify code", value: profile.verifycode ? `\`${profile.verifycode}\`` : null },
 		// 0 is a real date (1970-01-01)
-		{ name: "🎂 Birthday", value: profile.birthday != null ? FormatBirthday(profile.birthday) : null },
-		{ name: "📥 Joined", value: member?.joinedTimestamp ? Time(member.joinedTimestamp) : "Not in the server" },
-		{ name: "🚪 When they leave", value: PRIVACY_LABELS[profile.privacyOption] ?? "Unknown" },
-		{ name: "🛡️ Moderation", value: ModerationText(profile) },
+		{ name: "Birthday", value: profile.birthday != null ? FormatBirthday(profile.birthday) : null },
+		{ name: "Joined", value: member?.joinedTimestamp ? DiscordTime(member.joinedTimestamp, "D") : "Not in the server" },
+		{ name: "When they leave", value: PRIVACY_LABELS[profile.privacyOption] ?? "Unknown" },
+		{ name: "Moderation", value: ModerationText(profile) },
 	]
 		.filter((field): field is { name: string; value: string } => !!field.value)
 		.map((field) => ({ ...field, inline: true }));
 
 	return new EmbedBuilder()
 		.setColor(COLORS.info)
-		.setTitle(`🔎 ${name}`)
+		.setTitle(name)
 		.setDescription(`<@${profile.discordId}> · \`${profile.discordId}\``)
 		.setThumbnail(member?.displayAvatarURL() ?? user?.displayAvatarURL() ?? null)
-		.addFields(...fields, { name: "📝 Reason", value: reason })
+		.addFields(...fields, { name: "Reason", value: reason })
 		.setFooter({ text: `Logged · ${told}` });
 }
 
@@ -84,7 +83,7 @@ async function TellUser(user: User | null, guild: Guild, reason: string): Promis
 
 	const embed = new EmbedBuilder()
 		.setColor(COLORS.info)
-		.setTitle(`🔎 An admin looked at your data in ${guild.name}`)
+		.setTitle(`An admin looked at your data in ${guild.name}`)
 		.setDescription(`**Reason:** ${reason}\n-# \`/privacy mydata\` shows what is saved about you.`)
 		.setFooter({ text: "Questions? Reply here and the staff will see it." });
 
@@ -118,7 +117,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	if (!profile) {
 		await interaction.editReply(Info(`Nobody found with that ${search.by}.`));
 		// a search that finds nobody is logged too, without what was searched (it can be an email)
-		await SendLog(interaction.client, interaction.guild.id, `🔎 <@${interaction.user.id}> searched by ${search.by} and found nobody. Reason: ${reason}`);
+		await SendLog(interaction.client, interaction.guild.id, `<@${interaction.user.id}> searched by ${search.by} and found nobody. Reason: ${reason}`);
 		return;
 	}
 
@@ -133,6 +132,6 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	await SendLog(
 		interaction.client,
 		interaction.guild.id,
-		`🔎 <@${interaction.user.id}> looked up <@${profile.discordId}> by ${search.by} (${told}). Reason: ${reason}`,
+		`<@${interaction.user.id}> looked up <@${profile.discordId}> by ${search.by} (${told}). Reason: ${reason}`,
 	);
 }

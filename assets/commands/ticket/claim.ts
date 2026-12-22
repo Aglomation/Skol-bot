@@ -7,7 +7,7 @@ import { GetTicket } from "./shared.js";
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("claim")
-		.setDescription("Take this ticket, so the others know you are helping (staff only)");
+		.setDescription("Take this ticket so others know you're on it (staff)");
 
 export default async function command(interaction: ChatInputCommandInteraction) {
 	if (!interaction.guild) return;
@@ -17,5 +17,5 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	if (!ticket) return;
 
 	const error = await ChangeClaim(ticket, interaction.member as GuildMember, true);
-	await interaction.editReply({ ...(error ? Fail(error) : Ok("✋ You're handling this ticket now.")), allowedMentions: { parse: [] } });
+	await interaction.editReply({ ...(error ? Fail(error) : Ok("You're handling this ticket now.")), allowedMentions: { parse: [] } });
 }

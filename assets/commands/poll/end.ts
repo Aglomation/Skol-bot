@@ -20,10 +20,10 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		return;
 	}
 	if (poll.ownerId !== interaction.user.id && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageMessages)) {
-		await interaction.editReply(Fail("Only the one who made the poll and the staff can end it."));
+		await interaction.editReply(Fail("Only the poll's creator or staff can end it."));
 		return;
 	}
 
 	const ended = await EndPoll(interaction.client, messageId);
-	await interaction.editReply(ended ? Ok("📊 The poll ended, the results are up.") : Warn("I couldn't edit the poll message right now, I'll try again in a bit."));
+	await interaction.editReply(ended ? Ok("Poll closed, the results are in.") : Warn("Couldn't update the poll message, I'll retry shortly."));
 }

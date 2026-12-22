@@ -2,6 +2,7 @@ import type { ChatInputCommandInteraction, GuildTextBasedChannel, SlashCommandSu
 import { ChannelType, MessageFlags, PermissionFlagsBits } from "discord.js";
 import { EditSticky } from "../../../../features/stickyEditor.js";
 import { Fail } from "../../../../utils/embeds.js";
+import { BotPermissionProblem } from "../../../../utils/permissions.js";
 
 // what the bot needs in the channel to post the sticky with its pictures and remove the old one
 const NEEDED_PERMISSIONS = [
@@ -29,12 +30,9 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		await interaction.reply({ ...Fail("A sticky message only works in text and announcement channels."), flags: MessageFlags.Ephemeral });
 		return;
 	}
-	const permissions = channel.permissionsFor(interaction.guild.members.me ?? interaction.client.user);
-	if (!permissions?.has(NEEDED_PERMISSIONS)) {
-		await interaction.reply({
-			...Fail(`I need **Send Messages**, **Manage Messages**, **Embed Links** and **Attach Files** in <#${channel.id}>.`),
-			flags: MessageFlags.Ephemeral,
-		});
+	const problem = BotPermissionProblem(channel, NEEDED_PERMISSIONS);
+	if (problem) {
+		await interaction.reply({ ...Fail(problem), flags: MessageFlags.Ephemeral });
 		return;
 	}
 

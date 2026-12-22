@@ -13,6 +13,10 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) => {
 		.setDescription("Change one or more server settings at once");
 
 	for (const setting of SETTINGS) {
+		if (setting.type === "boolean") {
+			subcommand.addBooleanOption((option) => option.setName(setting.name).setDescription(setting.description));
+			continue;
+		}
 		if (setting.type === "number") {
 			subcommand.addIntegerOption((option) => {
 				option.setName(setting.name).setDescription(setting.description);
@@ -49,8 +53,13 @@ export default async function command(
 	if (!(await HasPermission(interaction, PermissionFlagsBits.Administrator))) return;
 
 	// only the options that were filled in get changed
-	const changes: Partial<Record<SettingKey, string | number>> = {};
+	const changes: Partial<Record<SettingKey, string | number | boolean>> = {};
 	for (const setting of SETTINGS) {
+		if (setting.type === "boolean") {
+			const enabled = interaction.options.getBoolean(setting.name);
+			if (enabled !== null) changes[setting.key] = enabled;
+			continue;
+		}
 		if (setting.type === "number") {
 			const number = interaction.options.getInteger(setting.name);
 			if (number !== null) changes[setting.key] = number;
@@ -94,7 +103,7 @@ export default async function command(
 	}
 
 	const embed = new EmbedBuilder()
-		.setTitle(failed ? "⚠️ Some settings didn't save" : "✅ Settings updated")
+		.setTitle(failed ? "Some settings didn't save" : "Settings updated")
 		.setDescription(lines.join("\n"))
 		.setColor(failed ? COLORS.warning : COLORS.success);
 

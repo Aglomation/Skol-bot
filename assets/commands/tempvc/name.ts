@@ -42,7 +42,7 @@ export default async function command(
 	try {
 		await channel.setName(name);
 		NoteRename(channel.id);
-		await interaction.editReply(Ok(`✏️ Renamed to **${name}**`));
+		await interaction.editReply(Ok(`Renamed to **${name}**.`));
 	} catch (error) {
 		await interaction.editReply(Fail(`Couldn't rename it: ${ExplainError(error)}`));
 	}

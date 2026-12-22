@@ -37,7 +37,7 @@ export default async function command(
     }
 
     const embed = new EmbedBuilder()
-        .setTitle("🎫 Need help?")
+        .setTitle("Need help?")
         .setColor(COLORS.info)
         .setDescription(
             "Open a private channel with the staff.\n\n" +

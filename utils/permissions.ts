@@ -1,7 +1,8 @@
-import type { CommandInteraction, GuildMember, GuildTextBasedChannel } from "discord.js";
+import type { CommandInteraction, GuildBasedChannel, GuildMember, GuildTextBasedChannel } from "discord.js";
 import { ChannelType, PermissionFlagsBits } from "discord.js";
 import { GetFullServerConfig, GetServerConfig } from "./configManager.js";
 import { Fail } from "./embeds.js";
+import { JoinWithAnd } from "./format.js";
 
 /**
  * A channel everyone, or every verified member, can read
@@ -53,6 +54,8 @@ export function CheckHierarchy(executor: GuildMember, target: GuildMember): stri
 	return null;
 }
 
+export const VERIFY_FIRST_TEXT = "Du måste verifiera dig först, tryck på verify-knappen.";
+
 export async function IsVerified(member: GuildMember): Promise<boolean> {
 	const config = await GetFullServerConfig(member.guild.id);
 	return !!config?.verifiedRoleId && member.roles.cache.has(config.verifiedRoleId);
@@ -68,4 +71,15 @@ export async function IsStaff(member: GuildMember): Promise<boolean> {
 	const adminRoleId = await GetServerConfig(member.guild.id, "adminRoleId");
 
 	return [modRoleId, adminRoleId].some((id) => !!id && member.roles.cache.has(id));
+}
+
+const PermissionName = (flag: bigint): string =>
+	(Object.entries(PermissionFlagsBits).find(([, value]) => value === flag)?.[0] ?? "Unknown").replace(/([a-z])([A-Z])/g, "$1 $2");
+
+/** @returns what to tell the member when the bot lacks any of the permissions in the channel, null if it has them all */
+export function BotPermissionProblem(channel: GuildBasedChannel, permissions: bigint[]): string | null {
+	const me = channel.guild.members.me;
+	const has = me ? channel.permissionsFor(me) : null;
+	const missing = permissions.filter((permission) => !has?.has(permission)).map((permission) => `**${PermissionName(permission)}**`);
+	return missing.length > 0 ? `I need ${JoinWithAnd(missing)} in <#${channel.id}>.` : null;
 }

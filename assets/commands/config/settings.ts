@@ -15,12 +15,13 @@ export type Setting = {
 	key: SettingKey; // the column in server_config
 	label: string;
 	description: string;
-	type: "channel" | "role" | "number";
+	type: "channel" | "role" | "number" | "boolean";
 	channelTypes?: SettingChannelType[];
-	/** For a number: the smallest and biggest it can be, and what it is when it isn't set */
+	/** For a number: the smallest and biggest it can be */
 	min?: number;
 	max?: number;
-	fallback?: number;
+	/** What a number or an on/off setting is when it isn't set */
+	fallback?: number | boolean;
 };
 
 export const TEXT_CHANNELS: SettingChannelType[] = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
@@ -28,7 +29,9 @@ export const TEXT_CHANNELS: SettingChannelType[] = [ChannelType.GuildText, Chann
 // Add a new setting here and it shows up in set, clear and view
 export const SETTINGS: Setting[] = [
 	{ name: "honeypot", key: "honeypotChannel", label: "Honeypot channel", description: "Anyone who writes here gets timed out and their messages wiped", type: "channel" },
-	{ name: "log", key: "logChannel", label: "Log channel", description: "Where moderation logs are sent", type: "channel" },
+	{ name: "log", key: "logChannel", label: "Mod log channel", description: "Moderation, verification and other things staff should see", type: "channel" },
+	{ name: "server_log", key: "serverLogChannel", label: "Server log channel", description: "Joins, leaves, voice, edits, deletes, and changes to channels, roles and the server", type: "channel" },
+	{ name: "automod", key: "automod", label: "Automod", description: "Mute, warn, remove or flag messages with bad words (on by default)", type: "boolean", fallback: true },
 	{ name: "welcome", key: "welcomeChannel", label: "Welcome channel", description: "Where new members get welcomed", type: "channel" },
 	{ name: "birthday", key: "birthdayChannel", label: "Birthday channel", description: "Where birthday messages are sent", type: "channel" },
 	{ name: "police", key: "policeChannel", label: "Police channel", description: "Where the police events are posted", type: "channel" },
@@ -46,13 +49,19 @@ export const SETTINGS: Setting[] = [
 	{ name: "starboard_threshold", key: "starboardThreshold", label: "Starboard threshold", description: `How many people have to react (default ${DEFAULT_THRESHOLD})`, type: "number", min: 1, max: 100, fallback: DEFAULT_THRESHOLD },
 ];
 
+const OnOff = (value: unknown): string => (value ? "On" : "Off");
+
 /**
- * How a saved value is shown: a mention for a channel or role, the number for a number
+ * How a saved value is shown: a mention for a channel or role, otherwise the value itself
  */
-export function Mention(setting: Setting, value: string | number): string {
+export function Mention(setting: Setting, value: string | number | boolean): string {
+	if (setting.type === "boolean") return `**${OnOff(value)}**`;
 	if (setting.type === "number") return `**${value}**`;
 	return setting.type === "role" ? `<@&${value}>` : `<#${value}>`;
 }
 
-/** "Not set", or for a number with a default what it is then */
-export const NotSet = (setting: Setting): string => (setting.fallback !== undefined ? `Not set (${setting.fallback})` : "Not set");
+/** "Not set", or for a setting with a default what it is then */
+export function NotSet(setting: Setting): string {
+	if (setting.fallback === undefined) return "Not set";
+	return `Not set (${typeof setting.fallback === "boolean" ? OnOff(setting.fallback) : setting.fallback})`;
+}

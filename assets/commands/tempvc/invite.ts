@@ -8,7 +8,7 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	WithChannelOption(
 		subcommand
 			.setName("invite")
-			.setDescription("Let someone see and join your temporary voice channel, also when the whitelist is on")
+			.setDescription("Let someone see and join your temporary voice channel")
 			.addUserOption((option) =>
 				option
 					.setName("user")
@@ -39,7 +39,7 @@ export default async function command(
 			Speak: true,
 		});
 
-		await interaction.editReply(Ok(`📨 Invited <@${user.id}> to <#${channel.id}>\n-# They can join and see it even with the whitelist on.`));
+		await interaction.editReply(Ok(`Invited <@${user.id}> to <#${channel.id}>.\n-# They can see and join it even with the whitelist on.`));
 	} catch (error) {
 		console.error("Failed to invite user to temporary channel:", error);
 		await interaction.editReply(Fail(`Couldn't change it: ${ExplainError(error)}`));

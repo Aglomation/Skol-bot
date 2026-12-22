@@ -40,10 +40,10 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		return;
 	}
 
-	await interaction.editReply(Ok(`➕ Added <@${target.id}>`));
+	await interaction.editReply(Ok(`Added <@${target.id}>.`));
 	await ticket.send({
 		content: `<@${target.id}>`,
-		embeds: [Notice("info", `➕ <@${target.id}> was added by <@${interaction.user.id}>`)],
+		embeds: [Notice("info", `<@${target.id}> was added by <@${interaction.user.id}>`)],
 		allowedMentions: { users: [target.id] },
 	}).catch(() => null);
 }

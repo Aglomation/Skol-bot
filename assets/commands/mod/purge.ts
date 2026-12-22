@@ -3,13 +3,14 @@ import { MessageFlags, PermissionFlagsBits } from "discord.js";
 import { Fail, Ok, Warn } from "../../../utils/embeds.js";
 import { ExplainError } from "../../../utils/errorText.js";
 import { SendLog } from "../../../utils/logChannel.js";
-import { HasPermission } from "../../../utils/permissions.js";
+import { BotPermissionProblem, HasPermission } from "../../../utils/permissions.js";
 import { BULK_DELETE_LIMIT_MS, FetchRecentMessages } from "../../../utils/purgeMessages.js";
+import { Plural } from "../../../utils/format.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("purge")
-		.setDescription("Deletes the latest messages in this channel")
+		.setDescription("Delete the latest messages in this channel")
 		.addIntegerOption((option) =>
 			option.setName("count").setDescription("How many messages to delete (1-100)").setMinValue(1).setMaxValue(100).setRequired(true),
 		)
@@ -22,9 +23,13 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	if (!(await HasPermission(interaction, PermissionFlagsBits.ManageMessages))) return;
 
 	const channel = interaction.channel;
-	const botMember = interaction.guild.members.me;
-	if (!channel?.isTextBased() || channel.isDMBased() || !botMember || !channel.permissionsFor(botMember).has([PermissionFlagsBits.ManageMessages, PermissionFlagsBits.ReadMessageHistory])) {
-		await interaction.editReply(Fail("I need **Manage Messages** and **Read Message History** in this channel."));
+	if (!channel?.isTextBased() || channel.isDMBased()) {
+		await interaction.editReply(Fail("Run this in a server text channel."));
+		return;
+	}
+	const problem = BotPermissionProblem(channel, [PermissionFlagsBits.ManageMessages, PermissionFlagsBits.ReadMessageHistory]);
+	if (problem) {
+		await interaction.editReply(Fail(problem));
 		return;
 	}
 
@@ -41,15 +46,15 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		);
 
 		if (messages.length === 0) {
-			await interaction.editReply(Warn("No messages to delete (pinned and 14+ day old ones are skipped)."));
+			await interaction.editReply(Warn("Nothing to delete.\n-# Pinned messages and ones older than 14 days are skipped."));
 			return;
 		}
 
 		const deleted = await channel.bulkDelete(messages.map((message) => message.id), true);
 		const from = user ? ` from <@${user.id}>` : "";
 
-		await interaction.editReply(Ok(`Deleted **${deleted.size}** message${deleted.size === 1 ? "" : "s"}${from}.`));
-		await SendLog(interaction.client, interaction.guild.id, `<@${interaction.user.id}> deleted ${deleted.size} message${deleted.size === 1 ? "" : "s"}${from} in <#${channel.id}>.`);
+		await interaction.editReply(Ok(`Deleted **${Plural(deleted.size, "message")}**${from}.`));
+		await SendLog(interaction.client, interaction.guild.id, `<@${interaction.user.id}> deleted ${Plural(deleted.size, "message")}${from} in <#${channel.id}>.`);
 	} catch (error) {
 		await interaction.editReply(Fail(`Couldn't delete the messages: ${ExplainError(error)}`));
 	}

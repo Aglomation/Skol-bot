@@ -46,9 +46,9 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		await channel.permissionOverwrites.edit(interaction.user.id, { MoveMembers: null });
 		SetTempOwner(channel.id, user.id);
 
-		await interaction.editReply(Ok(`👑 <#${channel.id}> now belongs to <@${user.id}>`));
+		await interaction.editReply(Ok(`<#${channel.id}> now belongs to <@${user.id}>.`));
 		await channel
-			.send({ content: `<@${user.id}>`, embeds: [Notice("info", "👑 You now own this channel.")], allowedMentions: { users: [user.id] } })
+			.send({ content: `<@${user.id}>`, embeds: [Notice("info", "You now own this channel.")], allowedMentions: { users: [user.id] } })
 			.catch(() => null);
 	} catch (error) {
 		await interaction.editReply(Fail(`Couldn't transfer the channel: ${ExplainError(error)}`));

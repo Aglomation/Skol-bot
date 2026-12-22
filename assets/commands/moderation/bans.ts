@@ -52,7 +52,7 @@ export default async function command(
 
 	await SendPages(interaction, pages, (text, page, total) =>
 		new EmbedBuilder()
-			.setTitle(onlyActive ? "🔨 Active bans" : "🔨 Latest bans")
+			.setTitle(onlyActive ? "Active bans" : "Latest bans")
 			.setDescription(`🔴 active • ⚪ ended\n\n${text}`)
 			.setColor(COLORS.error)
 			.setFooter({ text: `Page ${page + 1}/${total} • ${entries.length} entries` }),

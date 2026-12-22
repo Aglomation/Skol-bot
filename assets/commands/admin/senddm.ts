@@ -26,7 +26,7 @@ function BuildDirectMessage(serverName: string, message: string, senderName: str
 	const sender = senderName ? `Sent by ${senderName} • ` : "";
 	return new EmbedBuilder()
 		.setColor(COLORS.info)
-		.setTitle(`📨 Message from the staff of ${serverName}`)
+		.setTitle(`Message from the staff of ${serverName}`)
 		.setDescription(message)
 		.setFooter({ text: `${sender}Reply here and the staff will see it.` });
 }

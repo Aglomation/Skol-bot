@@ -44,7 +44,7 @@ function BuildPreviewMessages(colors: ColorRoles) {
 			new EmbedBuilder()
 				// pure white is shown as a different color by discord
 				.setColor(color.hex === 0xffffff ? 0xfffffe : color.hex)
-				.setDescription(`⬅️ — ${color.label} \`${HexText(color.hex)}\``),
+				.setDescription(`**${color.label}** \`${HexText(color.hex)}\``),
 		),
 		components: InChunks(
 			group.map((color) =>
@@ -52,17 +52,16 @@ function BuildPreviewMessages(colors: ColorRoles) {
 					.setCustomId(`${COLOR_BUTTON_ID}:apply:${color.roleId}`)
 					.setLabel(color.label)
 					.setStyle(ButtonStyle.Secondary)
-					.setEmoji("🎨"),
 			),
 			BUTTONS_PER_ROW,
 		).map((buttons) => new ActionRowBuilder<ButtonBuilder>().addComponents(buttons)),
 	}));
 
 	const removeMessage = {
-		embeds: [new EmbedBuilder().setColor(COLORS.error).setDescription("❌ — Ta bort färg")],
+		embeds: [new EmbedBuilder().setColor(COLORS.error).setDescription("Ta bort din färg")],
 		components: [
 			new ActionRowBuilder<ButtonBuilder>().addComponents(
-				new ButtonBuilder().setCustomId(`${COLOR_BUTTON_ID}:apply:none`).setLabel("Ta bort färg").setStyle(ButtonStyle.Danger).setEmoji("🗑️"),
+				new ButtonBuilder().setCustomId(`${COLOR_BUTTON_ID}:apply:none`).setLabel("Ta bort färg").setStyle(ButtonStyle.Danger),
 			),
 		],
 	};
@@ -76,7 +75,7 @@ async function ShowPreview(interaction: ButtonInteraction, colors: ColorRoles | 
 		return;
 	}
 
-	await interaction.reply({ ...Info("Färgen syns i stapeln till vänster om varje embed."), components: [], flags: MessageFlags.Ephemeral });
+	await interaction.reply({ ...Info("Färgen syns i strecket till vänster om varje ruta."), components: [], flags: MessageFlags.Ephemeral });
 
 	for (const message of BuildPreviewMessages(colors)) {
 		await interaction.followUp({ ...message, flags: MessageFlags.Ephemeral });

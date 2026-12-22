@@ -6,26 +6,24 @@ import { ExplainError } from "../../../utils/errorText.js";
 import { SendLog } from "../../../utils/logChannel.js";
 import { NoteBotTimeoutChange, TimeoutLength, UntilFromDuration } from "../../../utils/moderationManager.js";
 import { CheckHierarchy } from "../../../utils/permissions.js";
+import { DM_FOOTER, ModDm, SendDirectMessage } from "../../../utils/modDm.js";
 import {
 	CaseLabel,
 	DELETE_MESSAGES_CHOICES,
 	DescribeEnd,
 	DescribeEndForLog,
-	DM_FOOTER,
 	ExpiresAt,
 	FindChannelsToPurge,
 	INVALID_DURATION,
-	ModDm,
 	PurgeAndLog,
 	RecordCase,
-	SendDirectMessage,
 	StartModRequest,
 } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("mute")
-		.setDescription("Mutes a user (timeout)")
+		.setDescription("Time out a user")
 		.addUserOption((option) =>
 			option.setName("user").setDescription("User to mute").setRequired(true),
 		)
@@ -47,14 +45,14 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 		.addStringOption((option) =>
 			option
 				.setName("deletemessages")
-				.setDescription("Whether to delete the user's messages")
+				.setDescription("Also delete their recent messages")
 				.setRequired(false)
 				.setChoices(...DELETE_MESSAGES_CHOICES),
 		)
 		.addBooleanOption((option) =>
 			option
 				.setName("announce")
-				.setDescription("Whether to send the mute command publicly or not")
+				.setDescription("Show the reply to everyone in the channel")
 				.setRequired(false)
 		);
 
@@ -110,7 +108,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 					(caseNumber === null ? "\nCouldn't save it, so it won't be refreshed or put back if they rejoin." : ""),
 			),
 		);
-		await SendLog(interaction.client, guild.id, `${interaction.user.tag} has muted <@${user.id}> until: ${DescribeEndForLog(expiresAt)} for the reason: ${reason} (${CaseLabel(caseNumber)})`);
+		await SendLog(interaction.client, guild.id, `${interaction.user.tag} muted <@${user.id}> until ${DescribeEndForLog(expiresAt)}. Reason: ${reason} (${CaseLabel(caseNumber)})`);
 
 		await PurgeAndLog(request, FindChannelsToPurge(member, purgeDurationMs), purgeDurationMs, "mute");
 	} catch (error) {

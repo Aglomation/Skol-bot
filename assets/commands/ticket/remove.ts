@@ -38,9 +38,9 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		return;
 	}
 
-	await interaction.editReply(Ok(`➖ Removed <@${user.id}>`));
+	await interaction.editReply(Ok(`Removed <@${user.id}>.`));
 	await ticket.send({
-		embeds: [Notice("info", `➖ <@${user.id}> was removed by <@${interaction.user.id}>`)],
+		embeds: [Notice("info", `<@${user.id}> was removed by <@${interaction.user.id}>`)],
 		allowedMentions: { parse: [] },
 	}).catch(() => null);
 }

@@ -7,9 +7,9 @@ import { ExplainError } from "../../../utils/errorText.js";
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("reroll")
-		.setDescription("Draw new winners for a giveaway that ended, the old winners can't win again")
+		.setDescription("Draw new winners for an ended giveaway, old winners are skipped")
 		.addStringOption((option) =>
-			option.setName("giveaway").setDescription("The giveaway that ended").setAutocomplete(true).setRequired(true),
+			option.setName("giveaway").setDescription("The ended giveaway").setAutocomplete(true).setRequired(true),
 		)
 		.addIntegerOption((option) =>
 			option.setName("winners").setDescription("How many new winners (default 1)").setMinValue(1),
@@ -26,13 +26,13 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	}
 	if (!(await CanManageGiveaway(interaction, giveaway, "reroll"))) return;
 	if (IsActive(giveaway)) {
-		await interaction.editReply(Warn("That giveaway is still running, end it first with `/giveaway end`."));
+		await interaction.editReply(Warn("That giveaway is still running.\n-# End it first with `/giveaway end`."));
 		return;
 	}
 
 	try {
 		const winners = await RerollGiveaway(interaction.client, giveaway, interaction.options.getInteger("winners") ?? 1);
-		await interaction.editReply(winners.length > 0 ? Ok("🎉 New winners drawn and announced.") : Warn("Nobody else can win, there are no more valid entries."));
+		await interaction.editReply(winners.length > 0 ? Ok("New winners drawn and announced.") : Warn("Nobody else can win, there are no valid entries left."));
 	} catch (error) {
 		console.error("Could not reroll a giveaway:", error);
 		await interaction.editReply(Fail(`Couldn't reroll the giveaway: ${ExplainError(error)}`));

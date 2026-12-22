@@ -31,7 +31,7 @@ export default async function command(
 
 	try {
 		await channel.setUserLimit(users);
-		await interaction.editReply(Ok(`👥 Limit set to **${users === 0 ? "unlimited" : users}** in <#${channel.id}>`));
+		await interaction.editReply(Ok(`Limit set to **${users === 0 ? "unlimited" : users}** in <#${channel.id}>.`));
 	} catch (error) {
 		console.error("Failed to update temporary channel user limit:", error);
 		await interaction.editReply(Fail(`Couldn't change it: ${ExplainError(error)}`));

@@ -10,5 +10,10 @@ export const Cut = (text: string, length: number): string => (text.length > leng
 // what the bot calls itself to the websites it reads, so they know who to block if it causes trouble
 export const USER_AGENT = "skol-discord-bot/1.0";
 
-/** A link to a message from its ids, also for one that is gone (the link just doesn't open then) */
 export const MessageLink = (guildId: string, channelId: string, messageId: string): string => `https://discord.com/channels/${guildId}/${channelId}/${messageId}`;
+
+/** "1 vote", "3 votes" */
+export const Plural = (count: number, word: string, plural = `${word}s`): string => `${count} ${count === 1 ? word : plural}`;
+
+/** "A, B and C" */
+export const JoinWithAnd = (items: string[]): string => new Intl.ListFormat("en-GB", { type: "conjunction" }).format(items);

@@ -4,12 +4,13 @@ import { COLORS, Fail, Ok, Warn } from "../../../utils/embeds.js";
 import { ExplainError } from "../../../utils/errorText.js";
 import { SendLog } from "../../../utils/logChannel.js";
 import { CheckHierarchy } from "../../../utils/permissions.js";
-import { CaseLabel, ModDm, RecordCase, SendDirectMessage, SERVER_INVITE, StartModRequest } from "./shared.js";
+import { ModDm, SendDirectMessage } from "../../../utils/modDm.js";
+import { CaseLabel, RecordCase, SERVER_INVITE, StartModRequest } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("kick")
-		.setDescription("Removes a user from the server, they can join again")
+		.setDescription("Kick a user, they can join again")
 		.addUserOption((option) =>
 			option.setName("user").setDescription("User to kick").setRequired(true),
 		)
@@ -23,7 +24,7 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 		.addBooleanOption((option) =>
 			option
 				.setName("announce")
-				.setDescription("Whether to send the kick command publicly or not")
+				.setDescription("Show the reply to everyone in the channel")
 				.setRequired(false),
 		);
 
@@ -69,7 +70,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 					(caseNumber === null ? "\nCouldn't save it, so it's not in their history." : ""),
 			),
 		);
-		await SendLog(interaction.client, guild.id, `${interaction.user.tag} has kicked <@${user.id}> for the reason: ${reason} (${CaseLabel(caseNumber)})`);
+		await SendLog(interaction.client, guild.id, `${interaction.user.tag} kicked <@${user.id}>. Reason: ${reason} (${CaseLabel(caseNumber)})`);
 	} catch (error) {
 		console.error(error);
 		await interaction.editReply(Fail(`Couldn't kick them: ${ExplainError(error)}`));

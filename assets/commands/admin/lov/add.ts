@@ -35,7 +35,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		return;
 	}
 
-	const where = `${schoolBreak.start} — ${schoolBreak.end}, ${CityName(schoolBreak.city)}`;
-	await interaction.editReply(Ok(`🏖️ **${schoolBreak.name}** (${where}) is added to \`/lov\`.`));
+	const where = `${schoolBreak.start} to ${schoolBreak.end}, ${CityName(schoolBreak.city)}`;
+	await interaction.editReply(Ok(`Added **${schoolBreak.name}** (${where}) to \`/lov\`.`));
 	await SendLog(interaction.client, interaction.guild.id, `<@${interaction.user.id}> added the break **${schoolBreak.name}** (${where}).`);
 }

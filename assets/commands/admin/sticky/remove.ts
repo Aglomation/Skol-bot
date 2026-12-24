@@ -1,20 +1,19 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { ChannelType, MessageFlags } from "discord.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { PermissionFlagsBits } from "discord.js";
 import { GetGuildStickies, RemoveSticky } from "../../../../features/sticky.js";
+import { TextChannelOption } from "../../../../utils/channels.js";
 import { Fail, Ok } from "../../../../utils/embeds.js";
-import { SendLog } from "../../../../utils/logChannel.js";
+import { LogAction } from "../../../../utils/logChannel.js";
+import { StartStaffCommand } from "../../../../utils/subcommands.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("remove")
 		.setDescription("Remove the sticky message of a channel")
-		.addChannelOption((option) =>
-			option.setName("channel").setDescription("The channel, default is this one").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement),
-		);
+		.addChannelOption(TextChannelOption);
 
-export default async function command(interaction: ChatInputCommandInteraction) {
-	if (!interaction.guild) return;
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+export default async function command(interaction: GuildCommandInteraction) {
+	if (!(await StartStaffCommand(interaction, PermissionFlagsBits.Administrator))) return;
 
 	const channelId = interaction.options.getChannel("channel")?.id ?? interaction.channelId;
 	if (!(await RemoveSticky(interaction.client, channelId))) {
@@ -24,5 +23,5 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 	}
 
 	await interaction.editReply(Ok(`Removed the sticky message in <#${channelId}>.`));
-	await SendLog(interaction.client, interaction.guild.id, `<@${interaction.user.id}> removed the sticky message in <#${channelId}>.`);
+	await LogAction(interaction, `removed the sticky message in <#${channelId}>.`);
 }

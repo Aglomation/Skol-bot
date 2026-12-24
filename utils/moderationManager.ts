@@ -2,49 +2,42 @@ import { and, eq, or, sql } from "drizzle-orm";
 import { db } from "../db/client.js";
 import type { ModAction, ModActionType } from "../db/schema.js";
 import { userProfileTable } from "../db/schema.js";
+import { DAY_MS } from "./duration.js";
 import { SafeError } from "./errorText.js";
+import { ExpiringMap } from "./expiringMap.js";
+import { Clamp } from "./numbers.js";
 
 export type { ModAction, ModActionType };
 
-// Anything with a moderation list works, so a full profile can be passed in directly
 type HasModeration = { moderation?: ModAction[] | null } | null | undefined;
 
 export type NumberedAction = { number: number; action: ModAction };
 export type ServerAction = NumberedAction & { userId: string };
+export type ModProfile = { userId: string; moderation: ModAction[] };
 
-/**
- * Turns a duration from ParseDuration into the time it ends
- * @returns The end time in ms, or null if it never ends (inf)
- */
+export const Numbered = (profile: HasModeration): NumberedAction[] => (profile?.moderation ?? []).map((action, index) => ({ number: index + 1, action }));
+
 export function UntilFromDuration(duration: number): number | null {
 	return Number.isFinite(duration) ? Date.now() + duration : null;
 }
 
-// discord only allows a timeout of 28 days at a time, a longer mute is refreshed before it runs out
-export const MAX_TIMEOUT_MS = 28 * 24 * 60 * 60 * 1000 - 1000;
+// discord allows 28 days at most, a longer mute is refreshed before it runs out
+const MAX_TIMEOUT_MS = 28 * DAY_MS - 1000;
 
-/**
- * How long the discord timeout of a mute has to be, from now
- * @param until When the mute ends, null = never
- */
 export function TimeoutLength(until: number | null | undefined): number {
 	if (until == null) return MAX_TIMEOUT_MS;
-	return Math.max(1000, Math.min(until - Date.now(), MAX_TIMEOUT_MS));
+	return Clamp(until - Date.now(), 1000, MAX_TIMEOUT_MS);
 }
 
-/**
- * Adds an action to a users moderation list, makes the profile if it doesnt exist
- * Done in one query so two mods at the same time cant overwrite each other
- * @returns The case number, or null if it failed to save
- */
 export async function AddModAction(
 	discordId: string,
 	serverId: string,
-	action: Omit<ModAction, "at">,
+	{ dm = true, ...action }: Omit<ModAction, "at">,
 ): Promise<number | null> {
-	const entry: ModAction = { at: Date.now(), ...action };
+	const entry: ModAction = { at: Date.now(), ...action, ...(dm ? {} : { dm }) };
 
 	try {
+		// one query, so two mods at the same time can't overwrite each other
 		const [row] = await db.insert(userProfileTable)
 			.values({ discordId, serverId, moderation: [entry] })
 			.onConflictDoUpdate({
@@ -60,11 +53,6 @@ export async function AddModAction(
 	}
 }
 
-/**
- * Voids a case, it stays in the history but doesnt count anymore
- * @param number The case number (1 is the first one)
- * @returns true if it was voided
- */
 export async function VoidModAction(
 	discordId: string,
 	serverId: string,
@@ -95,101 +83,49 @@ export async function VoidModAction(
 	}
 }
 
-/**
- * Gets everyone in a server that has moderation history
- * @param types Only get people that have at least one of these types
- */
 export async function GetModProfiles(
 	serverId: string,
 	types?: ModActionType[],
-): Promise<{ userId: string; actions: ModAction[] }[]> {
+): Promise<ModProfile[]> {
 	try {
 		const hasType = types?.length
 			? or(...types.map((type) => sql`${userProfileTable.moderation} @> ${JSON.stringify([{ type }])}::jsonb`))
 			: undefined;
 
-		const rows = await db
-			.select({ userId: userProfileTable.discordId, actions: userProfileTable.moderation })
+		return await db
+			.select({ userId: userProfileTable.discordId, moderation: userProfileTable.moderation })
 			.from(userProfileTable)
 			.where(and(
 				eq(userProfileTable.serverId, serverId),
 				sql`jsonb_array_length(${userProfileTable.moderation}) > 0`,
 				hasType,
 			));
-
-		return rows;
 	} catch (error) {
 		console.error("Error getting mod profiles:", SafeError(error));
 		return [];
 	}
 }
 
-/**
- * Puts the actions of many users into one list, newest first
- */
-export function FlattenActions(
-	profiles: { userId: string; actions: ModAction[] }[],
-): ServerAction[] {
-	const all: ServerAction[] = [];
+export const FlattenActions = (profiles: ModProfile[]): ServerAction[] =>
+	profiles.flatMap((profile) => Numbered(profile).map((entry) => ({ ...entry, userId: profile.userId }))).sort((a, b) => b.action.at - a.action.at);
 
-	for (const profile of profiles) {
-		profile.actions.forEach((action, index) => {
-			all.push({ userId: profile.userId, number: index + 1, action });
-		});
-	}
+function FindActive(profile: HasModeration, start: ModActionType, end: ModActionType): NumberedAction | null {
+	const last = Numbered(profile)
+		.filter(({ action }) => !action.voided && (action.type === start || action.type === end))
+		.at(-1);
+	if (last?.action.type !== start) return null;
 
-	return all.sort((a, b) => b.action.at - a.action.at);
+	const { until } = last.action;
+	return until == null || until > Date.now() ? last : null;
 }
 
-/**
- * The last mute or unmute that isnt voided, that decides if they are muted
- */
-function LastState(profile: HasModeration, start: "mute" | "softban"): NumberedAction | null {
-	const end = start === "mute" ? "unmute" : "unban";
-	const actions = profile?.moderation ?? [];
+export const GetActiveMute = (profile: HasModeration): NumberedAction | null => FindActive(profile, "mute", "unmute");
 
-	for (let i = actions.length - 1; i >= 0; i--) {
-		const action = actions[i];
-		if (action.voided) continue;
-		if (action.type === start || action.type === end) return { number: i + 1, action };
-	}
+export const GetActiveBan = (profile: HasModeration): NumberedAction | null => FindActive(profile, "softban", "unban");
 
-	return null;
-}
+// noted before the bot changes a timeout, so guildMemberUpdate doesn't save it a second time
+const botTimeoutChanges = ExpiringMap<true>(30 * 1000);
 
-function IsActive(state: NumberedAction | null, start: "mute" | "softban"): state is NumberedAction {
-	if (!state || state.action.type !== start) return false;
-	return state.action.until == null || state.action.until > Date.now();
-}
+export const NoteBotTimeoutChange = (guildId: string, userId: string): void => botTimeoutChanges.Save(`${guildId}:${userId}`, true);
 
-/**
- * The mute they currently have, null if they arent muted
- */
-export function GetActiveMute(profile: HasModeration): NumberedAction | null {
-	const state = LastState(profile, "mute");
-	return IsActive(state, "mute") ? state : null;
-}
-
-// timeouts the bot itself is changing right now, so guildMemberUpdate doesn't save them a second time
-const BOT_TIMEOUT_WINDOW_MS = 30 * 1000;
-const botTimeoutChanges = new Map<string, number>();
-
-/** Call before the bot changes a timeout, guildMemberUpdate then leaves it to the command */
-export function NoteBotTimeoutChange(guildId: string, userId: string): void {
-	for (const [key, time] of botTimeoutChanges) {
-		if (Date.now() - time > BOT_TIMEOUT_WINDOW_MS) botTimeoutChanges.delete(key);
-	}
-	botTimeoutChanges.set(`${guildId}:${userId}`, Date.now());
-}
-
-export function IsBotTimeoutChange(guildId: string, userId: string): boolean {
-	return Date.now() - (botTimeoutChanges.get(`${guildId}:${userId}`) ?? 0) < BOT_TIMEOUT_WINDOW_MS;
-}
-
-/**
- * The softban they currently have, null if they arent banned
- */
-export function GetActiveBan(profile: HasModeration): NumberedAction | null {
-	const state = LastState(profile, "softban");
-	return IsActive(state, "softban") ? state : null;
-}
+export const IsBotTimeoutChange = (guildId: string, userId: string): boolean => botTimeoutChanges.Get(`${guildId}:${userId}`) !== null;

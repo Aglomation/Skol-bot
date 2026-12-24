@@ -1,21 +1,21 @@
 import type { Client, Guild, GuildMember, Invite } from "discord.js";
+import { Tally } from "../utils/arrays.js";
+import { InOrder, Wait } from "../utils/async.js";
 import { SafeError } from "../utils/errorText.js";
 import { CreateJsonStore } from "../utils/jsonStore.js";
-
-// Who invited whom, in cache/invites.json. Discord doesn't say which invite a new member used,
-// so the use counts are remembered and compared when someone joins, that needs the Manage Server permission
 
 type Known = { inviterId: string | null; uses: number; maxUses: number; expiresAt: number | null; deletedAt?: number };
 export type UsedInvite = { code: string; inviterId: string };
 
-// a one use invite disappears as it is used, sometimes before we hear about the join
+// an invite disappears with its last use, sometimes before we hear about the join
 const JUST_GONE_MS = 10 * 1000;
 
-// guilds is guild -> member -> who invited them, imported is the guilds where the old ones have been fetched
-type Saved = { guilds: Record<string, Record<string, string>>; imported: string[] };
+type InviterByMember = Record<string, string>;
+type Saved = { guilds: Record<string, InviterByMember>; imported: string[] };
 const store = CreateJsonStore<Saved>("./cache/invites.json", () => ({ guilds: {}, imported: [] }));
 const snapshots = new Map<string, Map<string, Known>>();
-let queue: Promise<unknown> = Promise.resolve();
+// two joins at once would both see the other one's use
+const SaveInOrder = InOrder();
 
 const ToKnown = (invite: Invite): Known => ({
 	inviterId: invite.inviterId,
@@ -24,7 +24,6 @@ const ToKnown = (invite: Invite): Known => ({
 	expiresAt: invite.expiresTimestamp,
 });
 
-/** Used up just now, not deleted by hand or run out of time a while ago */
 function CouldBeUsedUp(invite: Known): boolean {
 	const recently = Date.now() - JUST_GONE_MS;
 	return invite.uses === invite.maxUses - 1 && (!invite.deletedAt || invite.deletedAt > recently) && (!invite.expiresAt || invite.expiresAt > recently);
@@ -56,7 +55,7 @@ export function NoteInviteDeleted(invite: Invite): void {
 	if (known) known.deletedAt = Date.now();
 }
 
-/** @returns the invite that was used since the last look, null if it can't be told apart */
+// discord doesn't say which invite a new member used, so the use counts are compared
 async function FindUsedInvite(guild: Guild): Promise<UsedInvite | null> {
 	const before = snapshots.get(guild.id);
 	const now = await FetchInvites(guild);
@@ -71,7 +70,7 @@ async function FindUsedInvite(guild: Guild): Promise<UsedInvite | null> {
 	if (used.length !== 1) return null;
 
 	const [code, invite] = used[0];
-	// only one use is accounted for, someone who joined at the same moment can still be matched
+	// only counts one use, so someone who joined at the same moment can still be matched
 	if (now.has(code)) now.set(code, { ...invite, uses: (before.get(code)?.uses ?? 0) + 1 });
 	return invite.inviterId ? { code, inviterId: invite.inviterId } : null;
 }
@@ -87,14 +86,8 @@ async function SaveInviter(member: GuildMember): Promise<UsedInvite | null> {
 	return used;
 }
 
-/** Call when a member joins, @returns the invite they used, null if it can't be told */
-export function RecordInvite(member: GuildMember): Promise<UsedInvite | null> {
-	if (member.user.bot) return Promise.resolve(null);
-
-	// one join at a time, two at once would both see the other one's use
-	const run = queue.then(() => SaveInviter(member));
-	queue = run.catch(() => null);
-	return run;
+export async function RecordInvite(member: GuildMember): Promise<UsedInvite | null> {
+	return member.user.bot ? null : SaveInOrder(member.guild.id, () => SaveInviter(member));
 }
 
 type SearchedMember = { member: { user: { id: string; bot?: boolean }; joined_at: string }; inviter_id?: string | null };
@@ -104,10 +97,7 @@ const PAGE_SIZE = 1000;
 const OLDEST_FIRST = 2;
 const INDEX_TRIES = 5;
 
-/**
- * Everyone in the server as Discord's member search has them, the only place that says who invited someone already here
- * It isn't in the official docs, so it may stop working
- */
+// not in discord's docs so it may stop working, but nothing else says who invited someone already here
 async function SearchMembers(guild: Guild): Promise<SearchedMember[]> {
 	const found = new Map<string, SearchedMember>();
 	let after: { user_id: string; guild_joined_at: number } | undefined;
@@ -119,7 +109,7 @@ async function SearchMembers(guild: Guild): Promise<SearchedMember[]> {
 		// discord answers without members while it is still building its index
 		if (!page.members) {
 			notReady++;
-			await new Promise((resolve) => setTimeout(resolve, (page.retry_after || 5) * 1000));
+			await Wait((page.retry_after || 5) * 1000);
 			continue;
 		}
 
@@ -132,12 +122,9 @@ async function SearchMembers(guild: Guild): Promise<SearchedMember[]> {
 	throw new Error("Discord's member search never got ready");
 }
 
-/**
- * Saves who invited the people who joined before the bot kept track
- * Only once per server, so what someone has had deleted doesn't come back
- */
 export async function ImportOldInvites(guild: Guild): Promise<void> {
 	const data = await store.Get();
+	// a second import would bring back what someone has had deleted
 	if (data.imported.includes(guild.id)) return;
 
 	const members = await SearchMembers(guild);
@@ -158,23 +145,20 @@ export async function ImportOldInvites(guild: Guild): Promise<void> {
 	console.log(`Imported who invited ${added} of ${members.length} members in ${guild.name}.`);
 }
 
-async function InvitesOf(guildId: string): Promise<Record<string, string>> {
+export async function InviteUserIds(guildId: string): Promise<string[]> {
+	return Object.entries(await InvitesOf(guildId)).flat();
+}
+
+async function InvitesOf(guildId: string): Promise<InviterByMember> {
 	return (await store.Get()).guilds[guildId] ?? {};
 }
 
-/** Who invited someone and who they have invited themselves, of the people still saved */
 export async function GetInvites(guildId: string, userId: string): Promise<{ invitedBy: string | null; invited: string[] }> {
 	const invites = await InvitesOf(guildId);
 	return { invitedBy: invites[userId] ?? null, invited: Object.keys(invites).filter((member) => invites[member] === userId) };
 }
 
-/** Everyone who has invited someone, the most first */
-export async function InviteLeaderboard(guildId: string): Promise<{ userId: string; count: number }[]> {
-	const counts = new Map<string, number>();
-	for (const inviter of Object.values(await InvitesOf(guildId))) counts.set(inviter, (counts.get(inviter) ?? 0) + 1);
-
-	return [...counts].map(([userId, count]) => ({ userId, count })).sort((a, b) => b.count - a.count);
-}
+export const InviteLeaderboard = async (guildId: string): Promise<[userId: string, count: number][]> => Tally(Object.values(await InvitesOf(guildId)));
 
 export async function RemoveUserInvites(guildId: string, userId: string): Promise<void> {
 	const { guilds } = await store.Get();

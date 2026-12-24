@@ -1,21 +1,17 @@
-import type { ChatInputCommandInteraction, GuildMember, SlashCommandSubcommandBuilder } from "discord.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags } from "discord.js";
-import { BuildColorPicker, GetColorRoles, GetCurrentColor } from "../../../features/colorRoles.js";
-import { Fail, Warn } from "../../../utils/embeds.js";
-import { IsVerified, VERIFY_FIRST_TEXT } from "../../../utils/permissions.js";
+import { BuildColorMessages, GetColorRoles } from "../../../features/colorRoles.js";
+import { Warn } from "../../../utils/embeds.js";
+import { CheckVerified } from "../../../utils/permissions.js";
+import { RespondWithMany } from "../../../utils/respond.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand.setName("color").setDescription("Change your color");
 
-export default async function command(interaction: ChatInputCommandInteraction) {
-	if (!interaction.guild) return;
+export default async function command(interaction: GuildCommandInteraction) {
 	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-	const member = interaction.member as GuildMember;
-	if (!(await IsVerified(member))) {
-		await interaction.editReply(Fail(VERIFY_FIRST_TEXT));
-		return;
-	}
+	if (!(await CheckVerified(interaction))) return;
 
 	const colors = GetColorRoles(interaction.guild);
 	if (!colors) {
@@ -23,5 +19,5 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		return;
 	}
 
-	await interaction.editReply(BuildColorPicker(colors, GetCurrentColor(member, colors)));
+	await RespondWithMany(interaction, BuildColorMessages(colors.options));
 }

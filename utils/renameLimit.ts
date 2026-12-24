@@ -1,17 +1,19 @@
+import type { TextChannel, VoiceChannel } from "discord.js";
+import { MINUTE_MS } from "./duration.js";
+import { Attempt } from "./errorText.js";
 import { DiscordTime } from "./format.js";
 import { RateLimit } from "./rateLimit.js";
 
-// Discord allows 2 name changes per channel every 10 minutes, a third one waits for minutes without an answer
-// So the renames are counted here and a third one is refused with how long to wait
-const renames = RateLimit(10 * 60 * 1000, 2);
+// discord's own limit, a third rename would wait for minutes without an answer
+const renames = RateLimit(10 * MINUTE_MS, 2);
 
-/**
- * @returns a "<t:..:R>" time for when the channel can be renamed again, or null if it can be renamed now
- */
-export function RenameBlockedUntil(channelId: string): string | null {
-	const freeAt = renames.FreeAt(channelId);
-	return freeAt === null ? null : DiscordTime(freeAt, "R");
+export async function RenameChannel(channel: TextChannel | VoiceChannel, name: string, reason?: string): Promise<Problem | null> {
+	if (channel.name === name) return "It already has that name.";
+
+	const freeAt = renames.FreeAt(channel.id);
+	if (freeAt !== null) return `Discord only allows 2 renames every 10 minutes, try again ${DiscordTime(freeAt, "R")}.`;
+
+	const problem = await Attempt("rename it", channel.setName(name, reason));
+	if (!problem) renames.Use(channel.id);
+	return problem;
 }
-
-/** Call after a rename went through */
-export const NoteRename = (channelId: string): void => renames.Use(channelId);

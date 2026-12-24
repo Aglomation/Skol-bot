@@ -2,21 +2,16 @@ import type { ChatInputCommandInteraction, PermissionsBitField } from "discord.j
 import { ApplicationCommandOptionType, ApplicationCommandType, EmbedBuilder, MessageFlags, SlashCommandBuilder } from "discord.js";
 import { COLORS } from "../../utils/embeds.js";
 
-// the most an embed description can hold
 const MAX_DESCRIPTION_LENGTH = 4096;
 
 type CommandJson = ReturnType<Command["data"]["toJSON"]>;
 
-/**
- * Commands that need a permission (like the mod commands) are only shown to the people who can use them
- */
 function CanUse(json: CommandJson, permissions: Readonly<PermissionsBitField> | null): boolean {
 	const needed = json.default_member_permissions;
 	if (!needed) return true;
 	return !!permissions?.has(BigInt(needed));
 }
 
-/** The subcommands as "close · open · rename", groups as "verify clear" */
 function ListSubcommands(json: CommandJson): string {
 	if (!("options" in json) || !json.options) return "";
 
@@ -29,7 +24,6 @@ function ListSubcommands(json: CommandJson): string {
 	return names.length > 0 ? `\n-# ${names.map((name) => `\`${name}\``).join(" · ")}` : "";
 }
 
-/** The Apps menu entries (right click on a member or a message) */
 function ListContextMenus(interaction: ChatInputCommandInteraction): string {
 	const menus = [...interaction.client.contextMenus.values()].map((menu) => menu.data.toJSON());
 	const byType = (type: ApplicationCommandType) =>

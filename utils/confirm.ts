@@ -1,29 +1,25 @@
 import type { ButtonInteraction, Message, RepliableInteraction } from "discord.js";
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ComponentType, MessageFlags } from "discord.js";
+import { ButtonBuilder, ButtonStyle, ComponentType, MessageFlags } from "discord.js";
+import { Row } from "./components.js";
 import { Info, Warn } from "./embeds.js";
 
-// the router lets buttons with this prefix through, the one that asked waits for them itself
 export const CONFIRM_BUTTON_ID = "confirm";
 const DEFAULT_TIMEOUT_MS = 30 * 1000;
 
-export type ConfirmOptions = {
+type ConfirmOptions = {
 	question: string;
 	confirmLabel: string;
 	confirmEmoji?: string;
 	confirmStyle?: ButtonStyle.Danger | ButtonStyle.Primary | ButtonStyle.Success;
 	cancelLabel?: string;
-	// added after "Cancelled." or "Timed out.", like "Nothing was deleted."
-	nothingDone?: string;
+	nothingDone?: string; // "Nothing was deleted."
 	timeoutMs?: number;
 };
 
-/**
- * Works with a fresh or a deferred interaction (a deferred one should be ephemeral)
- * @returns the confirm press, still to be answered, or null if they cancelled or didn't answer in time
- */
+/** Gives the press on the confirm button, which still has to be answered */
 export async function AskToConfirm(interaction: RepliableInteraction, options: ConfirmOptions): Promise<ButtonInteraction | null> {
 	const yesId = `${CONFIRM_BUTTON_ID}:yes:${interaction.id}`;
-	const buttons = new ActionRowBuilder<ButtonBuilder>().addComponents(
+	const buttons = Row(
 		new ButtonBuilder()
 			.setCustomId(yesId)
 			.setLabel(options.confirmLabel)
@@ -54,12 +50,12 @@ export async function AskToConfirm(interaction: RepliableInteraction, options: C
 			filter: (press) => press.user.id === interaction.user.id,
 		});
 	} catch {
-		await interaction.editReply({ ...Info(`Timed out.${nothingDone}`), components: [] }).catch(() => null);
+		await interaction.editReply(Info(`Timed out.${nothingDone}`)).catch(() => null);
 		return null;
 	}
 
 	if (pressed.customId !== yesId) {
-		await pressed.update({ ...Info(`Cancelled.${nothingDone}`), components: [] });
+		await pressed.update(Info(`Cancelled.${nothingDone}`));
 		return null;
 	}
 	return pressed;

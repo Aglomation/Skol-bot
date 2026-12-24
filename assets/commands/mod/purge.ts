@@ -1,11 +1,12 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { MessageFlags, PermissionFlagsBits } from "discord.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { PermissionFlagsBits } from "discord.js";
+import { GetUsableChannel } from "../../../utils/channels.js";
 import { Fail, Ok, Warn } from "../../../utils/embeds.js";
-import { ExplainError } from "../../../utils/errorText.js";
-import { SendLog } from "../../../utils/logChannel.js";
-import { BotPermissionProblem, HasPermission } from "../../../utils/permissions.js";
-import { BULK_DELETE_LIMIT_MS, FetchRecentMessages } from "../../../utils/purgeMessages.js";
+import { CouldNot } from "../../../utils/errorText.js";
 import { Plural } from "../../../utils/format.js";
+import { LogAction } from "../../../utils/logChannel.js";
+import { FetchRecentMessages, MAX_BULK_DELETE_AGE_MS } from "../../../utils/purgeMessages.js";
+import { StartStaffCommand } from "../../../utils/subcommands.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -16,34 +17,21 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 		)
 		.addUserOption((option) => option.setName("user").setDescription("Only delete messages from this user"));
 
-export default async function command(interaction: ChatInputCommandInteraction) {
-	if (!interaction.guild) return;
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+export default async function command(interaction: GuildCommandInteraction) {
+	if (!(await StartStaffCommand(interaction, PermissionFlagsBits.ManageMessages))) return;
 
-	if (!(await HasPermission(interaction, PermissionFlagsBits.ManageMessages))) return;
-
-	const channel = interaction.channel;
-	if (!channel?.isTextBased() || channel.isDMBased()) {
-		await interaction.editReply(Fail("Run this in a server text channel."));
-		return;
-	}
-	const problem = BotPermissionProblem(channel, [PermissionFlagsBits.ManageMessages, PermissionFlagsBits.ReadMessageHistory]);
-	if (problem) {
-		await interaction.editReply(Fail(problem));
-		return;
-	}
+	const channel = await GetUsableChannel(interaction, [PermissionFlagsBits.ManageMessages, PermissionFlagsBits.ReadMessageHistory]);
+	if (!channel) return;
 
 	const count = interaction.options.getInteger("count", true);
 	const user = interaction.options.getUser("user");
 
 	try {
-		// the newest first, straight from discord (the cache only has what came in since the bot started), pinned ones are left alone
-		const messages = await FetchRecentMessages(
-			channel,
-			(message) => !message.pinned && (!user || message.author.id === user.id),
-			count,
-			Date.now() - BULK_DELETE_LIMIT_MS,
-		);
+		const messages = await FetchRecentMessages(channel, {
+			filter: (message) => !message.pinned && (!user || message.author.id === user.id),
+			stop: count,
+			since: Date.now() - MAX_BULK_DELETE_AGE_MS,
+		});
 
 		if (messages.length === 0) {
 			await interaction.editReply(Warn("Nothing to delete.\n-# Pinned messages and ones older than 14 days are skipped."));
@@ -54,8 +42,8 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		const from = user ? ` from <@${user.id}>` : "";
 
 		await interaction.editReply(Ok(`Deleted **${Plural(deleted.size, "message")}**${from}.`));
-		await SendLog(interaction.client, interaction.guild.id, `<@${interaction.user.id}> deleted ${Plural(deleted.size, "message")}${from} in <#${channel.id}>.`);
+		await LogAction(interaction, `deleted ${Plural(deleted.size, "message")}${from} in <#${channel.id}>.`);
 	} catch (error) {
-		await interaction.editReply(Fail(`Couldn't delete the messages: ${ExplainError(error)}`));
+		await interaction.editReply(Fail(CouldNot("delete the messages", error)));
 	}
 }

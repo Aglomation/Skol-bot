@@ -11,22 +11,19 @@ type SettingChannelType =
 	| ChannelType.GuildCategory;
 
 export type Setting = {
-	name: string; // the name of the option in the command
-	key: SettingKey; // the column in server_config
+	name: string;
+	key: SettingKey;
 	label: string;
 	description: string;
 	type: "channel" | "role" | "number" | "boolean";
 	channelTypes?: SettingChannelType[];
-	/** For a number: the smallest and biggest it can be */
 	min?: number;
 	max?: number;
-	/** What a number or an on/off setting is when it isn't set */
 	fallback?: number | boolean;
 };
 
 export const TEXT_CHANNELS: SettingChannelType[] = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
 
-// Add a new setting here and it shows up in set, clear and view
 export const SETTINGS: Setting[] = [
 	{ name: "honeypot", key: "honeypotChannel", label: "Honeypot channel", description: "Anyone who writes here gets timed out and their messages wiped", type: "channel" },
 	{ name: "log", key: "logChannel", label: "Mod log channel", description: "Moderation, verification and other things staff should see", type: "channel" },
@@ -51,16 +48,12 @@ export const SETTINGS: Setting[] = [
 
 const OnOff = (value: unknown): string => (value ? "On" : "Off");
 
-/**
- * How a saved value is shown: a mention for a channel or role, otherwise the value itself
- */
 export function Mention(setting: Setting, value: string | number | boolean): string {
 	if (setting.type === "boolean") return `**${OnOff(value)}**`;
 	if (setting.type === "number") return `**${value}**`;
 	return setting.type === "role" ? `<@&${value}>` : `<#${value}>`;
 }
 
-/** "Not set", or for a setting with a default what it is then */
 export function NotSet(setting: Setting): string {
 	if (setting.fallback === undefined) return "Not set";
 	return `Not set (${typeof setting.fallback === "boolean" ? OnOff(setting.fallback) : setting.fallback})`;

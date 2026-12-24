@@ -1,11 +1,14 @@
 import type { Attachment, Client, GuildTextBasedChannel, Message, MessageReaction, PartialMessage, PartialMessageReaction, PartialUser, User } from "discord.js";
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, RESTJSONErrorCodes, StickerFormatType } from "discord.js";
+import { ButtonBuilder, ButtonStyle, EmbedBuilder, MessageReferenceType, RESTJSONErrorCodes, StickerFormatType } from "discord.js";
+import { Succeeded, Wait } from "../utils/async.js";
+import { Row } from "../utils/components.js";
 import { GetFullServerConfig } from "../utils/configManager.js";
 import { IsDiscordError, SafeError } from "../utils/errorText.js";
 import { Cut, DiscordTime, MessageLink, Plural } from "../utils/format.js";
 import { CreateJsonStore } from "../utils/jsonStore.js";
 import { SendRoutineLog } from "../utils/logChannel.js";
 import { EmbedAuthor } from "../utils/memberUtils.js";
+import { Clamp } from "../utils/numbers.js";
 import { IsPublicChannel } from "../utils/permissions.js";
 import { FetchReactionUsers } from "../utils/reactions.js";
 
@@ -46,7 +49,7 @@ export function ExtraReactions(reactions: { text: string; count: number }[]): st
 }
 
 export function StarColor(points: number, threshold: number): number {
-	const progress = Math.min(1, Math.max(0, (points - threshold) / (threshold * 3)));
+	const progress = Clamp((points - threshold) / (threshold * 3), 0, 1);
 	const [red, green, blue] = COLOR_AT_THRESHOLD.map((start, i) => Math.round(start + ((COLOR_AT_4X_THRESHOLD[i] ?? start) - start) * progress));
 	return ((red ?? 0) << 16) | ((green ?? 0) << 8) | (blue ?? 0);
 }
@@ -78,11 +81,16 @@ function FileLink(file: Attachment): string {
 	return file.spoiler ? `||${link}||` : link;
 }
 
+// cutting a text can take the end of a spoiler with it, which would show it
+const ClosedSpoilers = (text: string) => ((text.match(/\|\|/g)?.length ?? 0) % 2 === 0 ? text : `${text}||`);
+
 async function BuildPost(message: Message, points: number, threshold: number, extras: string) {
+	const forwarded = message.reference?.type === MessageReferenceType.Forward;
+	const text = forwarded ? message.messageSnapshots?.first()?.content : message.content;
 	const embed = new EmbedBuilder()
 		.setColor(StarColor(points, threshold))
 		.setAuthor(EmbedAuthor(message.member ?? message.author))
-		.setDescription(message.content ? Cut(message.content, 4000) : null)
+		.setDescription(text ? Cut(text, 4000) : null)
 		.setTimestamp(message.createdAt);
 
 	// embeds with the same link are put together as one gallery
@@ -90,10 +98,10 @@ async function BuildPost(message: Message, points: number, threshold: number, ex
 	const gallery = images.slice(1).map((url) => new EmbedBuilder().setURL(message.url).setImage(url));
 	if (images[0]) embed.setURL(message.url).setImage(images[0]);
 
-	if (message.reference?.messageId) {
+	if (message.reference?.messageId && !forwarded) {
 		const replied = await message.fetchReference().catch(() => null);
 		if (replied) {
-			embed.addFields({ name: `↩️ Replying to ${Cut((replied.member ?? replied.author).displayName, 80)}`, value: Cut(replied.content || "*A picture or file*", 200) });
+			embed.addFields({ name: `↩️ Replying to ${Cut((replied.member ?? replied.author).displayName, 80)}`, value: ClosedSpoilers(Cut(replied.content || "*A picture or file*", 200)) });
 		}
 	}
 
@@ -104,18 +112,14 @@ async function BuildPost(message: Message, points: number, threshold: number, ex
 	return {
 		content: [`${StarEmoji(points, threshold)} **__${points}__**`, extras || null, `<#${message.channelId}>`, DiscordTime(message.createdTimestamp, "R")].filter(Boolean).join(" · "),
 		embeds: [embed, ...gallery],
-		components: [new ActionRowBuilder<ButtonBuilder>().addComponents(jump)],
-		allowedMentions: { parse: [] },
+		components: [Row(jump)],
 	};
 }
 
 async function DeletePost(client: Client, entry: StarEntry): Promise<boolean> {
 	const board = client.channels.cache.get(entry.boardChannelId);
 	if (!entry.postId || !board?.isTextBased()) return false;
-	return board.messages.delete(entry.postId).then(
-		() => true,
-		() => false,
-	);
+	return Succeeded(board.messages.delete(entry.postId));
 }
 
 // forgotten before the post is deleted, so the delete event doesn't read it as the staff taking it down
@@ -132,13 +136,25 @@ async function TakeOff(client: Client, messageId: string, why?: string): Promise
 	}
 }
 
+async function CountReactions(message: Message, threshold: number): Promise<Pick<StarEntry, "points" | "extras" | "editedAt">> {
+	const reactions = message.reactions.cache;
+	const star = reactions.find((reaction) => IsStar(reaction.emoji));
+	const others = reactions.filter((reaction) => !IsStar(reaction.emoji)).map(({ emoji, count }) => ({ text: emoji.toString(), count }));
+
+	return {
+		// discord's count includes bots, so below the threshold there is no need to fetch who reacted
+		points: !star || star.count < threshold ? 0 : CountPoints(await FetchReactionUsers(star), message.author.id),
+		extras: ExtraReactions(others),
+		editedAt: message.editedTimestamp,
+	};
+}
+
 export async function UpdateStarboard(client: Client, guildId: string, channelId: string, messageId: string): Promise<void> {
 	const config = await GetFullServerConfig(guildId);
 	const all = await entriesByMessageId.Get();
 	const entry = all[messageId];
 	if (entry && !entry.postId) return;
 
-	// a post stays in the channel it was made in, also when /config points somewhere else now
 	const boardId = entry?.boardChannelId ?? config?.starboardChannel;
 	if (!boardId || channelId === boardId) return;
 	const board = client.channels.cache.get(boardId);
@@ -157,65 +173,54 @@ export async function UpdateStarboard(client: Client, guildId: string, channelId
 	if (!message?.inGuild()) return;
 
 	const threshold = config?.starboardThreshold ?? DEFAULT_THRESHOLD;
-	const star = message.reactions.cache.find((reaction) => IsStar(reaction.emoji));
+	const counted = await CountReactions(message, threshold);
 
-	// fetching who reacted is only worth it when discord's count, bots included, could reach the limit
-	const points = !star || star.count < threshold ? 0 : CountPoints(await FetchReactionUsers(star), message.author.id);
-
-	if (points < threshold) {
+	if (counted.points < threshold) {
 		await TakeOff(client, messageId, `it dropped below **${Plural(threshold, "point")}**.`);
 		return;
 	}
-	const extras = ExtraReactions(
-		message.reactions.cache.filter((reaction) => !IsStar(reaction.emoji)).map((reaction) => ({ text: reaction.emoji.toString(), count: reaction.count })),
-	);
-	const editedAt = message.editedTimestamp;
-	const postIsUpToDate = entry && entry.points === points && entry.extras === extras && entry.editedAt === editedAt;
+	const postIsUpToDate = entry && entry.points === counted.points && entry.extras === counted.extras && entry.editedAt === counted.editedAt;
 	if (postIsUpToDate) return;
 
-	const post = await BuildPost(message, points, threshold, extras);
+	const post = await BuildPost(message, counted.points, threshold, counted.extras);
 	if (entry?.postId) {
 		try {
 			await board.messages.edit(entry.postId, post);
 		} catch (error) {
-			// deleted while the bot was offline counts as the staff taking it down
 			if (!IsDiscordError(error, RESTJSONErrorCodes.UnknownMessage)) throw error;
 			entry.postId = null;
 		}
-		entry.points = points;
-		entry.extras = extras;
-		entry.editedAt = editedAt;
+		Object.assign(entry, counted);
 		await entriesByMessageId.Save();
 		return;
 	}
 
 	const sent = await board.send(post);
-	// the original was deleted while it was being posted, the post goes too
+	// the original was deleted while it was being posted
 	if (!(await source.messages.fetch(messageId).catch(() => null))) {
 		await sent.delete().catch(() => null);
 		return;
 	}
-	all[messageId] = { guildId, channelId, authorId: message.author.id, boardChannelId: boardId, postId: sent.id, points, extras, editedAt };
+	all[messageId] = { guildId, channelId, authorId: message.author.id, boardChannelId: boardId, postId: sent.id, ...counted };
 	await entriesByMessageId.Save();
 }
 
-// one update per message at a time, a change during one runs it again after
 const running = new Set<string>();
-const again = new Set<string>();
+const changedWhileRunning = new Set<string>();
 
-export function QueueStarboardUpdate(client: Client, guildId: string, channelId: string, messageId: string): void {
+function QueueStarboardUpdate(client: Client, guildId: string, channelId: string, messageId: string): void {
 	if (running.has(messageId)) {
-		again.add(messageId);
+		changedWhileRunning.add(messageId);
 		return;
 	}
 	running.add(messageId);
 
 	(async () => {
 		do {
-			again.delete(messageId);
-			await new Promise((resolve) => setTimeout(resolve, REACTION_BURST_WAIT_MS));
+			changedWhileRunning.delete(messageId);
+			await Wait(REACTION_BURST_WAIT_MS);
 			await UpdateStarboard(client, guildId, channelId, messageId).catch((error) => console.error("Could not update the starboard:", SafeError(error)));
-		} while (again.has(messageId));
+		} while (changedWhileRunning.has(messageId));
 	})().finally(() => running.delete(messageId));
 }
 
@@ -225,7 +230,6 @@ async function IsOnBoardOrBeingCounted(messageId: string): Promise<boolean> {
 	return !!entry?.postId;
 }
 
-// the post mirrors the message, so any change (an edit, any reaction) counts a message on the board again
 export async function RecountIfOnBoard(message: Message | PartialMessage): Promise<boolean> {
 	if (!message.guildId || !(await IsOnBoardOrBeingCounted(message.id))) return false;
 	QueueStarboardUpdate(message.client, message.guildId, message.channelId, message.id);
@@ -255,7 +259,6 @@ export async function OnMessageDeleted(client: Client, messageId: string): Promi
 	}
 }
 
-// the entry stays without a post or an author, so new reactions don't post it again
 export async function RemoveUserStarboard(client: Client, guildId: string, userId: string): Promise<void> {
 	const all = await entriesByMessageId.Get();
 	const theirs = Object.values(all).filter((entry) => entry.guildId === guildId && entry.authorId === userId);

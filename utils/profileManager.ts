@@ -4,13 +4,12 @@ import { userProfileTable } from "../db/schema.js";
 import { SafeError } from "./errorText.js";
 import { GetActiveBan } from "./moderationManager.js";
 
-// What UpdateProfile returns, null means it saved
-export const PROFILE_DUPLICATE = 1; // a unique value (email or verify code) is already used by someone else
-export const PROFILE_FAILED = 2; // something else went wrong, it is in the console
+export const PROFILE_DUPLICATE = 1; // the email or verify code is already used by someone else
+export const PROFILE_FAILED = 2;
 
-/**
- * Postgres says 23505 for a unique violation, drizzle wraps that error in its own so the code is on the cause
- */
+export const DATABASE_ERROR = "Couldn't read the database, try again in a moment.";
+
+// drizzle wraps the postgres error in its own, so the code is on the cause
 function IsUniqueViolation(error: unknown): boolean {
 	for (let current = error, depth = 0; current instanceof Error && depth < 5; depth++) {
 		if ((current as Error & { code?: string }).code === "23505") return true;
@@ -19,10 +18,6 @@ function IsUniqueViolation(error: unknown): boolean {
 	return false;
 }
 
-/**
- * Saves the given fields of a profile, the profile is made if it doesn't exist yet
- * @returns null if it saved, otherwise PROFILE_DUPLICATE or PROFILE_FAILED
- */
 export async function UpdateProfile(
 	discordId: string,
 	serverId: string,
@@ -51,10 +46,7 @@ export async function UpdateProfile(
 	return null;
 }
 
-/**
- * A user's profile, null if they don't have one
- * Throws if the database fails: use this when a database that is down must not look the same as a user without a profile (like the ban list)
- */
+/** Throws if the database fails, for when that must not look the same as a user without a profile */
 export async function GetProfileStrict(userId: string, serverId: string): Promise<UserProfile | null> {
 	const result = await db
 		.select()
@@ -64,9 +56,6 @@ export async function GetProfileStrict(userId: string, serverId: string): Promis
 	return result[0] ?? null;
 }
 
-/**
- * A user's profile, null if they don't have one or if the database fails (it is in the console)
- */
 export async function GetProfile(userId: string, serverId: string): Promise<UserProfile | null> {
 	try {
 		return await GetProfileStrict(userId, serverId);
@@ -76,10 +65,6 @@ export async function GetProfile(userId: string, serverId: string): Promise<User
 	}
 }
 
-/**
- * The first profile where a field has the value (null looks for an empty field)
- * @param serverId Only look in this server, leave out to look in all of them
- */
 export async function FindByValue(
 	key: UserProfileKey,
 	value: string | null,
@@ -101,42 +86,27 @@ export async function FindByValue(
 	}
 }
 
-/**
- * Every profile that has a value in the field
- * @param serverId Only look in this server, leave out to look in all of them
- */
 export async function FindAllNonNullKeys(
 	key: UserProfileKey,
 	serverId?: string,
 ): Promise<UserProfile[]> {
 	try {
-		const result = await db
+		const condition = isNotNull(userProfileTable[key]);
+		return await db
 			.select()
 			.from(userProfileTable)
-			.where(
-				serverId
-					? and(isNotNull(userProfileTable[key]), eq(userProfileTable.serverId, serverId))
-					: isNotNull(userProfileTable[key]),
-			);
-		return result;
+			.where(serverId ? and(condition, eq(userProfileTable.serverId, serverId)) : condition);
 	} catch (error) {
 		console.error("Error finding all non-null keys:", SafeError(error));
 		return [];
 	}
 }
 
-/**
- * Deletes a users personal data (email, verify code, birthday)
- * The moderation history is kept as the privacy policy allows, so the row stays if there is any
- * Profiles without moderation history are deleted completely
- * While a ban is active the email stays, otherwise a banned user could verify a new account with the same email
- * Throws if the database fails, so nobody is told their data is gone when it isnt
- * @returns true if the moderation history was kept
- */
+/** True if the moderation history was kept. Throws if the database fails, so nobody is told their data is gone when it isn't */
 export async function DeletePersonalData(userId: string, serverId: string): Promise<boolean> {
 	const isTheirs = and(eq(userProfileTable.discordId, userId), eq(userProfileTable.serverId, serverId));
 
-	// a ban is kept in the history, so this profile is never deleted completely
+	// the email stays during a ban, so they can't verify a new account with it
 	if (GetActiveBan(await GetProfileStrict(userId, serverId))) {
 		await db.update(userProfileTable)
 			.set({ verifycode: null, birthday: null })
@@ -144,13 +114,12 @@ export async function DeletePersonalData(userId: string, serverId: string): Prom
 		return true;
 	}
 
-	// one query that only deletes a profile with an empty history, so a case that is added at the same moment can't be deleted with it
+	// checked in the same query, so a case that is added at the same moment can't be deleted with it
 	const deleted = await db.delete(userProfileTable)
 		.where(and(isTheirs, sql`jsonb_array_length(${userProfileTable.moderation}) = 0`))
 		.returning({ id: userProfileTable.id });
 	if (deleted.length > 0) return false;
 
-	// there is a history (or no profile at all), the row stays and only the personal data goes
 	const kept = await db.update(userProfileTable)
 		.set({ email: null, verifycode: null, birthday: null })
 		.where(isTheirs)

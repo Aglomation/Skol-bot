@@ -1,13 +1,12 @@
-import type { User } from "discord.js";
-import { EmbedBuilder } from "discord.js";
+import type { ActionRowBuilder, BaseMessageOptions, User } from "discord.js";
+import { ButtonBuilder, ButtonStyle, EmbedBuilder } from "discord.js";
+import { Succeeded } from "./async.js";
+import { Row } from "./components.js";
 
-// the footer of most dms to punished users, replies to the bot reach the staff
-export const DM_FOOTER = "Think it's a mistake? Reply here and the staff will see it.";
+export const REPLY_TEXT = "Reply here and the staff will see it.";
+export const QUESTIONS_FOOTER = `Questions? ${REPLY_TEXT}`;
+export const DM_FOOTER = `Think it's a mistake? ${REPLY_TEXT}`;
 
-/**
- * The dm a user gets about a moderation action, a small embed instead of a wall of text
- * @param fields Short lines like Reason or Ends, shown under the title
- */
 export function ModDm(
 	color: number,
 	title: string,
@@ -21,12 +20,11 @@ export function ModDm(
 		.setFooter({ text: footer });
 }
 
-/**
- * Sends a DM, false if it couldn't be delivered (closed DMs, blocked the bot...)
- */
-export async function SendDirectMessage(user: User, embed: EmbedBuilder): Promise<boolean> {
-	return await user.send({ embeds: [embed] }).then(
-		() => true,
-		() => false,
-	);
+export const HISTORY_BUTTON_ID = "myhistory";
+
+export const HistoryRow = (guildId: string): ActionRowBuilder<ButtonBuilder> =>
+	Row(new ButtonBuilder().setCustomId(`${HISTORY_BUTTON_ID}:${guildId}`).setLabel("See my history").setStyle(ButtonStyle.Secondary));
+
+export async function SendDirectMessage(user: User, embed: EmbedBuilder, components: BaseMessageOptions["components"] = []): Promise<boolean> {
+	return Succeeded(user.send({ embeds: [embed], components }));
 }

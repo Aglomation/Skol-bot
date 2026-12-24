@@ -1,32 +1,23 @@
-import type { ChatInputCommandInteraction, GuildMember, SlashCommandSubcommandBuilder } from "discord.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags } from "discord.js";
-import { BuildStep } from "../../../features/verify/flow.js";
-import { Fail } from "../../../utils/embeds.js";
-import { IsVerified, VERIFY_FIRST_TEXT } from "../../../utils/permissions.js";
-import { SendRoutineLog } from "../../../utils/logChannel.js";
+import { BuildStep } from "../../../features/verify/questions.js";
+import { LogAction, SendRoutineLog } from "../../../utils/logChannel.js";
+import { CheckVerified } from "../../../utils/permissions.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("all")
 		.setDescription("Change your city, class, year and pronoun roles");
 
-export default async function command(
-	interaction: ChatInputCommandInteraction,
-) {
-	if (!interaction.guild) return;
+export default async function command(interaction: GuildCommandInteraction) {
 	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+	if (!(await CheckVerified(interaction))) return;
 
-	// only verified members, the others use the verify button
-	const member = interaction.member as GuildMember;
-	if (!(await IsVerified(member))) {
-		await interaction.editReply(Fail(VERIFY_FIRST_TEXT));
-		return;
-	}
+	const { guild, member } = interaction;
 	const previousRoles = member.roles.cache
-		.filter((role) => role.id !== interaction.guild?.roles.everyone.id)
+		.filter((role) => role.id !== guild.roles.everyone.id)
 		.map((role) => role.name)
 		.join(", ");
-	await SendRoutineLog(interaction.client, interaction.guild.id, `${member.user.tag} (${member.id}) used \`/roles all\`. Previous roles: ${previousRoles || "none"}`);
-	// the same questions as the verify button, the last step gives the roles straight away
+	await LogAction(interaction, `used \`/roles all\`. Previous roles: ${previousRoles || "none"}`, SendRoutineLog);
 	await interaction.editReply(BuildStep("city", [], "roles"));
 }

@@ -4,7 +4,7 @@ import { Events } from "discord.js";
 import { ApplyLeavePreference } from "../features/privacy.js";
 import { LogLeave } from "../features/serverLog.js";
 import { SafeError } from "../utils/errorText.js";
-import { GetProfile } from "../utils/profileManager.js";
+import { GetProfileStrict } from "../utils/profileManager.js";
 
 export default {
     name: Events.GuildMemberRemove,
@@ -13,10 +13,10 @@ export default {
         await LogLeave(member);
 
         try {
-            const profile = await GetProfile(member.id, member.guild.id);
+            // strict, a database that is down mustn't look like someone on the default setting
+            const profile = await GetProfileStrict(member.id, member.guild.id);
             await ApplyLeavePreference(member.client, member.guild.id, member.id, profile);
         } catch (error) {
-            // the daily privacy cleanup tries again
             console.error("Could not apply the leave preference of a member that left:", SafeError(error));
         }
     },

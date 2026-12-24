@@ -1,16 +1,16 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { EmbedBuilder, MessageFlags, PermissionFlagsBits } from "discord.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { EmbedBuilder, PermissionFlagsBits } from "discord.js";
 import { eq, sql } from "drizzle-orm";
 import { db } from "../../../db/client.js";
 import { userProfileTable } from "../../../db/schema.js";
 import { GetSessions, IsActive } from "../../../features/lfg.js";
-import { IsTicketChannel, IsTicketClosed } from "../../../features/tickets.js";
+import { IsTicketChannel, IsTicketClosed } from "../../../features/tickets/ticket.js";
 import { GetFullServerConfig } from "../../../utils/configManager.js";
 import { COLORS } from "../../../utils/embeds.js";
-import { HasPermission } from "../../../utils/permissions.js";
+import { DiscordTime } from "../../../utils/format.js";
+import { StartStaffCommand } from "../../../utils/subcommands.js";
 import { GetTasks } from "../../../utils/taskStatus.js";
 import { SETTINGS } from "../config/settings.js";
-import { DiscordTime } from "../../../utils/format.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand.setName("status").setDescription("Shows how the bot is doing");
@@ -37,11 +37,8 @@ async function GetDatabasePing(): Promise<string> {
 	}
 }
 
-export default async function command(interaction: ChatInputCommandInteraction) {
-	if (!interaction.guild) return;
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-
-	if (!(await HasPermission(interaction, PermissionFlagsBits.Administrator))) return;
+export default async function command(interaction: GuildCommandInteraction) {
+	if (!(await StartStaffCommand(interaction, PermissionFlagsBits.Administrator))) return;
 
 	const guild = interaction.guild;
 	const client = interaction.client;

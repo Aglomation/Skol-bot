@@ -1,8 +1,5 @@
 import type { ModAction } from "../db/schema.js";
 
-/**
- * Turns the old timeout/banned/banreason/banduration columns into actions, used when moving the old data over
- */
 export function LegacyToActions(
 	old: {
 		timeout?: number | null;

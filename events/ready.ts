@@ -12,7 +12,7 @@ export default {
 		console.log(`Logged in as ${client.user?.tag}!`);
 		await LoadInvites(client);
 		for (const guild of client.guilds.cache.values()) {
-			// not awaited, discord can take a while to get the member search ready
+			// not awaited, discord's member search can take a while to get ready
 			ImportOldInvites(guild).catch((error) => console.warn(`Could not import who invited the members of ${guild.name}:`, SafeError(error)));
 		}
 		await SweepTempChannels(client);

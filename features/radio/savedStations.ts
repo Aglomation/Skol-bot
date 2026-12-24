@@ -1,9 +1,5 @@
 import type { WebSource } from "./catalog.js";
 
-/**
- * Stations from the old radio bot that are on no network API and not on radio-browser.info
- * Checked on 2026-12-05: every one of these answered with audio. A station that stops working is simply removed from here
- */
 const Saved = (country: string, name: string, streamUrl: string, image: string | null = null): WebSource => ({
 	kind: "web",
 	id: `saved:${name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-")}`,
@@ -14,6 +10,7 @@ const Saved = (country: string, name: string, streamUrl: string, image: string |
 	provider: "saved",
 });
 
+// neither the networks' APIs nor radio-browser.info have these, one that stops working can just be removed
 export const SAVED_STATIONS: WebSource[] = [
 	Saved("SE", "102.6 Guldkanalen", "https://stream.dbmedia.se/gk96"),
 	Saved("SE", "Countrykanalen", "http://eu2.fastcast4u.com:3326/;"),

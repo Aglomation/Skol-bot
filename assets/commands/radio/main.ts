@@ -1,5 +1,5 @@
-import type { AutocompleteInteraction, ChatInputCommandInteraction } from "discord.js";
 import { InteractionContextType, SlashCommandBuilder } from "discord.js";
+import { Suggest } from "../../../utils/choices.js";
 import { RunSubcommand } from "../../../utils/subcommands.js";
 import { builder as dokumentarBuilder } from "./dokumentär.js";
 import { builder as nowBuilder } from "./now.js";
@@ -21,16 +21,9 @@ const command: Command = {
 		.addSubcommand(sleepBuilder)
 		.addSubcommand(stopBuilder),
 
-	async autocomplete(interaction: AutocompleteInteraction) {
-		const focused = interaction.options.getFocused(true);
-		if (focused.name === "station") await interaction.respond(await StationChoices(interaction, focused.value));
-		else if (focused.name === "episode") await interaction.respond(await EpisodeChoices(interaction, focused.value));
-		else await interaction.respond([]);
-	},
+	autocomplete: Suggest({ station: StationChoices, episode: EpisodeChoices }),
 
-	async execute(interaction: ChatInputCommandInteraction) {
-		await RunSubcommand(import.meta.url, interaction);
-	},
+	execute: (interaction) => RunSubcommand(import.meta.url, interaction),
 };
 
 export default command;

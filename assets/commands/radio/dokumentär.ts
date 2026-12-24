@@ -1,4 +1,4 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags } from "discord.js";
 import { FindSource } from "../../../features/radio/catalog.js";
 import { GetListener } from "../../../features/radio/listeners.js";
@@ -12,8 +12,7 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 		.addStringOption((option) => option.setName("episode").setDescription("Search by name, 💾 is where you stopped").setAutocomplete(true).setRequired(true))
 		.addBooleanOption((option) => option.setName("from_start").setDescription("Start from the beginning instead of where you stopped"));
 
-export default async function command(interaction: ChatInputCommandInteraction) {
-	if (!interaction.guild) return;
+export default async function command(interaction: GuildCommandInteraction) {
 	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
 	const source = await FindSource(interaction.options.getString("episode", true));
@@ -22,7 +21,6 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		return;
 	}
 
-	// it goes on where you stopped, unless you asked for the start
 	const saved = (await GetListener(interaction.guild.id, interaction.user.id)).progress[source.id] ?? 0;
 	await PlayForMember(interaction, source, interaction.options.getBoolean("from_start") ? 0 : saved);
 }

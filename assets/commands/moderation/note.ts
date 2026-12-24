@@ -1,17 +1,16 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { MessageFlags, PermissionFlagsBits } from "discord.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { PermissionFlagsBits } from "discord.js";
 import { Fail, Ok } from "../../../utils/embeds.js";
-import { SendLog } from "../../../utils/logChannel.js";
+import { LogAction } from "../../../utils/logChannel.js";
 import { AddModAction } from "../../../utils/moderationManager.js";
-import { HasPermission } from "../../../utils/permissions.js";
+import { UserOption } from "../../../utils/options.js";
+import { StartStaffCommand } from "../../../utils/subcommands.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("note")
 		.setDescription("Add a staff note, the user isn't told")
-		.addUserOption((option) =>
-			option.setName("user").setDescription("User to add the note to").setRequired(true),
-		)
+		.addUserOption(UserOption("User to add the note to"))
 		.addStringOption((option) =>
 			option
 				.setName("note")
@@ -20,12 +19,8 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 				.setRequired(true),
 		);
 
-export default async function command(
-	interaction: ChatInputCommandInteraction
-) {
-	if (!interaction.guild) return;
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-	if (!(await HasPermission(interaction, PermissionFlagsBits.ModerateMembers))) return;
+export default async function command(interaction: GuildCommandInteraction) {
+	if (!(await StartStaffCommand(interaction, PermissionFlagsBits.ModerateMembers))) return;
 
 	const user = interaction.options.getUser("user", true);
 	const note = interaction.options.getString("note", true);
@@ -43,5 +38,5 @@ export default async function command(
 
 	await interaction.editReply(Ok(`Note added to **${user.tag}** (case #${caseNumber}).`));
 
-	await SendLog(interaction.client, interaction.guild.id, `${interaction.user.tag} added a note to <@${user.id}>: ${note} (case #${caseNumber})`);
+	await LogAction(interaction, `added a note to <@${user.id}>: ${note} (case #${caseNumber})`);
 }

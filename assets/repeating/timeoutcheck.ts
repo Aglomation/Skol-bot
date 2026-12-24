@@ -1,56 +1,44 @@
-import type { Client } from "discord.js";
+import type { Guild } from "discord.js";
 import { PermissionFlagsBits } from "discord.js";
+import { DAY_MS, HOUR_MS } from "../../utils/duration.js";
+import { SafeError } from "../../utils/errorText.js";
+import { ForEachGuild } from "../../utils/guilds.js";
+import type { ModProfile } from "../../utils/moderationManager.js";
 import { GetActiveMute, GetModProfiles, TimeoutLength } from "../../utils/moderationManager.js";
 
-// discord only allows 28 days at a time, so a longer mute is extended when it has less than this left
-const REFRESH_WHEN_LEFT_MS = 7 * 24 * 60 * 60 * 1000;
-const CHECK_INTERVAL_MS = 60 * 60 * 1000;
+// discord only allows 28 days at a time, so a longer mute is renewed before the timeout runs out
+const REFRESH_WHEN_LEFT_MS = 7 * DAY_MS;
+
+async function RefreshTimeout(guild: Guild, profile: ModProfile): Promise<void> {
+	const mute = GetActiveMute(profile);
+	if (!mute) return;
+
+	const member = await guild.members.fetch(profile.userId).catch(() => null);
+	if (!member) return;
+
+	// no timeout means a moderator took it off in discord, that is not undone here
+	const discordEnds = member.communicationDisabledUntilTimestamp ?? 0;
+	if (discordEnds <= Date.now()) return;
+
+	const muteEnds = mute.action.until ?? Infinity;
+	if (discordEnds >= muteEnds || discordEnds - Date.now() > REFRESH_WHEN_LEFT_MS) return;
+
+	const endsText = Number.isFinite(muteEnds) ? new Date(muteEnds).toISOString() : "never";
+	console.log(`Refreshing the timeout of ${member.user.username} (mute ends: ${endsText})`);
+	await member
+		.timeout(TimeoutLength(mute.action.until), `Refreshing timeout, Expires at: ${endsText}`)
+		.catch((error) => console.error(`Failed to refresh timeout for ${member.user.username}:`, SafeError(error)));
+}
+
+async function RefreshTimeouts(guild: Guild): Promise<void> {
+	if (!guild.members.me?.permissions.has(PermissionFlagsBits.ModerateMembers)) return;
+
+	for (const profile of await GetModProfiles(guild.id, ["mute"])) await RefreshTimeout(guild, profile);
+}
 
 const repeating: Repeating = {
-	data: {
-		immediate: false,
-		repeating: true,
-		time: CHECK_INTERVAL_MS,
-		clockTime: null,
-	},
-
-	async execute(client: Client) {
-		for (const [guildId, guild] of client.guilds.cache) {
-			if (!guild.members.me?.permissions.has(PermissionFlagsBits.ModerateMembers)) continue;
-
-			// only people the bot has a mute for, a timeout someone else gave in discord is never touched
-			const profiles = await GetModProfiles(guildId, ["mute"]);
-
-			for (const profile of profiles) {
-				const mute = GetActiveMute({ moderation: profile.actions });
-				if (!mute) continue;
-
-				// not in the server, the mute is put back when they join (guildMemberAdd)
-				const member = await guild.members.fetch(profile.userId).catch(() => null);
-				if (!member) continue;
-
-				// no timeout right now means a moderator took it off in discord, that is not undone here
-				const discordEnds = member.communicationDisabledUntilTimestamp ?? 0;
-				if (discordEnds <= Date.now()) continue;
-
-				// only longer mutes need this, discords own timeout is enough when it lasts as long as the mute
-				const expiry = mute.action.until ?? Infinity;
-				if (discordEnds >= expiry) continue;
-				if (discordEnds - Date.now() > REFRESH_WHEN_LEFT_MS) continue;
-
-				const endsText = Number.isFinite(expiry) ? new Date(expiry).toISOString() : "never";
-				console.log(`Refreshing the timeout of ${member.user.username} (mute ends: ${endsText})`);
-				await member
-					.timeout(TimeoutLength(mute.action.until), `Refreshing timeout, Expires at: ${endsText}`)
-					.catch((err) => {
-						console.error(
-							`Failed to refresh timeout for ${member.user.username}:`,
-							err,
-						);
-					});
-			}
-		}
-	},
+	data: { time: HOUR_MS },
+	execute: (client) => ForEachGuild(client, RefreshTimeouts),
 };
 
 export default repeating;

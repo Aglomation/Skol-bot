@@ -1,6 +1,6 @@
-import type { AutocompleteInteraction, ChatInputCommandInteraction } from "discord.js";
 import { InteractionContextType, SlashCommandBuilder } from "discord.js";
 
+import { Suggest } from "../../../utils/choices.js";
 import { RunSubcommand } from "../../../utils/subcommands.js";
 
 import { builder as bitrateBuilder } from "./bitrate.js";
@@ -9,7 +9,7 @@ import { builder as kickBuilder } from "./kick.js";
 import { builder as limitBuilder } from "./limit.js";
 import { builder as nameBuilder } from "./name.js";
 import { builder as operatorBuilder } from "./operator.js";
-import { ChannelAutocomplete } from "./shared.js";
+import { ChannelChoices } from "./shared.js";
 import { builder as transferBuilder } from "./transfer.js";
 import { builder as typeBuilder } from "./type.js";
 import { builder as visibilityBuilder } from "./visibility.js";
@@ -32,14 +32,9 @@ const command: Command = {
 		.addSubcommand(visibilityBuilder)
 		.addSubcommand(typeBuilder),
 
-	// the channel option is the only one with autocomplete, in every subcommand
-	async autocomplete(interaction: AutocompleteInteraction) {
-		await ChannelAutocomplete(interaction);
-	},
+	autocomplete: Suggest({ channel: ChannelChoices }),
 
-	async execute(interaction: ChatInputCommandInteraction) {
-		await RunSubcommand(import.meta.url, interaction);
-	},
+	execute: (interaction) => RunSubcommand(import.meta.url, interaction),
 };
 
 export default command;

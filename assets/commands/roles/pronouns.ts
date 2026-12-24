@@ -1,26 +1,14 @@
-import type { ChatInputCommandInteraction, GuildMember, SlashCommandSubcommandBuilder } from "discord.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags } from "discord.js";
-import { BuildStep } from "../../../features/verify/flow.js";
-import { Fail } from "../../../utils/embeds.js";
-import { IsVerified, VERIFY_FIRST_TEXT } from "../../../utils/permissions.js";
+import { BuildStep } from "../../../features/verify/questions.js";
+import { CheckVerified } from "../../../utils/permissions.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("pronouns")
 		.setDescription("Change your pronouns");
 
-export default async function command(
-	interaction: ChatInputCommandInteraction,
-) {
-	if (!interaction.guild) return;
+export default async function command(interaction: GuildCommandInteraction) {
 	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-
-	// only verified members, the others use the verify button
-	const member = interaction.member as GuildMember;
-	if (!(await IsVerified(member))) {
-		await interaction.editReply(Fail(VERIFY_FIRST_TEXT));
-		return;
-	}
-
-	await interaction.editReply(BuildStep("pronouns", [], "roles", true));
+	if (await CheckVerified(interaction)) await interaction.editReply(BuildStep("pronouns", [], "roles"));
 }

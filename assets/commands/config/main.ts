@@ -1,4 +1,3 @@
-import type { ChatInputCommandInteraction } from "discord.js";
 import { InteractionContextType, PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
 
 import { RunSubcommand } from "../../../utils/subcommands.js";
@@ -18,9 +17,7 @@ const command: Command = {
 		.addSubcommand(clearBuilder)
 		.addSubcommand(viewBuilder),
 
-	async execute(interaction: ChatInputCommandInteraction) {
-		await RunSubcommand(import.meta.url, interaction);
-	},
+	execute: (interaction) => RunSubcommand(import.meta.url, interaction),
 };
 
 export default command;

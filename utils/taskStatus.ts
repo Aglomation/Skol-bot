@@ -1,4 +1,4 @@
-export type TaskStatus = {
+type TaskStatus = {
 	lastRun: number | null;
 	lastError: string | null;
 	lastErrorAt: number | null;

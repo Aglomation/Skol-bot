@@ -1,20 +1,26 @@
-import type { ChatInputCommandInteraction, GuildMember, TextChannel } from "discord.js";
-import { GetTicketForMember } from "../../../features/tickets.js";
-import { Fail } from "../../../utils/embeds.js";
+import type { TextChannel } from "discord.js";
+import { MessageFlags } from "discord.js";
+import { ChangeClaim } from "../../../features/tickets/claim.js";
+import type { TicketRules } from "../../../features/tickets/ticket.js";
+import { GetTicketForMember } from "../../../features/tickets/ticket.js";
+import { Fail, OkUnless } from "../../../utils/embeds.js";
 
-/**
- * The ticket the command was used in, replies with why if they can't manage it
- * Needs a deferred reply
- * @param staffOnly The owner of the ticket isn't enough
- * @param allowClosed It also works in a closed ticket
- */
-export async function GetTicket(interaction: ChatInputCommandInteraction, staffOnly = false, allowClosed = false): Promise<TextChannel | null> {
-	if (!interaction.guild) return null;
+export async function StartTicketCommand(interaction: GuildCommandInteraction, rules?: TicketRules): Promise<TextChannel | null> {
+	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-	const ticket = await GetTicketForMember(interaction.guild, interaction.channelId, interaction.member as GuildMember, staffOnly, allowClosed);
-	if (typeof ticket === "string") {
-		await interaction.editReply(Fail(ticket));
-		return null;
-	}
-	return ticket;
+	const ticket = await GetTicketForMember(interaction.member, interaction.channelId, rules);
+	if (typeof ticket !== "string") return ticket;
+
+	await interaction.editReply(Fail(ticket));
+	return null;
 }
+
+export const ClaimCommand =
+	(claiming: boolean, done: string) =>
+	async (interaction: GuildCommandInteraction): Promise<void> => {
+		const ticket = await StartTicketCommand(interaction, { staffOnly: true });
+		if (!ticket) return;
+
+		const problem = await ChangeClaim(ticket, interaction.member, claiming);
+		await interaction.editReply(OkUnless(problem, done));
+	};

@@ -4,9 +4,8 @@ import { GetServerConfig } from "../utils/configManager.js";
 import { COLORS } from "../utils/embeds.js";
 import { Cut, DiscordTime, JoinWithAnd, MessageLink, Plural } from "../utils/format.js";
 import { QuoteMessage, SendToChannel } from "../utils/logChannel.js";
+import { SeenByAllReaders } from "../utils/permissions.js";
 import type { UsedInvite } from "./invites.js";
-
-// Events for the server log channel, the few marked important go to the mod log
 
 const FIELD_LENGTH = 1024;
 const DESCRIPTION_LENGTH = 4000;
@@ -15,7 +14,6 @@ const VALUE_LENGTH = 100;
 type ServerEvent = {
 	title: string;
 	color: number;
-	/** Who it is about, shown with their avatar and id */
 	user?: User;
 	text?: string;
 	fields?: APIEmbedField[];
@@ -96,7 +94,6 @@ export async function LogMemberChanges(before: GuildMember | PartialGuildMember,
 	await log({ title: "Roles changed", text: lines.join("\n") });
 }
 
-/** Avatar, username and display name changes, these are the same in every server so each one the user is in gets it */
 export async function LogUserChanges(before: User | PartialUser, after: User): Promise<void> {
 	if (before.partial || after.bot) return;
 
@@ -112,24 +109,33 @@ export async function LogUserChanges(before: User | PartialUser, after: User): P
 	}
 }
 
-/** Discord doesn't send the old text of a message the bot hasn't seen, those are skipped */
+const HIDDEN_TEXT = "-# Content not shown, not everyone who reads this log can see that channel.";
+
+async function CanShowContent(client: Client, guildId: string, channelId: string): Promise<boolean> {
+	const logId = await GetServerConfig(guildId, "serverLogChannel");
+	const log = logId ? client.channels.cache.get(logId) : null;
+	const source = client.channels.cache.get(channelId);
+	return !!log && !!source && !log.isDMBased() && !source.isDMBased() && SeenByAllReaders(source, log);
+}
+
 const IsFromPerson = (message: Message | PartialMessage): message is Message => !message.partial && !message.author.bot && !message.webhookId;
 
 export async function LogDeleted(message: Message | PartialMessage): Promise<void> {
 	if (!message.guildId || !IsFromPerson(message)) return;
+	const shown = await CanShowContent(message.client, message.guildId, message.channelId);
 
 	await LogServerEvent(message.client, message.guildId, {
 		title: "Message deleted",
 		color: COLORS.error,
 		user: message.author,
-		text: `<@${message.author.id}> in <#${message.channelId}>\n${QuoteMessage(message)}`,
+		text: `<@${message.author.id}> in <#${message.channelId}>\n${shown ? QuoteMessage(message) : HIDDEN_TEXT}`,
 	});
 }
 
-/** Many messages at once (a purge or a ban) get one entry with a text file */
 export async function LogBulkDeleted(messages: (Message | PartialMessage)[]): Promise<void> {
 	const [first] = messages;
 	if (!first?.guildId) return;
+	const shown = await CanShowContent(first.client, first.guildId, first.channelId);
 
 	const lines = messages
 		.filter(IsFromPerson)
@@ -142,20 +148,21 @@ export async function LogBulkDeleted(messages: (Message | PartialMessage)[]): Pr
 	await LogServerEvent(first.client, first.guildId, {
 		title: "Messages deleted",
 		color: COLORS.error,
-		text: `${Plural(messages.length, "message")} in <#${first.channelId}>`,
-		files: lines.length > 0 ? [new AttachmentBuilder(Buffer.from(lines.join("\n")), { name: "deleted.txt" })] : [],
+		text: `${Plural(messages.length, "message")} in <#${first.channelId}>${shown ? "" : `\n${HIDDEN_TEXT}`}`,
+		files: shown && lines.length > 0 ? [new AttachmentBuilder(Buffer.from(lines.join("\n")), { name: "deleted.txt" })] : [],
 	});
 }
 
 export async function LogEdited(before: Message | PartialMessage, after: Message): Promise<void> {
 	if (!after.guildId || before.partial || !IsFromPerson(after)) return;
+	const shown = await CanShowContent(after.client, after.guildId, after.channelId);
 
 	await LogServerEvent(after.client, after.guildId, {
 		title: "Message edited",
 		color: COLORS.info,
 		user: after.author,
-		text: `<@${after.author.id}> in <#${after.channelId}> · [Jump](${after.url})`,
-		fields: BeforeAndAfter(before.content, after.content),
+		text: `<@${after.author.id}> in <#${after.channelId}> · [Jump](${after.url})${shown ? "" : `\n${HIDDEN_TEXT}`}`,
+		fields: shown ? BeforeAndAfter(before.content, after.content) : undefined,
 	});
 }
 
@@ -163,7 +170,7 @@ export async function LogVoice(before: VoiceState, after: VoiceState): Promise<v
 	const member = after.member ?? before.member;
 	if (!member || member.user.bot || before.channelId === after.channelId) return;
 
-	// names, a temporary channel is gone by the time someone reads this
+	// not mentions, a temporary channel is gone by the time someone reads this
 	const from = before.channel && `**${before.channel.name}**`;
 	const to = after.channel && `**${after.channel.name}**`;
 	const [title, color, what] =
@@ -174,7 +181,6 @@ export async function LogVoice(before: VoiceState, after: VoiceState): Promise<v
 	await LogServerEvent(member.client, member.guild.id, { title, color, user: member.user, text: `<@${member.id}> ${what}` });
 }
 
-/** The audit log actions that get an entry, the rest is logged elsewhere or noise */
 const AUDIT_TITLES: Partial<Record<AuditLogEvent, string>> = {
 	[AuditLogEvent.GuildUpdate]: "Server settings changed",
 	[AuditLogEvent.ChannelCreate]: "Channel created",
@@ -241,7 +247,6 @@ function PermissionChange(key: string, before: unknown, after: unknown): string[
 	return [added.length > 0 ? `${name} now: ${added.join(", ")}` : "", removed.length > 0 ? `No longer ${name.toLowerCase()}: ${removed.join(", ")}` : ""].filter(Boolean);
 }
 
-/** "name: old → new" for every change that says something, moving things up and down a list doesn't */
 function ChangeLines(entry: GuildAuditLogsEntry): string[] {
 	// nicknames and timeouts are logged from the member itself
 	const wanted = entry.action === AuditLogEvent.MemberUpdate ? ["mute", "deaf"] : null;
@@ -253,7 +258,6 @@ function ChangeLines(entry: GuildAuditLogsEntry): string[] {
 	});
 }
 
-/** What the action was done to, and the details discord puts beside it */
 function AuditSubject(entry: GuildAuditLogsEntry, guild: Guild): string {
 	const extra = (entry.extra ?? {}) as { id?: string; channel?: { id: string }; messageId?: string; count?: number; days?: number; removed?: number };
 	if (entry.action === AuditLogEvent.MemberPrune) return `${extra.removed} members, inactive for ${extra.days} days`;
@@ -269,12 +273,10 @@ function AuditSubject(entry: GuildAuditLogsEntry, guild: Guild): string {
 	const subject = [prefix && entry.targetId ? `<${prefix}${entry.targetId}>` : "", name ? `**${name}**` : ""].filter(Boolean).join(" ");
 
 	if (extra.channel && extra.messageId) return `${subject}'s [message](${MessageLink(guild.id, extra.channel.id, extra.messageId)}) in <#${extra.channel.id}>`;
-	// permissions are for a role or a member
 	if (extra.id) return `${subject} for ${guild.roles.cache.has(extra.id) ? `<@&${extra.id}>` : `<@${extra.id}>`}`;
 	return subject;
 }
 
-/** Who changed what in the server, the bot's own actions are logged by what did them */
 export async function LogAuditEntry(entry: GuildAuditLogsEntry, guild: Guild): Promise<void> {
 	const title = AUDIT_TITLES[entry.action];
 	if (!title || entry.executorId === guild.client.user.id) return;

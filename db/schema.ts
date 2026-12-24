@@ -1,23 +1,21 @@
 import { bigint, boolean, integer, jsonb, pgTable, unique, varchar } from "drizzle-orm/pg-core";
 
-// Everything the moderators do to a user gets saved as one of these in user_profiles.moderation
-// The case number is just the position in the list (#1 is the first one), entries are never deleted so the numbers stay the same
 export type ModActionType = "warn" | "mute" | "unmute" | "kick" | "softban" | "unban" | "note";
 
 export type ModAction = {
 	type: ModActionType;
-	at: number; // when it happened
-	by: string | null; // discord id of the moderator, null if it was done by the system
+	at: number;
+	by: string | null; // null if it was the system or nobody knows
 	reason: string;
-	until?: number | null; // only mute and softban, when it ends. null = never
-	dm?: boolean; // only saved if the dm failed (false)
-	voided?: { by: string; at: number; reason: string }; // set if a mod voided the case
+	until?: number | null; // only mute and softban, null is forever
+	dm?: boolean; // only saved if it failed (false)
+	voided?: { by: string; at: number; reason: string };
 };
 
-// What happens to the data of a member when they leave, saved in user_profiles.privacyOption
+// what happens to a member's data when they leave
 export const PRIVACY_PREFERENCE = {
 	KEEP_ALL: 1,
-	DELETE_OPTIONAL: 2, // Default
+	DELETE_OPTIONAL: 2,
 	DELETE_ALL: 3,
 } as const;
 
@@ -55,9 +53,10 @@ export const userProfileTable = pgTable("user_profiles", {
 	serverId: varchar("server_id", { length: 255 }).notNull(),
 	verifycode: varchar("verifycode", { length: 5 }).unique(),
 	email: varchar("email", { length: 255 }).unique(),
+	// the case number is the position in the list, so entries are never deleted
 	moderation: jsonb("moderation").$type<ModAction[]>().notNull().default([]),
 	birthday: bigint({ mode: "number" }),
-	privacyOption: bigint({ mode: "number" }).notNull().default(2),
+	privacyOption: bigint({ mode: "number" }).notNull().default(PRIVACY_PREFERENCE.DELETE_OPTIONAL),
 }, (t) => [
 	unique().on(t.discordId, t.serverId)
 ]);

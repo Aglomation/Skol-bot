@@ -1,8 +1,8 @@
-import type { AutocompleteInteraction, ChatInputCommandInteraction } from "discord.js";
 import { InteractionContextType, SlashCommandBuilder } from "discord.js";
-import { GetReminderChoices } from "../../../features/reminders.js";
-import { builder as atBuilder } from "./at.js";
+import { Reminders } from "../../../features/reminders.js";
+import { Suggest } from "../../../utils/choices.js";
 import { RunSubcommand } from "../../../utils/subcommands.js";
+import { builder as atBuilder } from "./at.js";
 import { builder as deleteBuilder } from "./delete.js";
 import { builder as listBuilder } from "./list.js";
 import { builder as meBuilder } from "./me.js";
@@ -17,20 +17,9 @@ const command: Command = {
 		.addSubcommand(listBuilder)
 		.addSubcommand(deleteBuilder),
 
-	// the reminder option of delete is picked from your own reminders
-	async autocomplete(interaction: AutocompleteInteraction) {
-		const focused = interaction.options.getFocused(true);
-		if (focused.name !== "reminder" || !interaction.guildId) {
-			await interaction.respond([]);
-			return;
-		}
+	autocomplete: Suggest({ reminder: (typed, { guildId, user }) => Reminders.Choices(guildId, user.id, typed) }),
 
-		await interaction.respond(await GetReminderChoices(interaction.guildId, interaction.user.id, focused.value));
-	},
-
-	async execute(interaction: ChatInputCommandInteraction) {
-		await RunSubcommand(import.meta.url, interaction);
-	},
+	execute: (interaction) => RunSubcommand(import.meta.url, interaction),
 };
 
 export default command;

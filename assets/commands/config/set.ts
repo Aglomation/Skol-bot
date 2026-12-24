@@ -1,10 +1,10 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { EmbedBuilder, MessageFlags, PermissionFlagsBits } from "discord.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { EmbedBuilder, PermissionFlagsBits } from "discord.js";
 import type { ServerSettings } from "../../../utils/configManager.js";
 import { GetFullServerConfig, UpdateServerConfig } from "../../../utils/configManager.js";
 import { COLORS, Warn } from "../../../utils/embeds.js";
-import { HasPermission } from "../../../utils/permissions.js";
-import type { SettingKey } from "./settings.js";
+import { StartStaffCommand } from "../../../utils/subcommands.js";
+import type { Setting, SettingKey } from "./settings.js";
 import { Mention, SETTINGS, TEXT_CHANNELS } from "./settings.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) => {
@@ -44,38 +44,26 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) => {
 	return subcommand;
 };
 
-export default async function command(
-	interaction: ChatInputCommandInteraction,
-) {
-	if (!interaction.guild) return;
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+function Picked({ options }: GuildCommandInteraction, { type, name }: Setting): string | number | boolean | null {
+	if (type === "boolean") return options.getBoolean(name);
+	if (type === "number") return options.getInteger(name);
+	return (type === "role" ? options.getRole(name) : options.getChannel(name))?.id ?? null;
+}
 
-	if (!(await HasPermission(interaction, PermissionFlagsBits.Administrator))) return;
+export default async function command(interaction: GuildCommandInteraction) {
+	if (!(await StartStaffCommand(interaction, PermissionFlagsBits.Administrator))) return;
 
-	// only the options that were filled in get changed
 	const changes: Partial<Record<SettingKey, string | number | boolean>> = {};
 	for (const setting of SETTINGS) {
-		if (setting.type === "boolean") {
-			const enabled = interaction.options.getBoolean(setting.name);
-			if (enabled !== null) changes[setting.key] = enabled;
-			continue;
-		}
-		if (setting.type === "number") {
-			const number = interaction.options.getInteger(setting.name);
-			if (number !== null) changes[setting.key] = number;
-			continue;
-		}
-		const value = setting.type === "role"
-			? interaction.options.getRole(setting.name)
-			: interaction.options.getChannel(setting.name);
-		if (!value) continue;
-		// @everyone is everyone, and a bot's own role can't be given to people
-		// (only for roles, an old server's first channel can have the same id as the server)
-		if (setting.type === "role" && (value.id === interaction.guild.id || ("managed" in value && value.managed))) {
-			await interaction.editReply(Warn(`**${setting.label}** can't be ${value.id === interaction.guild.id ? "@everyone" : "a role that belongs to a bot or integration"}, pick another role.`));
+		const value = Picked(interaction, setting);
+		if (value === null) continue;
+
+		const role = setting.type === "role" ? interaction.options.getRole(setting.name) : null;
+		if (role?.managed || role?.id === interaction.guild.id) {
+			await interaction.editReply(Warn(`**${setting.label}** can't be ${role.managed ? "a role that belongs to a bot or integration" : "@everyone"}, pick another role.`));
 			return;
 		}
-		changes[setting.key] = value.id;
+		changes[setting.key] = value;
 	}
 
 	if (Object.keys(changes).length === 0) {
@@ -85,7 +73,7 @@ export default async function command(
 
 	await UpdateServerConfig(interaction.guild.id, changes as ServerSettings);
 
-	// get it again from the database so we only say saved if it actually saved
+	// true skips the cache, so this is what really got saved
 	const saved = await GetFullServerConfig(interaction.guild.id, true);
 
 	const lines: string[] = [];

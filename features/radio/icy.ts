@@ -1,11 +1,8 @@
-import { pipeline, Readable, Transform, type TransformCallback } from "node:stream";
-import { USER_AGENT } from "../../utils/format.js";
+import type { TransformCallback } from "node:stream";
+import { pipeline, Readable, Transform } from "node:stream";
+import { USER_AGENT } from "../../utils/http.js";
 
-/**
- * Takes the song titles out of a web radio stream
- * Asked for with "Icy-MetaData: 1", the server puts a small text block ("StreamTitle='Artist - Song';") after every
- * metaint bytes of audio. The blocks are removed so only the audio goes on to ffmpeg
- */
+// the server puts a text block ("StreamTitle='Artist - Song';") after every metaInterval bytes of audio
 class IcyStripper extends Transform {
 	private audioLeft: number;
 	private metaLeft = -1;
@@ -29,7 +26,7 @@ class IcyStripper extends Transform {
 				offset += take;
 				this.audioLeft -= take;
 			} else if (this.metaLeft === -1) {
-				// one byte says how long the block is, in 16 byte steps (0 is no block this time)
+				// one byte says how long the block is in steps of 16, 0 is no block this time
 				this.metaLeft = chunk[offset] * 16;
 				offset++;
 				this.meta = [];
@@ -55,7 +52,7 @@ class IcyStripper extends Transform {
 	}
 
 	private ReadMeta(block: Buffer): void {
-		// most stations send utf-8, older ones latin-1, which shows up as broken characters when read as utf-8
+		// older stations send latin-1, which has broken characters when read as utf-8
 		const utf8 = block.toString("utf8");
 		const text = utf8.includes("�") ? block.toString("latin1") : utf8;
 		const title = /StreamTitle='(.*?)';/s.exec(text)?.[1]?.replace(/\0/g, "").trim();
@@ -63,16 +60,11 @@ class IcyStripper extends Transform {
 	}
 }
 
-/** The station answered with an error or not at all (it is down), so there is nothing to fall back to */
 export class StationError extends Error {}
 
 const ANSWER_TIMEOUT_MS = 15 * 1000;
 
-/**
- * A station that is down often sends a web page instead, ffmpeg can't play that
- * When SR has a disruption, every stream of theirs is sent on to their backup page sverigesradio.se/reserv
- */
-export function CheckIsAudio(response: Pick<Response, "url" | "headers" | "body">): void {
+function CheckIsAudio(response: Pick<Response, "url" | "headers" | "body">): void {
 	if (/sverigesradio\.se\/reserv/i.test(response.url)) {
 		response.body?.cancel().catch(() => null);
 		throw new StationError("Sveriges Radio has a disruption right now");
@@ -83,12 +75,8 @@ export function CheckIsAudio(response: Pick<Response, "url" | "headers" | "body"
 	}
 }
 
-/**
- * Opens a web radio stream
- * @returns The audio without the title blocks, onTitle is called every time the song changes
- */
 export async function OpenIcyStream(url: string, signal: AbortSignal, onTitle: (title: string) => void): Promise<Readable> {
-	// a station that never answers would leave the radio waiting forever, the timer only covers the answer and not the audio after it
+	// the timer is only for the answer, AbortSignal.timeout would cut off the audio after it too
 	const noAnswer = new AbortController();
 	const timer = setTimeout(() => noAnswer.abort(), ANSWER_TIMEOUT_MS);
 	let response: Response;
@@ -114,7 +102,7 @@ export async function OpenIcyStream(url: string, signal: AbortSignal, onTitle: (
 		onTitle(title);
 	});
 
-	// pipeline passes an error of the download on, so the player sees that the stream broke
+	// unlike pipe(), pipeline passes an error of the download on to the player
 	pipeline(audio, stripper, () => null);
 	return stripper;
 }

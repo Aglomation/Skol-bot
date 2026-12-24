@@ -1,26 +1,23 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { EmbedBuilder, MessageFlags, OverwriteType } from "discord.js";
-import { GetTicketClaimer, GetTicketOwner, IsTicketClosed } from "../../../features/tickets.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { EmbedBuilder, OverwriteType } from "discord.js";
+import { GetTicketClaimer } from "../../../features/tickets/claim.js";
+import { GetTicketOwner, IsTicketClosed } from "../../../features/tickets/ticket.js";
 import { COLORS } from "../../../utils/embeds.js";
-import { GetTicket } from "./shared.js";
 import { DiscordTime } from "../../../utils/format.js";
+import { StartTicketCommand } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("info")
 		.setDescription("Show who owns this ticket, who is helping and who was added");
 
-export default async function command(interaction: ChatInputCommandInteraction) {
-	if (!interaction.guild) return;
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-
-	const ticket = await GetTicket(interaction, false, true);
+export default async function command(interaction: GuildCommandInteraction) {
+	const ticket = await StartTicketCommand(interaction, { allowClosed: true });
 	if (!ticket) return;
 
 	const ownerId = GetTicketOwner(ticket);
 	const claimerId = await GetTicketClaimer(ticket);
 
-	// the people that were added with /ticket add, the staff get in through their roles
 	const added = ticket.permissionOverwrites.cache
 		.filter((overwrite) => overwrite.type === OverwriteType.Member && overwrite.id !== ownerId && overwrite.id !== interaction.client.user.id)
 		.map((overwrite) => `<@${overwrite.id}>`);

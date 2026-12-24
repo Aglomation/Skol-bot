@@ -1,9 +1,10 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { MessageFlags } from "discord.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { PermissionFlagsBits } from "discord.js";
 import { AddBreak, CityName, MAX_BREAK_NAME_LENGTH } from "../../../../features/breaks.js";
 import { CITIES } from "../../../../features/verify/options.js";
 import { Fail, Ok } from "../../../../utils/embeds.js";
-import { SendLog } from "../../../../utils/logChannel.js";
+import { LogAction } from "../../../../utils/logChannel.js";
+import { StartStaffCommand } from "../../../../utils/subcommands.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -19,9 +20,8 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 				.addChoices(CITIES.map((city) => ({ name: city.label, value: city.key }))),
 		);
 
-export default async function command(interaction: ChatInputCommandInteraction) {
-	if (!interaction.guild) return;
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+export default async function command(interaction: GuildCommandInteraction) {
+	if (!(await StartStaffCommand(interaction, PermissionFlagsBits.Administrator))) return;
 
 	const schoolBreak = await AddBreak(
 		interaction.guild.id,
@@ -37,5 +37,5 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 
 	const where = `${schoolBreak.start} to ${schoolBreak.end}, ${CityName(schoolBreak.city)}`;
 	await interaction.editReply(Ok(`Added **${schoolBreak.name}** (${where}) to \`/lov\`.`));
-	await SendLog(interaction.client, interaction.guild.id, `<@${interaction.user.id}> added the break **${schoolBreak.name}** (${where}).`);
+	await LogAction(interaction, `added the break **${schoolBreak.name}** (${where}).`);
 }

@@ -1,15 +1,13 @@
-import type { Role } from "discord.js";
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionFlagsBits } from "discord.js";
+import type { ActionRowBuilder, Role } from "discord.js";
+import { ButtonBuilder, ButtonStyle, PermissionFlagsBits } from "discord.js";
+import { ButtonRows } from "../utils/components.js";
 import { GetFullServerConfig } from "../utils/configManager.js";
 import { Cut } from "../utils/format.js";
-
-// A message with a button per role, everything is in the button ids so nothing has to be saved
 
 export const ROLE_BUTTON_ID = "rolepick";
 const ONE_ONLY = "one";
 export const MAX_PANEL_ROLES = 25;
 
-// a role with any of these must never be something people give themselves
 const STAFF_PERMISSIONS = [
 	PermissionFlagsBits.Administrator,
 	PermissionFlagsBits.ManageGuild,
@@ -31,8 +29,7 @@ const STAFF_PERMISSIONS = [
 	PermissionFlagsBits.ViewAuditLog,
 ];
 
-/** @returns why people can't pick the role themselves, null if they can */
-export async function SelfRoleProblem(role: Role): Promise<string | null> {
+export async function SelfRoleProblem(role: Role): Promise<Problem | null> {
 	if (role.id === role.guild.id) return "is everyone already";
 	if (role.managed) return "belongs to a bot or integration";
 	if (role.permissions.any(STAFF_PERMISSIONS)) return "has staff permissions";
@@ -45,19 +42,19 @@ export async function SelfRoleProblem(role: Role): Promise<string | null> {
 	return null;
 }
 
-export function RolePanelRows(roles: Role[], oneOnly: boolean): ActionRowBuilder<ButtonBuilder>[] {
-	const buttons = roles.map((role) => {
+export type PanelRole = { role: Role; emoji?: string };
+
+export function RolePanelRows(roles: PanelRole[], oneOnly: boolean): ActionRowBuilder<ButtonBuilder>[] {
+	const buttons = roles.map(({ role, emoji = role.unicodeEmoji }) => {
 		const button = new ButtonBuilder()
 			.setCustomId([ROLE_BUTTON_ID, role.id, ...(oneOnly ? [ONE_ONLY] : [])].join(":"))
 			.setLabel(Cut(role.name, 80))
 			.setStyle(ButtonStyle.Secondary);
-		if (role.unicodeEmoji) button.setEmoji(role.unicodeEmoji);
+		if (emoji) button.setEmoji(emoji);
 		return button;
 	});
 
-	return Array.from({ length: Math.ceil(buttons.length / 5) }, (_, row) =>
-		new ActionRowBuilder<ButtonBuilder>().addComponents(buttons.slice(row * 5, row * 5 + 5)),
-	);
+	return ButtonRows(buttons);
 }
 
 export function ReadRoleButton(customId: string): { roleId: string; oneOnly: boolean } | null {

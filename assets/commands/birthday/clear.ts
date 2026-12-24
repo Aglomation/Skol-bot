@@ -1,7 +1,7 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags } from "discord.js";
-import { GetProfile, PROFILE_FAILED, UpdateProfile } from "../../../utils/profileManager.js";
 import { Fail, Ok, Warn } from "../../../utils/embeds.js";
+import { GetProfile, PROFILE_FAILED, UpdateProfile } from "../../../utils/profileManager.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -11,10 +11,7 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 			"sv-SE": "Tar bort din födelsedag",
 		});
 
-export default async function clear(
-	interaction: ChatInputCommandInteraction,
-) {
-	if (!interaction.guild) return;
+export default async function clear(interaction: GuildCommandInteraction) {
 	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
 	const profile = await GetProfile(interaction.user.id, interaction.guild.id);

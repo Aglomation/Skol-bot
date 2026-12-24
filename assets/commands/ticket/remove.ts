@@ -1,21 +1,18 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { MessageFlags } from "discord.js";
-import { GetTicketOwner } from "../../../features/tickets.js";
-import { Fail, Notice, Ok, Warn } from "../../../utils/embeds.js";
-import { ExplainError } from "../../../utils/errorText.js";
-import { GetTicket } from "./shared.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { GetTicketOwner } from "../../../features/tickets/ticket.js";
+import { Fail, Notice, OkUnless, Warn } from "../../../utils/embeds.js";
+import { Attempt } from "../../../utils/errorText.js";
+import { UserOption } from "../../../utils/options.js";
+import { StartTicketCommand } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("remove")
 		.setDescription("Remove someone you added to this ticket")
-		.addUserOption((option) => option.setName("user").setDescription("The person to remove").setRequired(true));
+		.addUserOption(UserOption("The person to remove"));
 
-export default async function command(interaction: ChatInputCommandInteraction) {
-	if (!interaction.guild) return;
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-
-	const ticket = await GetTicket(interaction);
+export default async function command(interaction: GuildCommandInteraction) {
+	const ticket = await StartTicketCommand(interaction);
 	if (!ticket) return;
 
 	const user = interaction.options.getUser("user", true);
@@ -30,17 +27,8 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		return;
 	}
 
-	try {
-		await overwrite.delete();
-	} catch (error) {
-		console.error("Could not remove someone from a ticket:", error);
-		await interaction.editReply(Fail(`Couldn't remove them: ${ExplainError(error)}`));
-		return;
-	}
-
-	await interaction.editReply(Ok(`Removed <@${user.id}>.`));
-	await ticket.send({
-		embeds: [Notice("info", `<@${user.id}> was removed by <@${interaction.user.id}>`)],
-		allowedMentions: { parse: [] },
-	}).catch(() => null);
+	const problem = await Attempt("remove them from the ticket", overwrite.delete());
+	await interaction.editReply(OkUnless(problem, `Removed <@${user.id}>.`));
+	if (problem) return;
+	await ticket.send({ embeds: [Notice("info", `<@${user.id}> was removed by <@${interaction.user.id}>`)] }).catch(() => null);
 }

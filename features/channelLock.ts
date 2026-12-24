@@ -1,37 +1,36 @@
 import type { Client, NewsChannel, TextChannel, User } from "discord.js";
-import { ChannelType, EmbedBuilder, OverwriteType, PermissionFlagsBits } from "discord.js";
+import { EmbedBuilder, OverwriteType } from "discord.js";
+import { OneAtATime } from "../utils/async.js";
+import { IsTextChannel } from "../utils/channels.js";
 import { COLORS } from "../utils/embeds.js";
-import { ExplainError } from "../utils/errorText.js";
+import { Attempt, CouldNot } from "../utils/errorText.js";
 import { CreateJsonStore } from "../utils/jsonStore.js";
 import { SendLog } from "../utils/logChannel.js";
+import { GetStaffRoleIds, IsStaff } from "../utils/permissions.js";
 
-// /mod lock and /mod unlock, and the timer that opens a lock with a duration again
-
-// what a lock takes away, and what unlock gives back
 const LOCK_PERMISSIONS = ["SendMessages", "SendMessagesInThreads", "CreatePublicThreads", "CreatePrivateThreads", "AddReactions"] as const;
 type LockPermission = (typeof LOCK_PERMISSIONS)[number];
 
-// true is allowed, false is denied, null is neither (it follows the server roles)
 type SavedOverwrite = { id: string; type: OverwriteType; existed: boolean; before: Record<LockPermission, boolean | null> };
 type ChannelLock = {
 	guildId: string;
 	lockedBy: string;
 	lockedAt: number;
 	overwrites: SavedOverwrite[];
-	/** When it opens by itself, null or missing if only /mod unlock opens it */
 	until?: number | null;
-	/** Set when opening it by itself failed, so the log only hears about it once */
 	unlockFailed?: boolean;
 };
 
-// the overwrites from before the lock are saved, so unlock puts back exactly what was there (also after a restart)
 const lockStore = CreateJsonStore<Record<string, ChannelLock>>("./cache/channelLocks.json", () => ({}));
 
-export type LockableChannel = TextChannel | NewsChannel;
+type LockableChannel = TextChannel | NewsChannel;
 
-export const UNLOCKED_COLOR = COLORS.success;
+const ALREADY_LOCKED = "That channel is already locked. `/mod unlock` opens it first.";
+const LockAlone = OneAtATime();
 
-export async function IsLocked(channelId: string): Promise<boolean> {
+const UNLOCKED_COLOR = COLORS.success;
+
+async function IsLocked(channelId: string): Promise<boolean> {
 	return channelId in (await lockStore.Get());
 }
 
@@ -48,15 +47,33 @@ function SaveOverwrite(channel: LockableChannel, id: string, type: OverwriteType
 	return { id, type, existed: !!overwrite, before };
 }
 
-const AllowsWriting = (channel: LockableChannel, id: string) => {
-	const overwrite = channel.permissionOverwrites.cache.get(id);
-	return !!overwrite && LOCK_PERMISSIONS.some((permission) => overwrite.allow.has(permission));
-};
+type Change = { id: string; type: OverwriteType; values: Record<string, boolean> };
 
-/**
- * Puts the saved overwrites back, one that didn't exist before is removed if the lock was all it held
- * One that fails doesn't stop the rest, the first error is thrown at the end
- */
+const SetAll = (ids: string[], type: OverwriteType, allowed: boolean): Change[] =>
+	ids.map((id) => ({ id, type, values: Object.fromEntries(LOCK_PERMISSIONS.map((permission) => [permission, allowed])) }));
+
+async function LockChanges({ guild, client, permissionOverwrites }: LockableChannel): Promise<Change[]> {
+	const staffRoleIds = await GetStaffRoleIds(guild);
+	const botId = guild.members.me?.id ?? client.user.id;
+	// denying @everyone doesn't stop these, their own overwrite wins
+	const writers = [...permissionOverwrites.cache.filter(({ allow }) => LOCK_PERMISSIONS.some((permission) => allow.has(permission))).values()];
+
+	const roleIds = writers.filter(({ id, type }) => type === OverwriteType.Role && !staffRoleIds.includes(id)).map(({ id }) => id);
+	const memberIds: string[] = [];
+	for (const { id } of writers.filter(({ id, type }) => type === OverwriteType.Member && id !== botId)) {
+		const member = await guild.members.fetch(id).catch(() => null);
+		if (!member || !(await IsStaff(member))) memberIds.push(id);
+	}
+
+	return [
+		...SetAll(staffRoleIds, OverwriteType.Role, true),
+		// so it can still say that the channel is unlocked
+		...SetAll([botId], OverwriteType.Member, true),
+		...SetAll([...new Set([guild.roles.everyone.id, ...roleIds])], OverwriteType.Role, false),
+		...SetAll(memberIds, OverwriteType.Member, false),
+	];
+}
+
 async function RestoreOverwrites(channel: LockableChannel, saved: SavedOverwrite[], reason: string): Promise<void> {
 	let firstError: unknown = null;
 
@@ -76,96 +93,40 @@ async function RestoreOverwrites(channel: LockableChannel, saved: SavedOverwrite
 	if (firstError) throw firstError;
 }
 
-const locking = new Set<string>();
-
-/**
- * Stops everyone except the staff from writing in the channel
- * @everyone and every non-staff role that was allowed to write get denied, the staff roles and the bot get allowed
- * @param until When it opens by itself, null for only /mod unlock
- * @returns Why it couldn't be locked, null if it was
- */
-export async function LockChannel(channel: LockableChannel, lockedBy: User, staffRoleIds: string[], until: number | null = null): Promise<string | null> {
-	// two locks at once would save the locked state as "before", and unlock would put the lock back
-	if (locking.has(channel.id) || (await IsLocked(channel.id))) return "That channel is already locked. `/mod unlock` opens it first.";
-	locking.add(channel.id);
-	try {
-		return await Lock(channel, lockedBy, staffRoleIds, until);
-	} finally {
-		locking.delete(channel.id);
-	}
+export async function LockChannel(channel: LockableChannel, lockedBy: User, until: number | null): Promise<Problem | null> {
+	// two locks at once would save the locked state as "before"
+	return LockAlone(channel.id, ALREADY_LOCKED, async () => ((await IsLocked(channel.id)) ? ALREADY_LOCKED : Lock(channel, lockedBy, until)));
 }
 
-/** A member is staff if they have a staff role or are an admin, their own overwrite is left alone */
-async function IsStaffMember(channel: LockableChannel, id: string, staffRoleIds: string[]): Promise<boolean> {
-	const member = channel.guild.members.cache.get(id) ?? (await channel.guild.members.fetch(id).catch(() => null));
-	return !!member && (member.permissions.has(PermissionFlagsBits.Administrator) || staffRoleIds.some((roleId) => member.roles.cache.has(roleId)));
-}
-
-async function Lock(channel: LockableChannel, lockedBy: User, staffRoleIds: string[], until: number | null): Promise<string | null> {
-	const guild = channel.guild;
-	const botId = guild.members.me?.id ?? channel.client.user.id;
-	const deny = Object.fromEntries(LOCK_PERMISSIONS.map((permission) => [permission, false]));
-	const allow = Object.fromEntries(LOCK_PERMISSIONS.map((permission) => [permission, true]));
-
-	const writers = channel.permissionOverwrites.cache.filter((overwrite) => AllowsWriting(channel, overwrite.id));
-	// a member with their own overwrite that allows writing could still write, unless they are staff or the bot
-	const memberWriters: string[] = [];
-	for (const overwrite of writers.filter((overwrite) => overwrite.type === OverwriteType.Member && overwrite.id !== botId).values()) {
-		if (!(await IsStaffMember(channel, overwrite.id, staffRoleIds))) memberWriters.push(overwrite.id);
-	}
-
-	const toDeny = [
-		...[guild.roles.everyone.id, ...writers.filter((overwrite) => overwrite.type === OverwriteType.Role && !staffRoleIds.includes(overwrite.id)).map((overwrite) => overwrite.id)].map(
-			(id) => ({ id, type: OverwriteType.Role, values: deny }),
-		),
-		...memberWriters.map((id) => ({ id, type: OverwriteType.Member, values: deny })),
-	];
-	const toAllow = [
-		...staffRoleIds.map((id) => ({ id, type: OverwriteType.Role, values: allow })),
-		// the bot has to be able to say that it is unlocked
-		{ id: botId, type: OverwriteType.Member, values: allow },
-	];
-
+async function Lock(channel: LockableChannel, lockedBy: User, until: number | null): Promise<Problem | null> {
 	const saved: SavedOverwrite[] = [];
 	const reason = `Locked by ${lockedBy.username}`;
+	const changes = await LockChanges(channel);
 	try {
-		for (const change of [...toAllow, ...toDeny]) {
-			saved.push(SaveOverwrite(channel, change.id, change.type));
-			await channel.permissionOverwrites.edit(change.id, change.values, { reason, type: change.type });
+		for (const { id, type, values } of changes) {
+			saved.push(SaveOverwrite(channel, id, type));
+			await channel.permissionOverwrites.edit(id, values, { reason, type });
 		}
 	} catch (error) {
-		// half a lock is worse than none, what was changed goes back
 		await RestoreOverwrites(channel, saved, "Lock failed").catch(() => null);
-		return `Couldn't lock it: ${ExplainError(error)}`;
+		return CouldNot("lock the channel", error);
 	}
 
 	const locks = await lockStore.Get();
-	locks[channel.id] = { guildId: guild.id, lockedBy: lockedBy.id, lockedAt: Date.now(), overwrites: saved, until };
+	locks[channel.id] = { guildId: channel.guild.id, lockedBy: lockedBy.id, lockedAt: Date.now(), overwrites: saved, until };
 	await lockStore.Save();
 	return null;
 }
 
-/**
- * Gives back exactly the permissions the channel had before /mod lock
- * @returns Why it couldn't be unlocked, null if it was
- */
-export async function UnlockChannel(channel: LockableChannel, unlockedBy: User): Promise<string | null> {
-	const locks = await lockStore.Get();
-	const lock = locks[channel.id];
+export async function UnlockChannel(channel: LockableChannel, unlockedBy: User): Promise<Problem | null> {
+	const lock = (await lockStore.Get())[channel.id];
 	if (!lock) return "That channel isn't locked by me.";
 
-	try {
-		await RestoreOverwrites(channel, lock.overwrites, `Unlocked by ${unlockedBy.username}`);
-	} catch (error) {
-		return `Couldn't unlock it: ${ExplainError(error)}`;
-	}
-
-	delete locks[channel.id];
-	await lockStore.Save();
-	return null;
+	const problem = await Attempt("unlock the channel", RestoreOverwrites(channel, lock.overwrites, `Unlocked by ${unlockedBy.username}`));
+	if (!problem) await ForgetLock(channel.id);
+	return problem;
 }
 
-/** For a deleted channel, its saved lock is no use anymore */
 export async function ForgetLock(channelId: string): Promise<void> {
 	const locks = await lockStore.Get();
 	if (!(channelId in locks)) return;
@@ -174,29 +135,22 @@ export async function ForgetLock(channelId: string): Promise<void> {
 	await lockStore.Save();
 }
 
-/** The message in the channel when it opens again */
 export function UnlockedNotice(text = "Everyone can write here again."): EmbedBuilder {
 	return new EmbedBuilder().setColor(UNLOCKED_COLOR).setTitle("🔓 Channel unlocked").setDescription(text);
 }
 
-/**
- * Opens the locks whose time is up, runs every minute and when the bot starts
- * A deleted channel only loses its saved lock, one that fails to open is tried again and logged once
- */
 export async function RunLockExpiry(client: Client): Promise<void> {
 	const locks = await lockStore.Get();
 	const now = Date.now();
 
 	for (const [channelId, lock] of Object.entries(locks)) {
 		if (!lock.until || lock.until > now) continue;
-		// the bot isn't in that server right now, it waits until it is
 		const guild = client.guilds.cache.get(lock.guildId);
 		if (!guild) continue;
 
 		const channel = await guild.channels.fetch(channelId).catch(() => null);
-		if (channel?.type !== ChannelType.GuildText && channel?.type !== ChannelType.GuildAnnouncement) {
-			delete locks[channelId];
-			await lockStore.Save();
+		if (!IsTextChannel(channel)) {
+			await ForgetLock(channelId);
 			continue;
 		}
 

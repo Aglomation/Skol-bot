@@ -1,6 +1,6 @@
-import type { AutocompleteInteraction, ChatInputCommandInteraction } from "discord.js";
 import { InteractionContextType, SlashCommandBuilder } from "discord.js";
-import { GetDeadlineChoices } from "../../../features/deadlines.js";
+import { Deadlines } from "../../../features/deadlines.js";
+import { Suggest } from "../../../utils/choices.js";
 import { RunSubcommand } from "../../../utils/subcommands.js";
 import { builder as addBuilder } from "./add.js";
 import { builder as doneBuilder } from "./done.js";
@@ -15,20 +15,9 @@ const command: Command = {
 		.addSubcommand(listBuilder)
 		.addSubcommand(doneBuilder),
 
-	// the deadline option of done is picked from your own deadlines
-	async autocomplete(interaction: AutocompleteInteraction) {
-		const focused = interaction.options.getFocused(true);
-		if (focused.name !== "deadline" || !interaction.guildId) {
-			await interaction.respond([]);
-			return;
-		}
+	autocomplete: Suggest({ deadline: (typed, { guildId, user }) => Deadlines.Choices(guildId, user.id, typed) }),
 
-		await interaction.respond(await GetDeadlineChoices(interaction.guildId, interaction.user.id, focused.value));
-	},
-
-	async execute(interaction: ChatInputCommandInteraction) {
-		await RunSubcommand(import.meta.url, interaction);
-	},
+	execute: (interaction) => RunSubcommand(import.meta.url, interaction),
 };
 
 export default command;

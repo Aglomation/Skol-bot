@@ -1,4 +1,4 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
 import { InviteLeaderboard } from "../../../features/invites.js";
 import { Info } from "../../../utils/embeds.js";
 import { Plural } from "../../../utils/format.js";
@@ -10,16 +10,14 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 		.setName("leaderboard")
 		.setDescription("Who has invited the most people");
 
-export default async function command(interaction: ChatInputCommandInteraction) {
+export default async function command(interaction: GuildCommandInteraction) {
 	await interaction.deferReply();
 
-	const board = await InviteLeaderboard(interaction.guildId as string);
-	const Line = (place: number) => `**${place + 1}.** <@${board[place].userId}> · ${Plural(board[place].count, "invite")}`;
-	const lines = board.slice(0, TOP).map((_, place) => Line(place));
+	const board = await InviteLeaderboard(interaction.guildId);
+	const ranked = board.map(([userId, count], index) => `**${index + 1}.** <@${userId}> · ${Plural(count, "invite")}`);
+	const own = board.findIndex(([userId]) => userId === interaction.user.id);
 
-	const own = board.findIndex((entry) => entry.userId === interaction.user.id);
-	if (own >= TOP) lines.push(`\n${Line(own)}`);
-
-	const text = lines.length > 0 ? `${lines.join("\n")}\n-# Counts people who are still here.` : "No invites counted yet.";
-	await interaction.editReply(Info(text, "Invite leaderboard"));
+	const lines = ranked.slice(0, TOP);
+	if (own >= TOP) lines.push(`\n${ranked[own]}`);
+	await interaction.editReply(Info(lines.join("\n") || "No invites counted yet.", "Invite leaderboard"));
 }

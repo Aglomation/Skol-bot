@@ -1,4 +1,4 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags } from "discord.js";
 import { GetInvites } from "../../../features/invites.js";
 import { Info } from "../../../utils/embeds.js";
@@ -15,11 +15,11 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 				.setRequired(false),
 		);
 
-export default async function command(interaction: ChatInputCommandInteraction) {
+export default async function command(interaction: GuildCommandInteraction) {
 	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
 	const user = interaction.options.getUser("user") ?? interaction.user;
-	const { invitedBy, invited } = await GetInvites(interaction.guildId as string, user.id);
+	const { invitedBy, invited } = await GetInvites(interaction.guildId, user.id);
 	const by = invitedBy ? `<@${user.id}> was invited by <@${invitedBy}>.` : `I don't know who invited <@${user.id}>.`;
 
 	await interaction.editReply(Info(`${by}\n-# Has invited ${Plural(invited.length, "person", "people")} who are still here.`));

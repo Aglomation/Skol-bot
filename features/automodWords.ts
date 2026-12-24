@@ -1,5 +1,5 @@
 // "word" is the whole word, "word*" also longer ones, "a|b" either one, spaces make a phrase
-// "~word" is also found spaced out, never when the parts are words ("trans or"). Other disguises are handled by the filter
+// "~word" is also found spaced out, so not for words whose parts are words too ("trans or"). Other disguises are handled by the filter
 // What people call themselves and friends (blatte, slampa, whore...) is at most flagged
 // Swearing is fine. "slut", "sambo", "slag" and "japp" are Swedish words, and people here call themselves "bög" and "flata"
 // Never add "mig" or "myself" phrases or "raped" alone, someone writing that needs help and not a removed message
@@ -10,7 +10,7 @@ const YOURSELF = "~yourself|~urself|~yourselves|~urselves|urslef|youself|yoself|
 const BAD = "jävla|jävlig|jävliga|djävla|förbannad|förbannade|satans|helvetes|äcklig|äckliga|vidrig|vidriga|ful|fula|dum|dumma|smutsig|smutsiga|patetisk|patetiska|värdelös|värdelösa|fucking|fuckin|fkn|disgusting|filthy|dirty|nasty|ugly|stupid|pathetic|worthless";
 const QUEER = "bög|bögen|bögar|bögarna|flata|flatan|flator|flatorna|lebb|lebba|lebbor";
 
-// deleted and muted right away, the rules ban for these: blatant hate speech and sexual content about minors
+// deleted and muted right away, what the rules ban for: blatant hate speech and sexual content about minors
 export const MUTE_WORDS = [
 	"nigg",
 	"~nigga*",
@@ -67,7 +67,6 @@ export const MUTE_WORDS = [
 	"äcklig|äckliga jude|juden|judar|judarna|muslim|muslimen|muslimer|muslimerna|arab|araben|araber|araberna|turk|turken|turkar|turkarna|kines|kinesen|kineser|kineserna|somalier|somaliern|somalierna|invandrare|invandraren|invandrarna",
 	"filthy|dirty jew|jews|muslim|muslims|arab|arabs|immigrant|immigrants",
 
-	// nazism
 	"sieg|seig heil",
 	"siegheil*",
 	"heil hitler",
@@ -78,23 +77,21 @@ export const MUTE_WORDS = [
 	"hitler gjorde inget|inga fel",
 	"gas the jews",
 	"gasa judar|judarna",
-	
-	// wanting a whole group dead, "hang" is left out where it can mean hanging out
+
 	"kill|gas|hang|shoot|burn all jews|muslims|arabs|blacks|immigrants|fags|faggots|trannies",
 	"jews|muslims|arabs|blacks|immigrants|fags|faggots|trannies should die|burn",
 	"jews|muslims|arabs|blacks|immigrants|fags|faggots|trannies should be hanged|gassed|shot|burned|burnt|killed",
 	"döda|gasa|häng|hänga|skjut|skjuta|bränn|bränna alla judar|muslimer|araber|invandrare|somalier|romer",
+	// no "häng" here, it can also mean hanging out
 	"döda|gasa|skjut|skjuta|bränn|bränna alla transor|transpersoner",
 	"judar|muslimer|araber|invandrare|somalier|romer|transor|transpersoner borde|ska dö|gasas|hängas|skjutas|brännas|brinna|utrotas",
 
-	// transphobia
 	"transjäv*",
 	"transdjäv*",
 	"transsvin*",
 	"transäck*",
 	"shemale*",
 
-	// sexual content with children
 	"barnporr*",
 	"pedofilporr*",
 	"childporn*",
@@ -109,7 +106,6 @@ export const MUTE_WORDS = [
 
 // deleted with a warning: other hate and sexual harassment
 export const WARN_WORDS = [
-	// racism
 	"nibba*",
 	"wigger*",
 	"negroes",
@@ -141,11 +137,10 @@ export const WARN_WORDS = [
 	"pikey*",
 	"samejäv*",
 
-	// transphobia
 	"transa",
 	"transan",
 
-	// holocaust denial, can also be someone quoting it
+	// can also be someone quoting it
 	"holohoax*",
 	"holocaust never happened",
 	"holocaust didnt happen",
@@ -156,7 +151,6 @@ export const WARN_WORDS = [
 	"förintelsen är|var påhittad|fejk",
 	"förintelsen är|var en bluff|lögn",
 
-	// sexual harassment and threats
 	"rape you|u",
 	"hope you|u get raped",
 	"våldta|våldtar dig|er",
@@ -239,9 +233,8 @@ export const REMOVED_WORDS = [
 	"you|u are|r a slut",
 ];
 
-// stays up and staff are told, often a joke
+// stays up and staff are told, often a joke, a quote or a question
 export const FLAGGED_WORDS = [
-	// bad word + bög and the like, can be a joke between friends or real hate
 	`${BAD} ${QUEER}`,
 	"bög|flata|lebb jävel|jäveln|jävlar|jävlarna|svin|svinet|äckel|äcklet|unge|ungar",
 	"bögjäv*",
@@ -262,7 +255,6 @@ export const FLAGGED_WORDS = [
 	"flatjäv*",
 	"lebbjäv*",
 
-	// the same kind of word in English, staff get to judge it
 	"fag",
 	"fags",
 	"fagg",
@@ -270,7 +262,6 @@ export const FLAGGED_WORDS = [
 	"~faggot*",
 	"~phaggot*",
 
-	// homophobia and transphobia that also gets quoted as a joke
 	"god hates fags|gays",
 	"gay|trans|homosexuality is a sin|disease|sickness",
 	"trans|transgender is a mental illness|disorder",
@@ -284,13 +275,11 @@ export const FLAGGED_WORDS = [
 	"du blir aldrig en riktig|äkta kvinna|tjej|man|kille",
 	"du kommer aldrig bli|vara en riktig|äkta kvinna|tjej|man|kille",
 
-	// racism that can also be a quote or a question
 	"lappjäv*",
 	"mulatt*",
 	"go back to your|ur country",
 	"åk|stick hem|tillbaka till ditt|ert land",
 
-	// ableism
 	"~retard",
 	"~retards",
 	"~retarded",
@@ -329,7 +318,6 @@ export const FLAGGED_WORDS = [
 	"går du|ni i|på särskola|särskolan",
 	"krympling*",
 
-	// telling someone to hurt themselves
 	"kys",
 	`kil|kill|hang|neck|unalive|shoot|end|rope ${YOURSELF}`,
 	`go off ${YOURSELF}`,
@@ -370,7 +358,7 @@ export const FLAGGED_WORDS = [
 	"världen vore|är|blir bättre utan dig|er",
 	"drick klorin",
 
-	// threats, "döda dig" and "skjuta dig" are left out since people say it in games all the time
+	// "döda dig" and "skjuta dig" are left out, people say it in games all the time
 	"slå ihjäl dig|er",
 	"mörda dig|er",
 	"knivhugga dig|er",
@@ -386,14 +374,12 @@ export const FLAGGED_WORDS = [
 	"gun|knife to school",
 	"vapen|pistol|kniv till skolan",
 
-	// sexual comments
 	// noods is also noodles
 	"send|skicka noods",
 	"send ur|your|me noods",
 	"send me ur|your|some noods",
 	"dm|pm|snap|give me noods",
-	// also "sub" as in subscribe
-	"subba",
+	"subba", // also "sub" as in subscribe
 	"want to fuck you|u",
 	"wanna|gonna fuck you|u",
 	"vill|ska knulla dig|er",
@@ -401,7 +387,6 @@ export const FLAGGED_WORDS = [
 	"are you|u horny",
 	"är du|ni kåt|kåta",
 
-	// a serious accusation, or someone staff need to look at
 	"pedo",
 	"pedos",
 	"pedofil*",
@@ -409,16 +394,13 @@ export const FLAGGED_WORDS = [
 	"paedo",
 	"paedos",
 	"paedophil*",
-	// the word used in news and law, barnporr gives a warning
-	"barnpornografi*",
+	"barnpornografi*", // the word used in news and law, unlike barnporr
 	"groomer*",
 
-	// also a cake
-	"slutty",
+	"slutty", // also a cake
 	"slampig*",
 	"horig*",
 
-	// said about themselves and friends all the time
 	"blatte*",
 	"blattar*",
 	"slampa*",
@@ -432,13 +414,11 @@ export const FLAGGED_WORDS = [
 	"kill|gas|hang|shoot|burn all gays|lesbians|queers",
 	"döda|gasa|skjut|skjuta|bränn|bränna alla homosexuella|lesbiska|bögar|flator",
 
-	// also just the Spanish and Portuguese word for black
-	"negro",
+	"negro", // also just the Spanish and Portuguese word for black
 ];
 
-// Real words and sayings the filter would otherwise take for something on the list
+// real words and sayings the filter would otherwise take for something on the lists
 export const ALLOWED_WORDS = [
-	// kisses
 	"kyss",
 	"kyssa",
 	"kyssas",
@@ -449,36 +429,24 @@ export const ALLOWED_WORDS = [
 	"kysst",
 	"kysste",
 	"kysstes",
-	// cheering
-	"horra",
+	"horra", // cheering
 	"horrar",
 	"horrade",
 	"horrat",
-	// games
 	"horror*",
-	// negation
 	"negera*",
 	"negering*",
-	// queer slang, a compliment
-	"cunty",
+	"cunty", // queer slang, a compliment
 	"serve|serves|served|serving|giving|gave cunt",
-	// subscribing to someone
 	"subba till|på|gratis",
 	"subba gärna till|på",
-	// people
 	"niall horan",
 	"pk|malcolm subban",
-	// dogs
 	"dog|pet groomer|groomers",
-	// cats
 	"maine coon|coons",
-	// computer parts
 	"white power supply|supplies|cable|cables|cord|button|bank|adapter|brick|led",
-	// hanging on
 	"häng dig|er fast|inte|kvar|med|på|upp|över",
-	// taking your life seriously
 	"ta ditt|ert liv i|på|tillbaka",
-	// idioms
 	"shoot yourself|urself in the foot",
 	"rope yourself|urself in",
 	"the end yourself|urself",
@@ -491,14 +459,9 @@ export const ALLOWED_WORDS = [
 	"mongo atlas",
 	"mongo shell|compass|cluster|server|client",
 	"chink|chinks in|of",
-
-	// gaming, "ni gg" would otherwise be the start of a slur
-	"ni gg",
-	// art and makeup
+	"ni gg", // gaming, would otherwise be the start of a slur
 	"nude lipstick|color|colour|shade|tone|heels|palette|reference|model|drawing|study|painting|art",
-	// tools
 	"glue|water|nerf|spray|staple gun to school",
-	// others
 	"white power ranger|rangers",
 	"vi är|var|blir sex med barn",
 ];

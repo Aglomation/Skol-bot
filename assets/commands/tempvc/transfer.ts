@@ -1,23 +1,20 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { MessageFlags } from "discord.js";
-import { GetTempOwner, SetTempOwner } from "../../../features/tempVoice.js";
-import { Fail, Notice, Ok, Warn } from "../../../utils/embeds.js";
-import { ExplainError } from "../../../utils/errorText.js";
-import { GetTempChannel, WithChannelOption } from "./shared.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { ChangeTempOwner, GetTempOwner } from "../../../features/tempVoice.js";
+import { Fail, OkUnless, Warn } from "../../../utils/embeds.js";
+import { Attempt } from "../../../utils/errorText.js";
+import { UserOption } from "../../../utils/options.js";
+import { StartTempCommand, WithChannelOption } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	WithChannelOption(
 		subcommand
 			.setName("transfer")
 			.setDescription("Give your temporary voice channel to someone who is in it")
-			.addUserOption((option) => option.setName("user").setDescription("The new owner").setRequired(true)),
+			.addUserOption(UserOption("The new owner")),
 	);
 
-export default async function command(interaction: ChatInputCommandInteraction) {
-	if (!interaction.guild) return;
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-
-	const channel = await GetTempChannel(interaction);
+export default async function command(interaction: GuildCommandInteraction) {
+	const channel = await StartTempCommand(interaction);
 	if (!channel) return;
 
 	const user = interaction.options.getUser("user", true);
@@ -36,21 +33,6 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		return;
 	}
 
-	try {
-		await channel.permissionOverwrites.edit(user.id, {
-			ViewChannel: true,
-			Connect: true,
-			Speak: true,
-			MoveMembers: true,
-		});
-		await channel.permissionOverwrites.edit(interaction.user.id, { MoveMembers: null });
-		SetTempOwner(channel.id, user.id);
-
-		await interaction.editReply(Ok(`<#${channel.id}> now belongs to <@${user.id}>.`));
-		await channel
-			.send({ content: `<@${user.id}>`, embeds: [Notice("info", "You now own this channel.")], allowedMentions: { users: [user.id] } })
-			.catch(() => null);
-	} catch (error) {
-		await interaction.editReply(Fail(`Couldn't transfer the channel: ${ExplainError(error)}`));
-	}
+	const problem = await Attempt("transfer the channel", ChangeTempOwner(channel, interaction.user.id, user.id));
+	await interaction.editReply(OkUnless(problem, `<#${channel.id}> now belongs to <@${user.id}>.`));
 }

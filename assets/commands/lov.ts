@@ -1,17 +1,16 @@
-import type { ChatInputCommandInteraction, GuildMember } from "discord.js";
-import { EmbedBuilder, InteractionContextType, MessageFlags, SlashCommandBuilder } from "discord.js";
+import { EmbedBuilder, InteractionContextType, SlashCommandBuilder } from "discord.js";
 import type { SchoolBreak } from "../../features/breaks.js";
 import { BREAK_COLOR, BreakEnd, BreakStart, CityName, GetLbsFetchedAt, GetMemberCity, GetUpcomingBreaks, LasarstiderUrl } from "../../features/breaks.js";
 import { CITIES } from "../../features/verify/options.js";
+import { HOUR_MS } from "../../utils/duration.js";
 import { Info } from "../../utils/embeds.js";
 import { DiscordTime } from "../../utils/format.js";
+import { Respond } from "../../utils/respond.js";
 
 const MAX_LATER_BREAKS = 5;
-const HOUR_MS = 60 * 60 * 1000;
 
-/** "26 Oct to 30 Oct", or only the start when the end isn't known */
 const Dates = (schoolBreak: SchoolBreak) =>
-	// an hour before the end is still on the last day, also when the clocks change
+	// BreakEnd is the midnight after the last day, an hour earlier is still that day
 	schoolBreak.end ? `${DiscordTime(BreakStart(schoolBreak), "D")} to ${DiscordTime(BreakEnd(schoolBreak) - HOUR_MS, "D")}` : DiscordTime(BreakStart(schoolBreak), "D");
 
 function Describe(schoolBreak: SchoolBreak, now: number): { title: string; text: string } {
@@ -38,17 +37,14 @@ const command: Command = {
 				.addChoices(CITIES.map((city) => ({ name: city.label, value: city.key }))),
 		),
 
-	async execute(interaction: ChatInputCommandInteraction) {
-		if (!interaction.guild) return;
-
-		// your own school from your city role, unless you asked for another one
-		const city = interaction.options.getString("city") ?? GetMemberCity(interaction.member as GuildMember);
+	async execute(interaction: GuildCommandInteraction) {
+		const city = interaction.options.getString("city") ?? GetMemberCity(interaction.member);
 		const now = Date.now();
 		const [next, ...later] = await GetUpcomingBreaks(interaction.guild.id, city, now);
 
 		if (!next) {
 			const why = city ? `No breaks are known for **${CityName(city)}** yet.\n-# lbs.se might not have next year's dates up yet, ask staff if this looks wrong.` : "Pick a city with the `city` option, or get a city role when you verify.";
-			await interaction.reply({ ...Info(why, "Lov"), flags: MessageFlags.Ephemeral });
+			await Respond(interaction, Info(why, "Lov"));
 			return;
 		}
 
@@ -67,13 +63,12 @@ const command: Command = {
 
 		const url = city ? LasarstiderUrl(city) : null;
 		const fetchedAt = city ? await GetLbsFetchedAt(city) : null;
-		// only when the dates shown came from lbs.se, the ones an admin added didn't
 		const fromLbs = [next, ...later.slice(0, MAX_LATER_BREAKS)].some((schoolBreak) => schoolBreak.id.startsWith("lbs-"));
 		if (url && fetchedAt && fromLbs) {
 			embed.setURL(url).setFooter({ text: "From the läsårstider on lbs.se" }).setTimestamp(fetchedAt);
 		}
 
-		await interaction.reply({ embeds: [embed], allowedMentions: { parse: [] } });
+		await interaction.reply({ embeds: [embed] });
 	},
 };
 

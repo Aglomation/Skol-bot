@@ -1,44 +1,46 @@
-import type { Guild } from "discord.js";
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from "discord.js";
+import type { ActionRowBuilder, Guild } from "discord.js";
+import { ButtonBuilder, ButtonStyle, EmbedBuilder } from "discord.js";
+import { Row } from "../utils/components.js";
+import { DiscordTime } from "../utils/format.js";
 import { GetDisplayName } from "../utils/memberUtils.js";
-import type { BirthdayDate, NextBirthdays, SortedBirthday } from "./birthdays.js";
-import { AgeToday, BIRTHDAY_COLOR, CompareDates, GetNextBirthdays, GetSortedBirthdays, HasBirthYear, NumToMonth, SET_YOURS_FOOTER, TodayInSweden } from "./birthdays.js";
+import { Clamp } from "../utils/numbers.js";
+import type { DateParts } from "../utils/swedenTime.js";
+import { TodayInSweden } from "../utils/swedenTime.js";
+import type { NextBirthdays, SortedBirthday } from "./birthdays.js";
+import { AgeToday, BIRTHDAY_COLOR, CompareDates, GetNextBirthdays, GetSortedBirthdays, HasBirthYear, MonthName, SET_YOURS_FOOTER } from "./birthdays.js";
 
-// The paged list of birthdays that /birthday list shows, the buttons under it (buttons/birthdaychangepage.ts) ask for the other pages
 const PAGE_SIZE = 25;
 const PAGE_BUTTON_ID = "birthdaychangepage";
 
-/** 1 -> "st", 2 -> "nd", 3 -> "rd", 11 -> "th" */
+const NameOf = (guild: Guild, userId: string): string => GetDisplayName(guild, userId) ?? `<@${userId}>`;
+
 function OrdinalSuffix(day: number): string {
 	if (day >= 11 && day <= 13) return "th";
 
 	return ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[day % 10] ?? "th";
 }
 
-/** The list of one page, grouped under the month names, with a marker where today's date would be */
-function BuildBirthdayLines(items: SortedBirthday[], guild: Guild, today: BirthdayDate, next: NextBirthdays | null): string {
+function BuildBirthdayLines(items: SortedBirthday[], guild: Guild, today: DateParts, next: NextBirthdays | null): string {
 	const todayMarker = `-# ${today.day}${OrdinalSuffix(today.day)}, today\n`;
 	const lines: string[] = [];
 	let markerPlaced = false;
 	let lastMonth: number | null = null;
 
-	items.forEach((item, index) => {
-		if (!item.birthday) return;
-		const { user, birthday } = item;
+	items.forEach(({ user, birthday }, index) => {
 		const previous = items[index - 1]?.birthday;
+		const isAfterToday = CompareDates(birthday, today) > 0;
+		const previousWasEarlierThisMonth = !!previous && previous.month === today.month && CompareDates(previous, today) <= 0;
 
-		// today falls between the birthday before and this one
-		if (!markerPlaced && previous && CompareDates(previous, today) <= 0 && CompareDates(today, birthday) < 0 && previous.month === today.month) {
+		if (!markerPlaced && previousWasEarlierThisMonth && isAfterToday) {
 			lines.push(todayMarker);
 			markerPlaced = true;
 		}
 
 		if (lastMonth !== birthday.month) {
-			lines.push(`### ${NumToMonth(birthday.month)}\n`);
+			lines.push(`### ${MonthName(birthday.month)}\n`);
 			lastMonth = birthday.month;
 
-			// today comes before the first birthday of this month
-			if (!markerPlaced && birthday.month === today.month && CompareDates(today, birthday) < 0) {
+			if (!markerPlaced && birthday.month === today.month && isAfterToday) {
 				lines.push(todayMarker);
 				markerPlaced = true;
 			}
@@ -50,7 +52,7 @@ function BuildBirthdayLines(items: SortedBirthday[], guild: Guild, today: Birthd
 			markerPlaced = true;
 		}
 
-		const name = GetDisplayName(guild, user.discordId);
+		const name = NameOf(guild, user.discordId);
 		const dayText = `**${birthday.day}${OrdinalSuffix(birthday.day)}**`;
 		const hasYear = HasBirthYear(birthday);
 		const age = AgeToday(birthday, today);
@@ -66,24 +68,23 @@ function BuildBirthdayLines(items: SortedBirthday[], guild: Guild, today: Birthd
 	return lines.join("").trim();
 }
 
-/** The "Next Upcoming Birthday" field: the date, and everyone who has it */
 function BuildNextBirthdayField(next: NextBirthdays | null, guild: Guild): { name: string; value: string } {
 	if (!next) return { name: "Next birthday", value: "None coming up" };
 
-	const names = next.group.map((entry) => GetDisplayName(guild, entry.user.discordId)).filter((name): name is string => Boolean(name));
+	const names = next.group.map((entry) => NameOf(guild, entry.user.discordId));
 
 	return {
-		name: `Next birthday, <t:${next.timestamp}:R>`,
+		name: `Next birthday, ${DiscordTime(next.at, "R")}`,
 		value: names.map((name) => `• ${name}`).join("\n"),
 	};
 }
 
-/** First, previous, next and last page. The ids end up in buttons/birthdaychangepage.ts, which reads the number at the start */
+// only the number in the id is read, "first" and "last" keep the ids unique
 function BuildPageButtons(currentPage: number, pageCount: number): ActionRowBuilder<ButtonBuilder> {
 	const onFirstPage = currentPage <= 1;
 	const onLastPage = currentPage >= pageCount;
 
-	return new ActionRowBuilder<ButtonBuilder>().addComponents(
+	return Row(
 		new ButtonBuilder().setEmoji("⏮️").setStyle(ButtonStyle.Secondary).setCustomId(`${PAGE_BUTTON_ID}:0first`).setDisabled(onFirstPage),
 		new ButtonBuilder().setEmoji("◀️").setStyle(ButtonStyle.Primary).setCustomId(`${PAGE_BUTTON_ID}:${currentPage - 1}`).setDisabled(onFirstPage),
 		new ButtonBuilder().setEmoji("▶️").setStyle(ButtonStyle.Primary).setCustomId(`${PAGE_BUTTON_ID}:${currentPage + 1}`).setDisabled(onLastPage),
@@ -91,29 +92,21 @@ function BuildPageButtons(currentPage: number, pageCount: number): ActionRowBuil
 	);
 }
 
-/** The page (starting at 1) that has the next birthday on it */
 function PageOfNextBirthday(birthdays: SortedBirthday[], next: NextBirthdays | null): number {
-	const index = next ? birthdays.findIndex((item) => item.birthday && CompareDates(item.birthday, next) === 0) : -1;
+	const index = next ? birthdays.findIndex(({ birthday }) => CompareDates(birthday, next) === 0) : -1;
 
 	return index === -1 ? 1 : Math.floor(index / PAGE_SIZE) + 1;
 }
 
-/**
- * The message with one page of the birthday list
- * @param page Starting at 1, a page that doesn't exist becomes the first or the last. Leave it out for the page with the next birthday
- * @returns null if nobody in the server has set a birthday
- */
-export async function GenerateBirthdayPage(guild: Guild | null, page?: number) {
-	if (!guild) return null;
-
+export async function GenerateBirthdayPage(guild: Guild, page?: number) {
 	const birthdays = await GetSortedBirthdays(guild);
-	if (!birthdays) return null;
+	if (birthdays.length === 0) return null;
 
 	const today = TodayInSweden();
 	const next = GetNextBirthdays(birthdays, today);
 
 	const pageCount = Math.ceil(birthdays.length / PAGE_SIZE) || 1;
-	const currentPage = Math.max(1, Math.min(page ?? PageOfNextBirthday(birthdays, next), pageCount));
+	const currentPage = Clamp(page ?? PageOfNextBirthday(birthdays, next), 1, pageCount);
 	const firstShown = (currentPage - 1) * PAGE_SIZE + 1;
 	const lastShown = Math.min(currentPage * PAGE_SIZE, birthdays.length);
 

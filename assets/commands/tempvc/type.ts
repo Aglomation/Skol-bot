@@ -1,10 +1,9 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { MessageFlags } from "discord.js";
-import { Fail, Ok } from "../../../utils/embeds.js";
-import { ExplainError } from "../../../utils/errorText.js";
-import { GetTempChannel, WithChannelOption } from "./shared.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { OkUnless } from "../../../utils/embeds.js";
+import { Attempt } from "../../../utils/errorText.js";
+import { StartTempCommand, WithChannelOption } from "./shared.js";
 
-// The channel flag for spoilers (flags: ChannelFlagsBitField { bitfield: 2097152 })
+// discord.js has no name for this channel flag yet
 const SPOILER_FLAG = 1 << 21;
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -24,32 +23,11 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 			),
 	);
 
-export default async function command(
-	interaction: ChatInputCommandInteraction,
-) {
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-
-	const channel = await GetTempChannel(interaction);
+export default async function command(interaction: GuildCommandInteraction) {
+	const channel = await StartTempCommand(interaction);
 	if (!channel) return;
 
 	const type = interaction.options.getString("type", true);
-
-	try {
-		switch (type) {
-			case "normal":
-				await channel.edit({ nsfw: false, flags: 0 });
-				break;
-			case "spoiler":
-				await channel.edit({ nsfw: false, flags: SPOILER_FLAG });
-				break;
-			default:
-				await interaction.editReply(Fail("Pick **Normal** or **Spoiler**."));
-				return;
-		}
-
-		await interaction.editReply(Ok(`Type set to **${type}** in <#${channel.id}>.`));
-	} catch (error) {
-		console.error("Failed to update temporary channel type:", error);
-		await interaction.editReply(Fail(`Couldn't change it: ${ExplainError(error)}`));
-	}
+	const problem = await Attempt("change the type", channel.edit({ nsfw: false, flags: type === "spoiler" ? SPOILER_FLAG : 0 }));
+	await interaction.editReply(OkUnless(problem, `Type set to **${type}** in <#${channel.id}>.`));
 }

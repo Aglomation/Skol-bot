@@ -1,4 +1,3 @@
-import type { ChatInputCommandInteraction } from "discord.js";
 import { InteractionContextType, SlashCommandBuilder } from "discord.js";
 import { RunSubcommand } from "../../../utils/subcommands.js";
 import { builder as leaderboardBuilder } from "./leaderboard.js";
@@ -12,9 +11,7 @@ const command: Command = {
 		.addSubcommand(leaderboardBuilder)
 		.addSubcommand(whoBuilder),
 
-	async execute(interaction: ChatInputCommandInteraction) {
-		await RunSubcommand(import.meta.url, interaction);
-	},
+	execute: (interaction) => RunSubcommand(import.meta.url, interaction),
 };
 
 export default command;

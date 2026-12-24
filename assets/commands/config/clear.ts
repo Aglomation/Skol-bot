@@ -1,9 +1,9 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { MessageFlags, PermissionFlagsBits } from "discord.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { PermissionFlagsBits } from "discord.js";
 import type { ServerSettings } from "../../../utils/configManager.js";
 import { GetFullServerConfig, UpdateServerConfig } from "../../../utils/configManager.js";
 import { Fail, Ok, Warn } from "../../../utils/embeds.js";
-import { HasPermission } from "../../../utils/permissions.js";
+import { StartStaffCommand } from "../../../utils/subcommands.js";
 import { SETTINGS } from "./settings.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -18,13 +18,8 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 				.addChoices(...SETTINGS.map((setting) => ({ name: setting.label, value: setting.name }))),
 		);
 
-export default async function command(
-	interaction: ChatInputCommandInteraction,
-) {
-	if (!interaction.guild) return;
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-
-	if (!(await HasPermission(interaction, PermissionFlagsBits.Administrator))) return;
+export default async function command(interaction: GuildCommandInteraction) {
+	if (!(await StartStaffCommand(interaction, PermissionFlagsBits.Administrator))) return;
 
 	const setting = SETTINGS.find((candidate) => candidate.name === interaction.options.getString("setting", true));
 	if (!setting) {
@@ -32,9 +27,8 @@ export default async function command(
 		return;
 	}
 
-	// no point making a config just to clear something
 	const config = await GetFullServerConfig(interaction.guild.id);
-	if (config?.[setting.key] === null || config?.[setting.key] === undefined) {
+	if (config?.[setting.key] == null) {
 		await interaction.editReply(Warn(`**${setting.label}** isn't set.`));
 		return;
 	}

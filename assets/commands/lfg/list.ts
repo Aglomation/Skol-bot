@@ -1,27 +1,25 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { EmbedBuilder, MessageFlags } from "discord.js";
-import { GetUpcoming } from "../../../features/lfg.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { EmbedBuilder } from "discord.js";
+import { GetUpcoming, SlotsText } from "../../../features/lfg.js";
 import { COLORS, Info } from "../../../utils/embeds.js";
-import { MessageLink } from "../../../utils/format.js";
+import { DiscordTime, MessageLink } from "../../../utils/format.js";
+import { Respond } from "../../../utils/respond.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand.setName("list").setDescription("Shows the list of sessions");
 
-export default async function command(interaction: ChatInputCommandInteraction) {
-	if (!interaction.guild) return;
-
+export default async function command(interaction: GuildCommandInteraction) {
 	const sessions = (await GetUpcoming(interaction.guild.id)).slice(0, 15);
 	if (sessions.length === 0) {
-		await interaction.reply({ ...Info("🎮 No sessions right now. Start one with `/lfg create`."), flags: MessageFlags.Ephemeral });
+		await Respond(interaction, Info("No sessions right now.\n-# Start one with `/lfg create`."));
 		return;
 	}
 
 	const lines = sessions.map((session) => {
 		const url = MessageLink(session.guildId, session.channelId, session.id);
-		const slots = session.maxPlayers === null ? `${session.going.length}` : `${session.going.length}/${session.maxPlayers}`;
-		return `<t:${Math.floor(session.startsAt / 1000)}:R> **[${session.game}](${url})** · <@${session.hostId}> · ${slots} going`;
+		return `${DiscordTime(session.startsAt, "R")} **[${session.game}](${url})** · <@${session.hostId}> · ${SlotsText(session)} going`;
 	});
 
-	const embed = new EmbedBuilder().setTitle("🎮 Sessions").setColor(COLORS.success).setDescription(lines.join("\n"));
-	await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+	const embed = new EmbedBuilder().setTitle("Sessions").setColor(COLORS.success).setDescription(lines.join("\n"));
+	await Respond(interaction, { embeds: [embed] });
 }

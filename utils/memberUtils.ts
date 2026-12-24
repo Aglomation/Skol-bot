@@ -1,28 +1,33 @@
-import type { Client, EmbedAuthorOptions, Guild } from "discord.js";
+import type { Client, EmbedAuthorOptions, Guild, GuildMember, User } from "discord.js";
 
-/**
- * Gets the most relevant display name for a user in a guild.
- */
-export const GetDisplayName = (
-    guild: Guild | null,
-    userId: string | undefined,
-    maxLength?: number
-): string | undefined => {
-    if (!guild || !userId) return undefined;
-    const member = guild?.members.cache.get(userId);
+export const GetDisplayName = (guild: Guild, userId: string): string | undefined => guild.members.cache.get(userId)?.displayName;
 
-    const name = member?.displayName || member?.user.username;
+export async function ChangeRoles(member: GuildMember, { add = [], remove = [] }: { add?: string[]; remove?: string[] }): Promise<void> {
+    // the cache is behind right after a change, and roles.set replaces the whole list
+    const current = await member.fetch(true);
+    const roles = new Set(current.roles.cache.keys());
+    for (const id of remove) roles.delete(id);
+    for (const id of add) roles.add(id);
+    roles.delete(member.guild.id);
 
-    if (!name) return undefined;
-    return maxLength ? name.slice(0, maxLength) : name;
-};
+    const before = current.roles.cache;
+    if (roles.size === before.size - 1 && [...roles].every((id) => before.has(id))) return;
+    await current.roles.set([...roles]);
+}
 
-/**
- * Someone's server name and avatar for an embed's author, or their account's if they left the server
- * @returns null if the user can't be found
- */
+export async function FetchMembers(guild: Guild, userIds: string[]): Promise<GuildMember[]> {
+    const members = await Promise.all(userIds.map((id) => guild.members.fetch(id).catch(() => null)));
+    return members.filter((member) => member !== null);
+}
+
+export async function LoadAllMembers(guild: Guild): Promise<void> {
+    if (guild.members.cache.size < guild.memberCount) await guild.members.fetch();
+}
+
+export const EmbedAuthor = (person: GuildMember | User): EmbedAuthorOptions => ({ name: person.displayName, iconURL: person.displayAvatarURL() });
+
 export async function FetchEmbedAuthor(client: Client, guildId: string, userId: string): Promise<EmbedAuthorOptions | null> {
     const member = await client.guilds.cache.get(guildId)?.members.fetch(userId).catch(() => null);
-    const user = member ?? (await client.users.fetch(userId).catch(() => null));
-    return user ? { name: user.displayName, iconURL: user.displayAvatarURL() } : null;
+    const person = member ?? (await client.users.fetch(userId).catch(() => null));
+    return person ? EmbedAuthor(person) : null;
 }

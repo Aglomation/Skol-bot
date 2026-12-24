@@ -1,25 +1,17 @@
 import type { ButtonInteraction } from "discord.js";
-import { TICKET_RATING_ID } from "../../features/tickets.js";
-import { Fail, Ok } from "../../utils/embeds.js";
-import { SendLog } from "../../utils/logChannel.js";
+import { TICKET_RATING_ID } from "../../features/tickets/close.js";
+import { Ok } from "../../utils/embeds.js";
+import { SendRoutineLog } from "../../utils/logChannel.js";
 
 const button: Button = {
-	data: {
-		customId: TICKET_RATING_ID,
-	},
+	data: { customId: TICKET_RATING_ID },
+
 	async execute(interaction: ButtonInteraction) {
 		const [, guildId, stars, claimerId] = interaction.customId.split(":");
-		const rating = Number(stars);
+		await interaction.update(Ok(`Thanks, you rated it ${stars}/5.`));
 
-		if (!guildId || !Number.isInteger(rating) || rating < 1 || rating > 5) {
-			await interaction.update({ ...Fail("That rating didn't work."), components: [] });
-			return;
-		}
-
-		await interaction.update({ ...Ok(`Thanks for rating! ${"⭐".repeat(rating)}`), components: [] });
-
-		const handledBy = claimerId && claimerId !== "0" ? ` for the help of <@${claimerId}>` : "";
-		await SendLog(interaction.client, guildId, `⭐ <@${interaction.user.id}> rated a ticket ${rating}/5${handledBy}.`);
+		const handledBy = claimerId !== "0" ? ` for the help of <@${claimerId}>` : "";
+		await SendRoutineLog(interaction.client, guildId, `<@${interaction.user.id}> rated a ticket ${stars}/5${handledBy}.`);
 	},
 };
 

@@ -1,19 +1,9 @@
-import type { Client } from "discord.js";
 import { CleanUpLeftMembers } from "../../features/privacy.js";
+import { ForEachGuild } from "../../utils/guilds.js";
 
-// once a night: the data of members that left while the bot was offline, and emails kept for a ban that has ended
 const repeating: Repeating = {
-	data: {
-		immediate: false,
-		repeating: true,
-		time: null,
-		clockTime: "04:00",
-	},
-	async execute(client: Client) {
-		for (const guild of client.guilds.cache.values()) {
-			await CleanUpLeftMembers(guild);
-		}
-	},
+	data: { clockTime: "04:00" },
+	execute: (client) => ForEachGuild(client, CleanUpLeftMembers),
 };
 
 export default repeating;

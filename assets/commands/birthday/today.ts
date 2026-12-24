@@ -1,8 +1,9 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
 import { EmbedBuilder } from "discord.js";
-import { BIRTHDAY_COLOR, GetSortedBirthdays, HasBirthYear, IsBirthdayOn, SET_YOURS_FOOTER, TodayInSweden } from "../../../features/birthdays.js";
+import { BIRTHDAY_COLOR, GetSortedBirthdays, HasBirthYear, IsBirthdayOn, SET_YOURS_FOOTER } from "../../../features/birthdays.js";
 import { Info } from "../../../utils/embeds.js";
-import { GetDisplayName } from "../../../utils/memberUtils.js";
+import { FetchMembers, GetDisplayName } from "../../../utils/memberUtils.js";
+import { TodayInSweden } from "../../../utils/swedenTime.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -12,21 +13,17 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 			"sv-SE": "Visar vem som fyller år idag",
 		});
 
-export default async function today(interaction: ChatInputCommandInteraction) {
-	if (!interaction.guild) return;
+export default async function today(interaction: GuildCommandInteraction) {
 	await interaction.deferReply();
 
 	const date = TodayInSweden();
-	const matches = ((await GetSortedBirthdays(interaction.guild)) ?? []).filter(
-		(entry) => entry.birthday && IsBirthdayOn(entry.birthday, date),
-	);
+	const matches = (await GetSortedBirthdays(interaction.guild)).filter(({ birthday }) => IsBirthdayOn(birthday, date));
 
-	await interaction.guild.members.fetch({ user: matches.map((entry) => entry.user.discordId) }).catch(() => null);
-
+	// GetDisplayName only looks in the cache
+	await FetchMembers(interaction.guild, matches.map(({ user }) => user.discordId));
 	const lines = matches.flatMap(({ user, birthday }) => {
 		const name = GetDisplayName(interaction.guild, user.discordId);
-		if (!name || !birthday) return [];
-		return `🎂 **${name}**${HasBirthYear(birthday) ? ` turns ${date.year - birthday.year}` : ""}`;
+		return name ? `**${name}**${HasBirthYear(birthday) ? ` turns ${date.year - birthday.year}` : ""}` : [];
 	});
 
 	if (lines.length === 0) {
@@ -40,5 +37,5 @@ export default async function today(interaction: ChatInputCommandInteraction) {
 		.setDescription(lines.join("\n"))
 		.setFooter({ text: SET_YOURS_FOOTER });
 
-	await interaction.editReply({ embeds: [embed], allowedMentions: { users: [] } });
+	await interaction.editReply({ embeds: [embed] });
 }

@@ -1,17 +1,9 @@
-import type { Client } from "discord.js";
 import { RunLockExpiry } from "../../features/channelLock.js";
+import { MINUTE_MS } from "../../utils/duration.js";
 
-// opens the /mod lock locks whose time is up, also when the bot starts for the ones that ran out while it was off
 const repeating: Repeating = {
-	data: {
-		immediate: true,
-		repeating: true,
-		time: 60 * 1000,
-		clockTime: null,
-	},
-	async execute(client: Client) {
-		await RunLockExpiry(client);
-	},
+	data: { time: MINUTE_MS, immediate: true },
+	execute: RunLockExpiry,
 };
 
 export default repeating;

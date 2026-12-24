@@ -1,8 +1,7 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { MessageFlags } from "discord.js";
-import { Fail, Ok } from "../../../utils/embeds.js";
-import { ExplainError } from "../../../utils/errorText.js";
-import { GetTempChannel, WithChannelOption } from "./shared.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { OkUnless } from "../../../utils/embeds.js";
+import { Attempt } from "../../../utils/errorText.js";
+import { StartTempCommand, WithChannelOption } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	WithChannelOption(
@@ -19,21 +18,11 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 			),
 	);
 
-export default async function command(
-	interaction: ChatInputCommandInteraction,
-) {
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-
-	const channel = await GetTempChannel(interaction);
+export default async function command(interaction: GuildCommandInteraction) {
+	const channel = await StartTempCommand(interaction);
 	if (!channel) return;
 
 	const users = interaction.options.getInteger("users", true);
-
-	try {
-		await channel.setUserLimit(users);
-		await interaction.editReply(Ok(`👥 Limit set to **${users === 0 ? "unlimited" : users}** in <#${channel.id}>`));
-	} catch (error) {
-		console.error("Failed to update temporary channel user limit:", error);
-		await interaction.editReply(Fail(`Couldn't change it: ${ExplainError(error)}`));
-	}
+	const problem = await Attempt("change the limit", channel.setUserLimit(users));
+	await interaction.editReply(OkUnless(problem, `Limit set to **${users === 0 ? "unlimited" : users}** in <#${channel.id}>.`));
 }

@@ -1,26 +1,18 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import {
-    MessageFlags,
-    PermissionFlagsBits,
-} from "discord.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { PermissionFlagsBits } from "discord.js";
 import { BuildRulesEmbeds, MENTIONED_CHANNELS_MESSAGE } from "../../../../features/rules.js";
-import { HasPermission } from "../../../../utils/permissions.js";
-import { GetPostChannel } from "./shared.js";
+import { GetUsableChannel } from "../../../../utils/channels.js";
+import { StartStaffCommand } from "../../../../utils/subcommands.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
     subcommand
         .setName("rules")
         .setDescription("Posts the server rules embed into the current channel");
 
-export default async function command(
-    interaction: ChatInputCommandInteraction,
-) {
-    if (!interaction.guild) return;
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+export default async function command(interaction: GuildCommandInteraction) {
+    if (!(await StartStaffCommand(interaction, PermissionFlagsBits.BanMembers))) return;
 
-    if (!(await HasPermission(interaction, PermissionFlagsBits.BanMembers))) return;
-
-    const channel = await GetPostChannel(interaction);
+    const channel = await GetUsableChannel(interaction);
     if (!channel) return;
 
     await channel.send({ embeds: BuildRulesEmbeds(interaction.guild) });

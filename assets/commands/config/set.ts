@@ -1,10 +1,10 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { EmbedBuilder, MessageFlags, PermissionFlagsBits } from "discord.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { EmbedBuilder, PermissionFlagsBits } from "discord.js";
 import type { ServerSettings } from "../../../utils/configManager.js";
-import { GetFullServerConfig, UpdateServerConfig } from "../../../utils/configManager.js";
-import { COLORS, Warn } from "../../../utils/embeds.js";
-import { HasPermission } from "../../../utils/permissions.js";
-import type { SettingKey } from "./settings.js";
+import { UpdateServerConfig } from "../../../utils/configManager.js";
+import { COLORS, Fail, Warn } from "../../../utils/embeds.js";
+import { StartStaffCommand } from "../../../utils/subcommands.js";
+import type { Setting, SettingKey } from "./settings.js";
 import { Mention, SETTINGS, TEXT_CHANNELS } from "./settings.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) => {
@@ -13,13 +13,12 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) => {
 		.setDescription("Change one or more server settings at once");
 
 	for (const setting of SETTINGS) {
+		if (setting.type === "boolean") {
+			subcommand.addBooleanOption((option) => option.setName(setting.name).setDescription(setting.description));
+			continue;
+		}
 		if (setting.type === "number") {
-			subcommand.addIntegerOption((option) => {
-				option.setName(setting.name).setDescription(setting.description);
-				if (setting.min !== undefined) option.setMinValue(setting.min);
-				if (setting.max !== undefined) option.setMaxValue(setting.max);
-				return option;
-			});
+			subcommand.addIntegerOption((option) => option.setName(setting.name).setDescription(setting.description).setMinValue(1).setMaxValue(100));
 			continue;
 		}
 		if (setting.type === "role") {
@@ -40,63 +39,45 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) => {
 	return subcommand;
 };
 
-export default async function command(
-	interaction: ChatInputCommandInteraction,
-) {
-	if (!interaction.guild) return;
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+function Picked({ options }: GuildCommandInteraction, { type, name }: Setting): string | number | boolean | null {
+	if (type === "boolean") return options.getBoolean(name);
+	if (type === "number") return options.getInteger(name);
+	return (type === "role" ? options.getRole(name) : options.getChannel(name))?.id ?? null;
+}
 
-	if (!(await HasPermission(interaction, PermissionFlagsBits.Administrator))) return;
+export default async function command(interaction: GuildCommandInteraction) {
+	if (!(await StartStaffCommand(interaction, PermissionFlagsBits.Administrator))) return;
 
-	// only the options that were filled in get changed
-	const changes: Partial<Record<SettingKey, string | number>> = {};
+	const changes: Partial<Record<SettingKey, string | number | boolean>> = {};
+	const lines: string[] = [];
 	for (const setting of SETTINGS) {
-		if (setting.type === "number") {
-			const number = interaction.options.getInteger(setting.name);
-			if (number !== null) changes[setting.key] = number;
-			continue;
-		}
-		const value = setting.type === "role"
-			? interaction.options.getRole(setting.name)
-			: interaction.options.getChannel(setting.name);
-		if (!value) continue;
-		// @everyone is everyone, and a bot's own role can't be given to people
-		// (only for roles, an old server's first channel can have the same id as the server)
-		if (setting.type === "role" && (value.id === interaction.guild.id || ("managed" in value && value.managed))) {
-			await interaction.editReply(Warn(`**${setting.label}** can't be ${value.id === interaction.guild.id ? "@everyone" : "a role that belongs to a bot or integration"}, pick another role.`));
+		const value = Picked(interaction, setting);
+		if (value === null) continue;
+
+		const role = setting.type === "role" ? interaction.options.getRole(setting.name) : null;
+		if (role?.managed || role?.id === interaction.guild.id) {
+			await interaction.editReply(Warn(`**${setting.label}** can't be ${role.managed ? "a role that belongs to a bot or integration" : "@everyone"}, pick another role.`));
 			return;
 		}
-		changes[setting.key] = value.id;
+		changes[setting.key] = value;
+		lines.push(`**${setting.label}:** ${Mention(setting, value)}`);
 	}
 
-	if (Object.keys(changes).length === 0) {
+	if (lines.length === 0) {
 		await interaction.editReply(Warn("Nothing picked, fill in at least one option."));
 		return;
 	}
 
-	await UpdateServerConfig(interaction.guild.id, changes as ServerSettings);
-
-	// get it again from the database so we only say saved if it actually saved
-	const saved = await GetFullServerConfig(interaction.guild.id, true);
-
-	const lines: string[] = [];
-	let failed = false;
-	for (const setting of SETTINGS) {
-		const id = changes[setting.key];
-		if (id === undefined) continue;
-
-		if (saved?.[setting.key] === id) {
-			lines.push(`**${setting.label}:** ${Mention(setting, id)}`);
-		} else {
-			failed = true;
-			lines.push(`**${setting.label}:** failed to save`);
-		}
+	const saved = await UpdateServerConfig(interaction.guild.id, changes as ServerSettings);
+	if (!saved) {
+		await interaction.editReply(Fail("Couldn't save the settings, the database didn't answer. Try again in a moment."));
+		return;
 	}
 
 	const embed = new EmbedBuilder()
-		.setTitle(failed ? "⚠️ Some settings didn't save" : "✅ Settings updated")
+		.setTitle("Settings updated")
 		.setDescription(lines.join("\n"))
-		.setColor(failed ? COLORS.warning : COLORS.success);
+		.setColor(COLORS.success);
 
 	await interaction.editReply({ embeds: [embed] });
 }

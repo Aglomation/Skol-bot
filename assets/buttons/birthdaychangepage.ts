@@ -1,24 +1,13 @@
-import type { ButtonInteraction } from "discord.js";
 import { GenerateBirthdayPage } from "../../features/birthdayList.js";
+import { PageFromId } from "../../utils/components.js";
 import { Info } from "../../utils/embeds.js";
 
 const button: Button = {
-	data: {
-		customId: "birthdaychangepage",
-	},
-	async execute(
-		interaction: ButtonInteraction,
-	): Promise<void> {
-		const page = parseInt(interaction.customId.split(":")[1], 10) || 1;
+	data: { customId: "birthdaychangepage" },
 
-		const pageData = await GenerateBirthdayPage(interaction.guild, page);
-
-		if (!pageData) {
-			await interaction.update({ ...Info("No birthdays found."), components: [] });
-			return;
-		}
-
-		await interaction.update(pageData);
+	async execute(interaction: GuildButtonInteraction) {
+		await interaction.deferUpdate();
+		await interaction.editReply((await GenerateBirthdayPage(interaction.guild, PageFromId(interaction.customId))) ?? Info("No birthdays found."));
 	},
 };
 

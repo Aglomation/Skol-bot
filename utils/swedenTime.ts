@@ -1,11 +1,8 @@
-export type SwedenParts = {
-	year: number;
-	month: number;
-	day: number;
-	hour: number;
-	minute: number;
-	weekday: number;
-};
+import { DAY_MS } from "./duration.js";
+
+export type DateParts = { year: number; month: number; day: number };
+export type ClockTime = { hour: number; minute: number };
+type SwedenParts = DateParts & ClockTime & { weekday: number };
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -20,48 +17,69 @@ const FORMAT = new Intl.DateTimeFormat("en-US", {
 	minute: "numeric",
 });
 
-/**
- * The date and time in Sweden at that moment, weekday 0 is Sunday
- */
 export function GetSwedenParts(timestamp: number): SwedenParts {
-	const parts = FORMAT.formatToParts(new Date(timestamp));
-	const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+	const parts = Object.fromEntries(FORMAT.formatToParts(timestamp).map(({ type, value }) => [type, value]));
 
 	return {
-		year: Number(get("year")),
-		month: Number(get("month")),
-		day: Number(get("day")),
-		hour: Number(get("hour")) % 24,
-		minute: Number(get("minute")),
-		weekday: WEEKDAYS.indexOf(get("weekday")),
+		year: Number(parts.year),
+		month: Number(parts.month),
+		day: Number(parts.day),
+		hour: Number(parts.hour),
+		minute: Number(parts.minute),
+		weekday: WEEKDAYS.indexOf(parts.weekday),
 	};
 }
 
-// how far Swedish time is ahead of UTC at that moment, in ms
-function OffsetAt(timestamp: number): number {
+export const TodayInSweden = (): DateParts => GetSwedenParts(Date.now());
+
+function MsAheadOfUtc(timestamp: number): number {
 	const parts = GetSwedenParts(timestamp);
 	const wholeMinute = timestamp - (timestamp % 60000);
 	return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute) - wholeMinute;
 }
 
-/**
- * The UTC time of a date and time in Sweden
- * The offset is looked up twice so a date on the other side of a DST switch still gets the right one
- * @returns null if that time doesn't exist in Sweden (the hour skipped when the clocks go forward)
- */
-export function SwedenToUtc(year: number, month: number, day: number, hour: number, minute: number): number | null {
+export function SwedenToUtc({ year, month, day }: DateParts, hour = 0, minute = 0): number | null {
 	const wanted = Date.UTC(year, month - 1, day, hour, minute);
-	const first = wanted - OffsetAt(wanted);
-	const result = wanted - OffsetAt(first);
+	const first = wanted - MsAheadOfUtc(wanted);
+	// looked up again, the first one can be from the other side of a DST switch
+	const result = wanted - MsAheadOfUtc(first);
 
+	// a time that doesn't exist (31/2, or the hour skipped in spring) comes back as another one
 	const check = GetSwedenParts(result);
 	const matches = check.year === year && check.month === month && check.day === day && check.hour === hour && check.minute === minute;
 	return matches ? result : null;
 }
 
-// ---- Reading a time someone typed, for /remind at and /deadline ----
+const TwoDigits = (number: number) => String(number).padStart(2, "0");
 
-// Swedish and English, short and long, weekday 0 is Sunday like GetSwedenParts
+export const DateText = ({ year, month, day }: DateParts): string => `${year}-${TwoDigits(month)}-${TwoDigits(day)}`;
+
+export const SwedenDate = (timestamp: number): string => DateText(GetSwedenParts(timestamp));
+
+export const UtcMidnight = ({ year, month, day }: DateParts): number => Date.UTC(year, month - 1, day);
+
+export function AddDays(date: DateParts, days: number): DateParts {
+	const moved = new Date(UtcMidnight(date) + days * DAY_MS);
+	return { year: moved.getUTCFullYear(), month: moved.getUTCMonth() + 1, day: moved.getUTCDate() };
+}
+
+/** "2026-12-24" or "20261224", null if the date doesn't exist (like the 31st of February) */
+export function ParseDate(text: string): DateParts | null {
+	const parts = text.trim().match(/^(\d{4})-?(\d{2})-?(\d{2})$/);
+	if (!parts) return null;
+
+	const [year, month, day] = parts.slice(1).map(Number);
+	const date = { year, month, day };
+	return DateText(AddDays(date, 0)) === DateText(date) ? date : null;
+}
+
+const MONTHS = ["jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
+
+export function SwedishMonth(name: string): number | null {
+	const index = MONTHS.indexOf(name.slice(0, 3).toLowerCase());
+	return index === -1 ? null : index + 1;
+}
+
 const WEEKDAY_WORDS: Record<string, number> = {
 	söndag: 0, sön: 0, sunday: 0, sun: 0,
 	måndag: 1, mån: 1, monday: 1, mon: 1,
@@ -74,56 +92,41 @@ const WEEKDAY_WORDS: Record<string, number> = {
 const TODAY_WORDS = ["idag", "i dag", "today"];
 const TOMORROW_WORDS = ["imorgon", "i morgon", "imorn", "tomorrow"];
 
-type DateParts = { year: number; month: number; day: number };
-
-/** The date some days later, months and years roll over by themselves */
-function AddDays(date: DateParts, days: number): DateParts {
-	const moved = new Date(Date.UTC(date.year, date.month - 1, date.day + days));
-	return { year: moved.getUTCFullYear(), month: moved.getUTCMonth() + 1, day: moved.getUTCDate() };
-}
-
-/**
- * Reads a date and time in Swedish time, like "14:30", "imorgon 8:00", "fredag 15:00", "24/12 18:00" or "2026-12-24"
- * A time alone that has passed today is tomorrow, a weekday is the next one, a date without a year is the next time it comes
- * @param defaultTime Used when only a date is written
- * @returns The time in ms, null if it can't be read or doesn't exist (31/2, or the hour skipped when the clocks change)
- */
-export function ParseSwedenTime(text: string, defaultTime: { hour: number; minute: number }, now = Date.now()): number | null {
+/** "14:30", "imorgon 8:00", "fredag kl 15:00", "24/12 18:00" or "2026-12-24" */
+export function ParseSwedenTime(text: string, defaultTime: ClockTime | null, now = Date.now()): number | null {
 	let rest = text.trim().toLowerCase().replace(/\s+/g, " ");
 	const today = GetSwedenParts(now);
 
-	// the time is last, "kl" in front of it is fine
-	let time: { hour: number; minute: number } | null = null;
+	let time: ClockTime | null = null;
 	const timeMatch = rest.match(/(?:^| )(?:kl\.? ?)?(\d{1,2})[:.](\d{2})$/);
 	if (timeMatch) {
 		time = { hour: Number(timeMatch[1]), minute: Number(timeMatch[2]) };
-		if (time.hour > 23 || time.minute > 59) return null;
 		rest = rest.slice(0, timeMatch.index).trim();
 	}
 
-	const At = (date: DateParts, at = time ?? defaultTime) => SwedenToUtc(date.year, date.month, date.day, at.hour, at.minute);
+	const clock = time ?? defaultTime;
+	if (!clock) return null;
+
+	const At = (date: DateParts) => SwedenToUtc(date, clock.hour, clock.minute);
 	const iso = rest.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
 	const dayMonth = rest.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?$/);
 
 	if (rest === "") {
 		if (!time) return null;
-		// a time that already passed today means tomorrow
 		const result = At(today);
-		return result !== null && result <= now ? At(AddDays(today, 1)) : result;
+		return result !== null && result > now ? result : At(AddDays(today, 1));
 	}
 	if (TODAY_WORDS.includes(rest)) return At(today);
 	if (TOMORROW_WORDS.includes(rest)) return At(AddDays(today, 1));
-	if (rest in WEEKDAY_WORDS) {
+	if (Object.hasOwn(WEEKDAY_WORDS, rest)) {
 		const date = AddDays(today, (WEEKDAY_WORDS[rest] - today.weekday + 7) % 7);
 		const result = At(date);
-		// today's weekday after the time has passed is next week
 		return result !== null && result <= now ? At(AddDays(date, 7)) : result;
 	}
 	if (iso) return At({ year: Number(iso[1]), month: Number(iso[2]), day: Number(iso[3]) });
 	if (dayMonth) {
 		const date = { year: dayMonth[3] ? Number(dayMonth[3]) : today.year, month: Number(dayMonth[2]), day: Number(dayMonth[1]) };
 		const result = At(date);
-		// without a year it is the next 24/12, not the one that passed
 		return !dayMonth[3] && result !== null && result <= now ? At({ ...date, year: date.year + 1 }) : result;
 	}
 	return null;

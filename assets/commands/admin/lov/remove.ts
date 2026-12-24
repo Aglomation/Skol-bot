@@ -1,8 +1,9 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { MessageFlags } from "discord.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { PermissionFlagsBits } from "discord.js";
 import { CityName, RemoveBreak } from "../../../../features/breaks.js";
 import { Fail, Ok } from "../../../../utils/embeds.js";
-import { SendLog } from "../../../../utils/logChannel.js";
+import { LogAction } from "../../../../utils/logChannel.js";
+import { StartStaffCommand } from "../../../../utils/subcommands.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -10,9 +11,8 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 		.setDescription("Remove a school break")
 		.addStringOption((option) => option.setName("break").setDescription("The break").setAutocomplete(true).setRequired(true));
 
-export default async function command(interaction: ChatInputCommandInteraction) {
-	if (!interaction.guild) return;
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+export default async function command(interaction: GuildCommandInteraction) {
+	if (!(await StartStaffCommand(interaction, PermissionFlagsBits.Administrator))) return;
 
 	const removed = await RemoveBreak(interaction.guild.id, interaction.options.getString("break", true));
 	if (!removed) {
@@ -20,6 +20,6 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		return;
 	}
 
-	await interaction.editReply(Ok(`🗑️ **${removed.name}** is removed from \`/lov\`.`));
-	await SendLog(interaction.client, interaction.guild.id, `<@${interaction.user.id}> removed the break **${removed.name}** (${removed.start} — ${removed.end}, ${CityName(removed.city)}).`);
+	await interaction.editReply(Ok(`Removed **${removed.name}** from \`/lov\`.`));
+	await LogAction(interaction, `removed the break **${removed.name}** (${removed.start} to ${removed.end}, ${CityName(removed.city)}).`);
 }

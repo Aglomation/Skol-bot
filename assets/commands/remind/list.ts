@@ -1,33 +1,30 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
 import { EmbedBuilder, MessageFlags } from "discord.js";
-import { GetReminders, MAX_REMINDERS_PER_USER, REMINDER_COLOR } from "../../../features/reminders.js";
+import { MAX_PER_USER } from "../../../features/personalList.js";
+import { REMINDER_COLOR, Reminders } from "../../../features/reminders.js";
 import { Info } from "../../../utils/embeds.js";
+import { Cut, DiscordTime } from "../../../utils/format.js";
 
-// one line each, a long text is cut so 25 reminders fit in one embed
+// MAX_PER_USER lines have to fit in one embed
 const MAX_LINE_TEXT = 120;
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) => subcommand.setName("list").setDescription("See your reminders");
 
-export default async function command(interaction: ChatInputCommandInteraction) {
-	if (!interaction.guild) return;
+export default async function command(interaction: GuildCommandInteraction) {
 	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-	const reminders = await GetReminders(interaction.guild.id, interaction.user.id);
+	const reminders = await Reminders.Of(interaction.guild.id, interaction.user.id);
 	if (reminders.length === 0) {
 		await interaction.editReply(Info("You have no reminders. Set one with `/remind me`."));
 		return;
 	}
 
-	const lines = reminders.map((reminder) => {
-		const text = reminder.text.length > MAX_LINE_TEXT ? `${reminder.text.slice(0, MAX_LINE_TEXT - 1)}…` : reminder.text;
-		return `<t:${Math.floor(reminder.dueAt / 1000)}:R> · ${text}`;
-	});
-
+	const lines = reminders.map(({ dueAt, text }) => `${DiscordTime(dueAt, "R")} · ${Cut(text, MAX_LINE_TEXT)}`);
 	const embed = new EmbedBuilder()
 		.setColor(REMINDER_COLOR)
-		.setTitle("⏰ Your reminders")
+		.setTitle("Your reminders")
 		.setDescription(lines.join("\n"))
-		.setFooter({ text: `${reminders.length}/${MAX_REMINDERS_PER_USER} • /remind delete removes one` });
+		.setFooter({ text: `${reminders.length}/${MAX_PER_USER} • /remind delete removes one` });
 
-	await interaction.editReply({ embeds: [embed], allowedMentions: { parse: [] } });
+	await interaction.editReply({ embeds: [embed] });
 }

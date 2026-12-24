@@ -1,8 +1,8 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { MessageFlags, PermissionFlagsBits } from "discord.js";
-import { Fail, Info, Ok } from "../../../utils/embeds.js";
-import { ExplainError } from "../../../utils/errorText.js";
-import { GetTempChannel, WithChannelOption } from "./shared.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { PermissionFlagsBits } from "discord.js";
+import { Info, OkUnless } from "../../../utils/embeds.js";
+import { Attempt } from "../../../utils/errorText.js";
+import { StartTempCommand, WithChannelOption } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	WithChannelOption(
@@ -22,39 +22,22 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 			),
 	);
 
-export default async function command(
-	interaction: ChatInputCommandInteraction,
-) {
-	if (!interaction.guild) return;
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-
-	const channel = await GetTempChannel(interaction);
+export default async function command(interaction: GuildCommandInteraction) {
+	const channel = await StartTempCommand(interaction);
 	if (!channel) return;
 
 	const state = interaction.options.getString("state", true);
 	const everyone = interaction.guild.roles.everyone;
 
-	try {
-		// the whitelist is on when everyone is denied connecting
-		if (state === "state") {
-			const enabled = channel.permissionOverwrites.cache.get(everyone.id)?.deny.has(PermissionFlagsBits.Connect);
-			await interaction.editReply(Info(`🔒 Whitelist is **${enabled ? "on" : "off"}**`));
-			return;
-		}
-
-		const enabled = state === "enable";
-		await channel.permissionOverwrites.edit(everyone, {
-			Connect: !enabled,
-		});
-
-		await interaction.editReply(
-			Ok(
-				`${enabled ? "🔒" : "🔓"} Whitelist **${enabled ? "on" : "off"}** in <#${channel.id}>` +
-					(enabled ? "\n-# Only invited people and operators can join now, invite with `/tempvc invite`." : ""),
-			),
-		);
-	} catch (error) {
-		console.error("Failed to update temporary channel whitelist:", error);
-		await interaction.editReply(Fail(`Couldn't change it: ${ExplainError(error)}`));
+	if (state === "state") {
+		const enabled = channel.permissionOverwrites.cache.get(everyone.id)?.deny.has(PermissionFlagsBits.Connect);
+		await interaction.editReply(Info(`Whitelist is **${enabled ? "on" : "off"}**.`));
+		return;
 	}
+
+	const enabled = state === "enable";
+	// null and not true, that would also let in people whose role can't connect
+	const problem = await Attempt("change the whitelist", channel.permissionOverwrites.edit(everyone, { Connect: enabled ? false : null }));
+	const note = enabled ? "\n-# Only operators and invited people can join, use `/tempvc invite`." : "";
+	await interaction.editReply(OkUnless(problem, `Whitelist **${enabled ? "on" : "off"}** in <#${channel.id}>.${note}`));
 }

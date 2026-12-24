@@ -1,8 +1,9 @@
-import type { ChatInputCommandInteraction, GuildMember, SlashCommandSubcommandBuilder } from "discord.js";
-import { MessageFlags } from "discord.js";
-import { CanControl, GetSession, SetSleepTimer } from "../../../features/radio/player.js";
-import { Fail, Ok } from "../../../utils/embeds.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { SetSleepTimer } from "../../../features/radio/player.js";
+import { MINUTE_MS } from "../../../utils/duration.js";
+import { Ok } from "../../../utils/embeds.js";
 import { DiscordTime } from "../../../utils/format.js";
+import { StartRadioCommand } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -24,28 +25,17 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 				),
 		);
 
-export default async function command(interaction: ChatInputCommandInteraction) {
-	if (!interaction.guild) return;
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-
-	const session = GetSession(interaction.guild.id);
-	if (!session) {
-		await interaction.editReply(Fail("The radio isn't playing."));
-		return;
-	}
-	if (!(await CanControl(session, interaction.member as GuildMember))) {
-		await interaction.editReply(Fail(`Join <#${session.channelId}> to control the radio.`));
-		return;
-	}
+export default async function command(interaction: GuildCommandInteraction) {
+	const session = await StartRadioCommand(interaction);
+	if (!session) return;
 
 	const minutes = interaction.options.getInteger("after", true);
 	if (minutes === 0) {
-		const hadOne = session.sleepAt !== null;
 		SetSleepTimer(session, null);
-		await interaction.editReply(Ok(hadOne ? "💤 Sleep timer off, it plays until you stop it." : "💤 There was no sleep timer."));
+		await interaction.editReply(Ok("Sleep timer off."));
 		return;
 	}
 
-	SetSleepTimer(session, minutes * 60 * 1000);
-	await interaction.editReply(Ok(`💤 The radio stops ${DiscordTime(session.sleepAt ?? Date.now(), "R")}.\n-# Pick **Turn it off** to cancel.`));
+	SetSleepTimer(session, minutes * MINUTE_MS);
+	await interaction.editReply(Ok(`The radio stops ${DiscordTime(Date.now() + minutes * MINUTE_MS, "R")}.\n-# Pick **Turn it off** to cancel.`));
 }

@@ -1,41 +1,29 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { MessageFlags, PermissionFlagsBits } from "discord.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { PermissionFlagsBits } from "discord.js";
+import { ShowHistory } from "../../../features/modHistory.js";
 import type { ModActionType } from "../../../utils/moderationManager.js";
-import { HasPermission } from "../../../utils/permissions.js";
-import { ShowHistory, TYPE_CHOICES } from "./shared.js";
+import { UserOption } from "../../../utils/options.js";
+import { StartStaffCommand } from "../../../utils/subcommands.js";
+import { TypeOption } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("history")
 		.setDescription("See everything the moderators have done to a user")
-		.addUserOption((option) =>
-			option.setName("user").setDescription("User to look up").setRequired(true),
-		)
-		.addStringOption((option) =>
-			option
-				.setName("type")
-				.setDescription("Only show one type")
-				.setRequired(false)
-				.addChoices(...TYPE_CHOICES),
-		)
+		.addUserOption(UserOption("User to look up"))
+		.addStringOption(TypeOption)
 		.addBooleanOption((option) =>
 			option
 				.setName("voided")
-				.setDescription("Also show voided cases")
-				.setRequired(false),
+				.setDescription("Also show voided cases"),
 		);
 
-export default async function command(
-	interaction: ChatInputCommandInteraction,
-) {
-	if (!interaction.guild) return;
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-	if (!(await HasPermission(interaction, PermissionFlagsBits.ModerateMembers))) return;
+export default async function command(interaction: GuildCommandInteraction) {
+	if (!(await StartStaffCommand(interaction, PermissionFlagsBits.ModerateMembers))) return;
 
 	await ShowHistory(
 		interaction,
 		interaction.options.getUser("user", true),
-		interaction.guild.id,
 		interaction.options.getString("type") as ModActionType | null,
 		interaction.options.getBoolean("voided") ?? false,
 	);

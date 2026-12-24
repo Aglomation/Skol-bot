@@ -1,9 +1,8 @@
-import type { AutocompleteInteraction, ChatInputCommandInteraction } from "discord.js";
 import { InteractionContextType, PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
 
 import { GetBreakChoices } from "../../../features/breaks.js";
+import { Suggest } from "../../../utils/choices.js";
 import { RunSubcommand } from "../../../utils/subcommands.js";
-
 import { builder as lookupBuilder } from "./lookup.js";
 import { builder as lovBuilder } from "./lov.js";
 import { builder as postBuilder } from "./post.js";
@@ -27,20 +26,9 @@ const command: Command = {
 		.addSubcommandGroup(lovBuilder)
 		.addSubcommandGroup(stickyBuilder),
 
-	// the break option of lov remove is picked from the added breaks
-	async autocomplete(interaction: AutocompleteInteraction) {
-		const focused = interaction.options.getFocused(true);
-		if (focused.name !== "break" || !interaction.guildId) {
-			await interaction.respond([]);
-			return;
-		}
+	autocomplete: Suggest({ break: (typed, { guildId }) => GetBreakChoices(guildId, typed) }),
 
-		await interaction.respond(await GetBreakChoices(interaction.guildId, focused.value));
-	},
-
-	async execute(interaction: ChatInputCommandInteraction) {
-		await RunSubcommand(import.meta.url, interaction);
-	},
+	execute: (interaction) => RunSubcommand(import.meta.url, interaction),
 };
 
 export default command;

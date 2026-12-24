@@ -1,18 +1,7 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { GuildPremiumTier, MessageFlags } from "discord.js";
-import { Fail, Ok } from "../../../utils/embeds.js";
-import { ExplainError } from "../../../utils/errorText.js";
-import { GetTempChannel, WithChannelOption } from "./shared.js";
-
-// the highest bitrate each boost level allows
-function GetMaxBitrate(tier: GuildPremiumTier | null | undefined): number {
-	switch (tier) {
-		case GuildPremiumTier.Tier1: return 128000;
-		case GuildPremiumTier.Tier2: return 256000;
-		case GuildPremiumTier.Tier3: return 384000;
-		default: return 96000;
-	}
-}
+import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { Fail, OkUnless } from "../../../utils/embeds.js";
+import { Attempt } from "../../../utils/errorText.js";
+import { StartTempCommand, WithChannelOption } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	WithChannelOption(
@@ -22,7 +11,7 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 			.addIntegerOption((option) =>
 				option
 					.setName("quality")
-					.setDescription("The bitrate, what the server boosts allow is checked")
+					.setDescription("The bitrate, server boosts set the limit")
 					.setRequired(true)
 					.addChoices(
 						{ name: "8000 bps (Very Low)", value: 8000 },
@@ -36,28 +25,17 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 			),
 	);
 
-export default async function command(
-	interaction: ChatInputCommandInteraction,
-) {
-	if (!interaction.guild) return;
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-
-	const channel = await GetTempChannel(interaction);
+export default async function command(interaction: GuildCommandInteraction) {
+	const channel = await StartTempCommand(interaction);
 	if (!channel) return;
 
 	const bitrate = interaction.options.getInteger("quality", true);
-	const maxBitrate = GetMaxBitrate(interaction.guild.premiumTier);
-
+	const maxBitrate = interaction.guild.maximumBitrate;
 	if (bitrate > maxBitrate) {
 		await interaction.editReply(Fail(`Max bitrate here is **${maxBitrate / 1000} kbps**.`));
 		return;
 	}
 
-	try {
-		await channel.setBitrate(bitrate);
-		await interaction.editReply(Ok(`🎚️ Bitrate set to **${bitrate / 1000} kbps** in <#${channel.id}>`));
-	} catch (error) {
-		console.error("Failed to update temporary channel bitrate:", error);
-		await interaction.editReply(Fail(`Couldn't change it: ${ExplainError(error)}`));
-	}
+	const problem = await Attempt("change the bitrate", channel.setBitrate(bitrate));
+	await interaction.editReply(OkUnless(problem, `Bitrate set to **${bitrate / 1000} kbps** in <#${channel.id}>.`));
 }

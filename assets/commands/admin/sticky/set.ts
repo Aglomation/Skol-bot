@@ -1,9 +1,11 @@
-import type { ChatInputCommandInteraction, GuildTextBasedChannel, SlashCommandSubcommandBuilder } from "discord.js";
-import { ChannelType, MessageFlags, PermissionFlagsBits } from "discord.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { PermissionFlagsBits } from "discord.js";
 import { EditSticky } from "../../../../features/stickyEditor.js";
+import { PickedTextChannel, TextChannelOption } from "../../../../utils/channels.js";
 import { Fail } from "../../../../utils/embeds.js";
+import { BotPermissionProblem, HasPermission } from "../../../../utils/permissions.js";
+import { Respond } from "../../../../utils/respond.js";
 
-// what the bot needs in the channel to post the sticky with its pictures and remove the old one
 const NEEDED_PERMISSIONS = [
 	PermissionFlagsBits.ViewChannel,
 	PermissionFlagsBits.SendMessages,
@@ -16,27 +18,21 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("set")
 		.setDescription("Set or edit the sticky message of a channel, with a preview to change the color and images")
-		.addChannelOption((option) =>
-			option.setName("channel").setDescription("The channel, default is this one").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement),
-		);
+		.addChannelOption(TextChannelOption);
 
-export default async function command(interaction: ChatInputCommandInteraction) {
-	if (!interaction.guild) return;
+export default async function command(interaction: GuildCommandInteraction) {
+	if (!(await HasPermission(interaction, PermissionFlagsBits.Administrator))) return;
 
-	const picked = interaction.options.getChannel("channel");
-	const channel = interaction.guild.channels.cache.get(picked?.id ?? interaction.channelId);
-	if (channel?.type !== ChannelType.GuildText && channel?.type !== ChannelType.GuildAnnouncement) {
-		await interaction.reply({ ...Fail("A sticky message only works in text and announcement channels."), flags: MessageFlags.Ephemeral });
+	const channel = PickedTextChannel(interaction);
+	if (!channel) {
+		await Respond(interaction, Fail("A sticky message only works in text and announcement channels."));
 		return;
 	}
-	const permissions = channel.permissionsFor(interaction.guild.members.me ?? interaction.client.user);
-	if (!permissions?.has(NEEDED_PERMISSIONS)) {
-		await interaction.reply({
-			...Fail(`I need **Send Messages**, **Manage Messages**, **Embed Links** and **Attach Files** in <#${channel.id}>.`),
-			flags: MessageFlags.Ephemeral,
-		});
+	const problem = BotPermissionProblem(channel, NEEDED_PERMISSIONS);
+	if (problem) {
+		await Respond(interaction, Fail(problem));
 		return;
 	}
 
-	await EditSticky(interaction, channel as GuildTextBasedChannel, "text");
+	await EditSticky(interaction, channel, "text");
 }

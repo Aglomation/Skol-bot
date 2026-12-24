@@ -1,15 +1,14 @@
-// Max 25 per list (discord limit for a menu)
-// roleId null = no role
+// max 25 per list, discord's limit for a menu
 
 export type VerifyOption = {
 	key: string;
 	emoji?: string;
 	label: string;
 	roleId: string | null;
-	alumni?: boolean; // people that probably left the school, they get the alumni info
+	alumni?: boolean;
 };
 export const CITIES: VerifyOption[] = [
-	{ key: "bor", emoji: "✂️", label: "Borås", roleId: "1497160597220098148"  },
+	{ key: "bor", emoji: "✂️", label: "Borås", roleId: "1497160597220098148" },
 	{ key: "got", emoji: "🐟", label: "Göteborg", roleId: "1497160590647623690" },
 	{ key: "hal", emoji: "🍓", label: "Halmstad", roleId: "1497142973668917248" },
 	{ key: "hel", emoji: "🏰", label: "Helsingborg", roleId: "1497142972477734962" },
@@ -26,8 +25,7 @@ export const CITIES: VerifyOption[] = [
 	{ key: "ore", emoji: "🦅", label: "Örebro", roleId: "1497160592866283631" },
 ];
 
-// Teachers get their role from their email
-export const CLASSES: VerifyOption[] = [
+const CLASSES: VerifyOption[] = [
 	{ key: "ai", emoji: "🌐", label: "(AI) AI & Webbutveckling", roleId: "1497142963879280710" },
 	{ key: "dd", emoji: "👨‍🔧", label: "(DD) Digital Design", roleId: "1497142967578923101" },
 	{ key: "esport", emoji: "🎮", label: "(ES) E-sport", roleId: "1497140069872435215" },
@@ -36,7 +34,7 @@ export const CLASSES: VerifyOption[] = [
 	{ key: "musik", emoji: "🎶", label: "(MU) Musik", roleId: "1497140069872435212" },
 	{ key: "spelgrafik", emoji: "🖼️", label: "(SG) Spelgrafik", roleId: "1497140069872435211" },
 	{ key: "spelutv", emoji: "👾", label: "(SU) Spelutveckling", roleId: "1497140069872435210" },
-	{ key: "other", emoji: "👨‍🏫", label: "Annat", roleId: null },
+	{ key: "other", emoji: "👨‍🏫", label: "Annat", roleId: null }, // teachers get their role from their email
 ];
 
 export const YEARS: VerifyOption[] = [
@@ -48,7 +46,7 @@ export const YEARS: VerifyOption[] = [
 	{ key: "other", emoji: "🦖", label: "Annat (lärare)", roleId: "1497140069843079221" },
 ];
 
-export const PRONOUNS: VerifyOption[] = [
+const PRONOUNS: VerifyOption[] = [
 	{ key: "any", label: "Any", roleId: "1497140069843079219" },
 	{ key: "hehim", label: "He/Him", roleId: "1497140069843079218" },
 	{ key: "sheher", label: "She/Her", roleId: "1497140069805592745" },
@@ -57,10 +55,26 @@ export const PRONOUNS: VerifyOption[] = [
 	{ key: "other", label: "Other/Ask", roleId: "1497140069805592743" },
 ];
 
-// separator roles
-export const ROLE_GROUPS: { options: VerifyOption[]; separator: string }[] = [
-	{ options: CITIES, separator: "1497140674435350639" },
-	{ options: CLASSES, separator: "1497140069872435218" },
-	{ options: YEARS, separator: "1497140069843079227" },
-	{ options: PRONOUNS, separator: "1497140069843079220" },
-];
+export type VerifyStep = "city" | "class" | "year" | "pronouns";
+
+type Question = {
+	question: string;
+	note?: string;
+	placeholder: string;
+	options: VerifyOption[];
+	separatorRoleId: string;
+};
+
+// in the order they are asked
+export const QUESTIONS: Record<VerifyStep, Question> = {
+	city: { question: "Vilken stad går du i?", placeholder: "Välj din stad", options: CITIES, separatorRoleId: "1497140674435350639" },
+	class: { question: "Vilken inriktning läser du?", placeholder: "Välj din inriktning", options: CLASSES, separatorRoleId: "1497140069872435218" },
+	year: { question: "Vilken årskull går du i?", placeholder: "Välj ditt år", options: YEARS, separatorRoleId: "1497140069843079227" },
+	pronouns: {
+		question: "Vilka pronomen vill du använda?",
+		note: "Välj flera, eller hoppa över.",
+		placeholder: "Välj pronomen",
+		options: PRONOUNS,
+		separatorRoleId: "1497140069843079220",
+	},
+};

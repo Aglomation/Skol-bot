@@ -6,14 +6,12 @@ import { LegacyToActions } from "./legacyModeration.js";
 // Run this BEFORE you push the new schema, otherwise drizzle-kit drops the old columns with the data in them
 //   npx tsx scripts/migrateModeration.ts --dry   (only shows what would happen)
 //   npx tsx scripts/migrateModeration.ts
-// After it finishes run drizzle-kit push to remove the old columns
 // Safe to run again, profiles that already have moderation entries are skipped
 
 const dry = process.argv.includes("--dry");
 
 const oldColumns = ["timeout", "banned", "banreason", "banduration"];
 
-// depending on the driver the rows are either the result itself or in .rows
 async function Query<T = Record<string, unknown>>(query: ReturnType<typeof sql>): Promise<T[]> {
 	const result = await db.execute(query);
 	return (Array.isArray(result) ? result : (result as unknown as { rows: T[] }).rows) as T[];
@@ -41,7 +39,6 @@ try {
 			}
 		}
 
-		// profiles that already have moderation entries are skipped
 		const rows = await Query<{
 			id: string;
 			timeout: string | null;
@@ -67,7 +64,6 @@ try {
 				banduration: row.banduration,
 			});
 
-			// old data that isnt active anymore (ended mutes, cleared bans) has nothing to save
 			if (actions.length === 0) {
 				skipped++;
 				continue;

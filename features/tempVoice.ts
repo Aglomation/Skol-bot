@@ -1,128 +1,161 @@
-import type { Client, GuildBasedChannel, GuildMember, VoiceChannel } from "discord.js";
-import { ChannelType, OverwriteType, PermissionFlagsBits } from "discord.js";
+import type { CategoryChannel, Client, Guild, GuildBasedChannel, GuildMember, OverwriteData, Role, VoiceChannel, VoiceState } from "discord.js";
+import { ChannelType, EmbedBuilder, OverwriteType, PermissionFlagsBits, PermissionsBitField } from "discord.js";
 import { GetServerConfig } from "../utils/configManager.js";
-import { Notice } from "../utils/embeds.js";
+import { COLORS, Notice } from "../utils/embeds.js";
+import { SafeError } from "../utils/errorText.js";
 import { CreateJsonStore } from "../utils/jsonStore.js";
-import { NoteRename, RenameBlockedUntil } from "../utils/renameLimit.js";
+import { RateLimit } from "../utils/rateLimit.js";
+import { RenameChannel } from "../utils/renameLimit.js";
 
-// Who made which temporary channel, so an operator can't take it from them
-// Kept in memory so the checks don't wait, and in a file so a restart doesn't forget them
-const owners = new Map<string, string>();
+const BITRATE = 96000;
+
 const ownerStore = CreateJsonStore<Record<string, string>>("./cache/tempvcOwners.json", () => ({}));
 
-function SaveOwners(): void {
-	ownerStore
-		.Get()
-		.then((saved) => {
-			for (const key of Object.keys(saved)) delete saved[key];
-			Object.assign(saved, Object.fromEntries(owners));
-			return ownerStore.Save();
-		})
+export const GetTempOwner = async (channelId: string): Promise<string | undefined> => (await ownerStore.Get())[channelId];
+
+async function SetTempOwner(channelId: string, userId: string): Promise<void> {
+	(await ownerStore.Get())[channelId] = userId;
+	await ownerStore.Save();
+}
+
+async function DeleteTempChannel(channel: VoiceChannel): Promise<void> {
+	delete (await ownerStore.Get())[channel.id];
+	await ownerStore.Save();
+	await channel.delete().catch(() => null);
+}
+
+type TempVoiceSettings = { joinChannelId: string; categoryId: string };
+
+export async function GetTempVoiceSettings(guildId: string): Promise<TempVoiceSettings | null> {
+	const joinChannelId = await GetServerConfig(guildId, "tempVcMainChannel");
+	const categoryId = await GetServerConfig(guildId, "tempvcCategory");
+	return joinChannelId && categoryId ? { joinChannelId, categoryId } : null;
+}
+
+export const IsInTempCategory = (channel: GuildBasedChannel, { joinChannelId, categoryId }: TempVoiceSettings): channel is VoiceChannel =>
+	channel.type === ChannelType.GuildVoice && channel.id !== joinChannelId && channel.parentId === categoryId;
+
+// a channel an admin put in the category by hand has no member who can move people, so it is never deleted
+const IsTempChannel = (channel: GuildBasedChannel, settings: TempVoiceSettings): channel is VoiceChannel =>
+	IsInTempCategory(channel, settings) &&
+	channel.permissionOverwrites.cache.some(({ type, allow }) => type === OverwriteType.Member && allow.has(PermissionFlagsBits.MoveMembers));
+
+export const IsOwnerOrOperator = (channel: VoiceChannel, userId: string): boolean =>
+	!!channel.permissionOverwrites.cache.get(userId)?.allow.has(PermissionFlagsBits.MoveMembers);
+
+export async function GetViewerRole(guild: Guild): Promise<Role> {
+	const verifiedRoleId = await GetServerConfig(guild.id, "verifiedRoleId");
+	return guild.roles.cache.get(verifiedRoleId ?? "") ?? guild.roles.everyone;
+}
+
+export async function ChangeTempOwner(channel: VoiceChannel, fromId: string, toId: string): Promise<void> {
+	await channel.permissionOverwrites.edit(toId, { ViewChannel: true, Connect: true, Speak: true, MoveMembers: true });
+	await channel.permissionOverwrites.edit(fromId, { MoveMembers: null });
+	await SetTempOwner(channel.id, toId);
+	await channel
+		.send({ content: `<@${toId}>`, embeds: [Notice("info", "You now own this channel.")], allowedMentions: { users: [toId] } })
 		.catch(() => null);
 }
 
-export function SetTempOwner(channelId: string, userId: string): void {
-	owners.set(channelId, userId);
-	SaveOwners();
+const DefaultName = (owner: GuildMember) => `${owner.displayName}'s VC`;
+
+async function HandOver(channel: VoiceChannel, owner: GuildMember): Promise<void> {
+	const people = channel.members.filter((member) => !member.user.bot && member.id !== owner.id);
+	const next = people.find((member) => IsOwnerOrOperator(channel, member.id)) ?? people.first();
+	if (!next) return;
+
+	await ChangeTempOwner(channel, owner.id, next.id);
+	if (channel.name === DefaultName(owner)) await RenameChannel(channel, DefaultName(next));
 }
 
-export function GetTempOwner(channelId: string): string | null {
-	return owners.get(channelId) ?? null;
+type Grant = { id: string; type: OverwriteType; allow: bigint[] };
+
+// a channel made with overwrites of its own doesn't get the category's
+function BuildOverwrites(guild: Guild, categoryId: string, grants: Grant[]): OverwriteData[] {
+	// discord refuses the whole channel over a permission the bot doesn't have itself
+	const mine = (guild.members.me as GuildMember).permissions;
+	const settable = mine.has(PermissionFlagsBits.Administrator) ? PermissionsBitField.All : mine.bitfield & ~PermissionFlagsBits.ManageRoles;
+
+	const category = guild.channels.cache.get(categoryId) as CategoryChannel;
+	const overwrites = new Map<string, { type: OverwriteType; allow: bigint; deny: bigint }>();
+	for (const { id, type, allow, deny } of category.permissionOverwrites.cache.values()) {
+		overwrites.set(id, { type, allow: allow.bitfield & settable, deny: deny.bitfield & settable });
+	}
+	for (const { id, type, allow } of grants) {
+		const granted = PermissionsBitField.resolve(allow);
+		const inherited = overwrites.get(id) ?? { allow: 0n, deny: 0n };
+		overwrites.set(id, { type, allow: inherited.allow | granted, deny: inherited.deny & ~granted });
+	}
+	return [...overwrites].map(([id, overwrite]) => ({ id, ...overwrite }));
 }
 
-export function ForgetTempChannel(channelId: string): void {
-	if (owners.delete(channelId)) SaveOwners();
-}
+const creations = RateLimit(5 * 1000);
 
-/**
- * A temporary channel is a voice channel in the temp category that has a member with the move members permission, that is the owner or an operator
- * Channels an admin put in the category by hand don't have one, so they are never deleted
- */
-export function IsTempChannel(channel: GuildBasedChannel, mainChannelId: string, categoryId: string): channel is VoiceChannel {
-	return (
-		channel.type === ChannelType.GuildVoice &&
-		channel.id !== mainChannelId &&
-		channel.parentId === categoryId &&
-		channel.permissionOverwrites.cache.some(
-			(overwrite) => overwrite.type === OverwriteType.Member && overwrite.allow.has(PermissionFlagsBits.MoveMembers),
-		)
-	);
-}
+async function CreateTempChannel(state: VoiceState, member: GuildMember, categoryId: string): Promise<void> {
+	if (!creations.Try(member.id)) {
+		await state.disconnect("Too many temporary channels at once").catch(() => null);
+		return;
+	}
 
-/**
- * When the owner leaves a channel that still has people in it, the next person gets it, an operator first
- * Their rights are taken from the one who left, and the name changes if it was the default one
- * @returns the new owner, or null if the leaver wasn't the owner or nobody is left
- */
-export async function HandOverTempChannel(channel: VoiceChannel, leaver: GuildMember): Promise<GuildMember | null> {
-	if (GetTempOwner(channel.id) !== leaver.id) return null;
-
-	const people = channel.members.filter((member) => !member.user.bot && member.id !== leaver.id);
-	const isOperator = (member: GuildMember) => channel.permissionOverwrites.cache.get(member.id)?.allow.has(PermissionFlagsBits.MoveMembers);
-	const next = people.find(isOperator) ?? people.first();
-	if (!next) return null;
-
+	const { ViewChannel, Connect, Speak, MoveMembers } = PermissionFlagsBits;
+	const guild = member.guild;
+	let channel: VoiceChannel | null = null;
 	try {
-		await channel.permissionOverwrites.edit(next.id, { ViewChannel: true, Connect: true, Speak: true, MoveMembers: true });
-		await channel.permissionOverwrites.edit(leaver.id, { MoveMembers: null });
-		SetTempOwner(channel.id, next.id);
-
-		// skipped when discord's rename limit is used up, it would hold up the hand-over for minutes
-		if (channel.name === `${leaver.displayName.slice(0, 90)}'s VC` && !RenameBlockedUntil(channel.id)) {
-			await channel.setName(`${next.displayName.slice(0, 90)}'s VC`);
-			NoteRename(channel.id);
-		}
-		await channel
-			.send({ content: `<@${next.id}>`, embeds: [Notice("info", "👑 You now own this channel.")], allowedMentions: { users: [next.id] } })
-			.catch(() => null);
-		return next;
+		channel = await guild.channels.create({
+			name: DefaultName(member),
+			type: ChannelType.GuildVoice,
+			parent: categoryId,
+			bitrate: BITRATE,
+			permissionOverwrites: BuildOverwrites(guild, categoryId, [
+				{ id: member.id, type: OverwriteType.Member, allow: [ViewChannel, Connect, Speak, MoveMembers] },
+				{ id: (await GetViewerRole(guild)).id, type: OverwriteType.Role, allow: [ViewChannel] },
+			]),
+		});
+		await SetTempOwner(channel.id, member.id);
+		await state.setChannel(channel);
 	} catch (error) {
-		console.error("Could not hand over a temporary channel:", error);
-		return null;
+		console.error("Could not create a temporary voice channel:", SafeError(error));
+		// they left before the move, so nothing would delete it later
+		if (channel) await DeleteTempChannel(channel);
+		return;
 	}
+
+	const embed = new EmbedBuilder()
+		.setColor(COLORS.info)
+		.setTitle("Your voice channel")
+		.setDescription("`/tempvc name` · `/tempvc limit` · `/tempvc visibility` · `/tempvc invite`\n-# Whitelist is off by default.");
+	await channel.send({ content: `<@${member.id}>`, embeds: [embed], allowedMentions: { users: [member.id] } }).catch(() => null);
 }
 
-// Joining the main channel over and over would make a pile of channels
-const CREATE_COOLDOWN_MS = 5 * 1000;
-const lastCreated = new Map<string, number>();
+export async function UpdateTempChannels(before: VoiceState, after: VoiceState): Promise<void> {
+	const settings = await GetTempVoiceSettings(after.guild.id);
+	if (!settings) return;
 
-/**
- * @returns true if this user can get a new temporary channel now, and notes that they got one
- */
-export function CanCreateTempChannel(userId: string): boolean {
-	const now = Date.now();
-
-	if (lastCreated.size > 500) {
-		for (const [id, time] of lastCreated) {
-			if (now - time >= CREATE_COOLDOWN_MS) lastCreated.delete(id);
+	const left = before.channel;
+	if (left && IsTempChannel(left, settings)) {
+		if (left.members.size === 0) await DeleteTempChannel(left);
+		else if (before.member && (await GetTempOwner(left.id)) === before.member.id) {
+			// they still get their new channel when the old one is gone before it is handed over
+			await HandOver(left, before.member).catch((error) => console.error("Could not hand over a temporary channel:", SafeError(error)));
 		}
 	}
 
-	if (now - (lastCreated.get(userId) ?? 0) < CREATE_COOLDOWN_MS) return false;
-	lastCreated.set(userId, now);
-	return true;
+	if (after.channelId === settings.joinChannelId && after.member) await CreateTempChannel(after, after.member, settings.categoryId);
 }
 
-/**
- * Deletes the empty temporary channels, for the ones that were left behind when the bot was off
- */
 export async function SweepTempChannels(client: Client): Promise<void> {
-	// the owners from before the restart, for the channels that still exist
-	for (const [channelId, userId] of Object.entries(await ownerStore.Get())) {
-		if (!owners.has(channelId) && client.channels.cache.has(channelId)) owners.set(channelId, userId);
+	const owners = await ownerStore.Get();
+	for (const channelId of Object.keys(owners)) {
+		if (!client.channels.cache.has(channelId)) delete owners[channelId];
 	}
-	SaveOwners();
+	await ownerStore.Save();
 
 	for (const guild of client.guilds.cache.values()) {
-		const mainChannelId = await GetServerConfig(guild.id, "tempVcMainChannel");
-		const categoryId = await GetServerConfig(guild.id, "tempvcCategory");
-		if (!mainChannelId || !categoryId) continue;
+		const settings = await GetTempVoiceSettings(guild.id);
+		if (!settings) continue;
 
 		for (const channel of guild.channels.cache.values()) {
-			if (!IsTempChannel(channel, mainChannelId, categoryId) || channel.members.size > 0) continue;
-
-			ForgetTempChannel(channel.id);
-			await channel.delete("Empty temporary channel that was left behind").catch(() => null);
+			if (IsTempChannel(channel, settings) && channel.members.size === 0) await DeleteTempChannel(channel);
 		}
 	}
 }

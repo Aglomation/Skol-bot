@@ -1,6 +1,7 @@
-import type { AutocompleteInteraction, ChatInputCommandInteraction } from "discord.js";
 import { InteractionContextType, PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
-import { GetPollChoices } from "../../../features/poll.js";
+import { CanSeeVoters, GetPollChoices } from "../../../features/poll.js";
+import { Suggest } from "../../../utils/choices.js";
+import { CanView } from "../../../utils/permissions.js";
 import { RunSubcommand } from "../../../utils/subcommands.js";
 import { builder as createBuilder } from "./create.js";
 import { builder as endBuilder } from "./end.js";
@@ -15,21 +16,15 @@ const command: Command = {
 		.addSubcommand(endBuilder)
 		.addSubcommand(votersBuilder),
 
-	// the poll option is picked from the running polls, voters leaves out the anonymous ones, and the hidden ones for everyone but the admins
-	async autocomplete(interaction: AutocompleteInteraction) {
-		const focused = interaction.options.getFocused(true);
-		if (focused.name !== "poll" || !interaction.guildId) {
-			await interaction.respond([]);
-			return;
-		}
-		const voters = interaction.options.getSubcommand() === "voters";
-		const admin = interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ?? false;
-		await interaction.respond(await GetPollChoices(interaction.guildId, focused.value, (poll) => !voters || (!poll.anonymous && (!poll.hideResults || admin))));
-	},
+	autocomplete: Suggest({
+		poll: (typed, { guildId, member, options }) => {
+			const forVoters = options.getSubcommand() === "voters";
+			const isAdmin = member.permissions.has(PermissionFlagsBits.Administrator);
+			return GetPollChoices(guildId, typed, (poll) => CanView(member, poll.channelId) && (!forVoters || CanSeeVoters(poll, isAdmin)));
+		},
+	}),
 
-	async execute(interaction: ChatInputCommandInteraction) {
-		await RunSubcommand(import.meta.url, interaction);
-	},
+	execute: (interaction) => RunSubcommand(import.meta.url, interaction),
 };
 
 export default command;

@@ -1,11 +1,10 @@
 import type { Guild } from "discord.js";
 import { Colors, EmbedBuilder } from "discord.js";
 
-// the channels the rules point to (2 kap. 1 och 2 §§, 3 kap. 4 § and the footer), the embed can't show channel mentions as links
+// the rules only have the names of these channels, and a footer can't show links
 export const MENTIONED_CHANNELS_MESSAGE =
 	"**Channels mentioned in the rules:**\n2 kap. 1 och 2 §§: <#1497140071391039520>\n3 kap. 4 §: <#1497140071864864769>\nFooter: <#1499885683995840683>";
 
-/** One chapter of the rules as its own embed, every § is one paragraph in the description */
 function ChapterEmbed(title: string, paragraphs: string[]) {
 	return new EmbedBuilder()
 		.setTitle(title)
@@ -13,11 +12,7 @@ function ChapterEmbed(title: string, paragraphs: string[]) {
 		.setColor(Colors.Red);
 }
 
-/**
- * The rules as one embed per chapter, send them together as `embeds: BuildRulesEmbeds(guild)`.
- * Discord allows 10 embeds and 6000 characters in total per message.
- * Remember to change the date in the footer when a rule changes.
- */
+// when a rule changes, change the date in the footer too (and discord allows 6000 characters for all the embeds together)
 export function BuildRulesEmbeds(guild: Guild) {
 	const intro = new EmbedBuilder()
 		.setAuthor({ name: "Rules & Guidelines", iconURL: guild.iconURL() ?? undefined })

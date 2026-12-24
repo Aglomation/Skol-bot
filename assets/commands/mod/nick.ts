@@ -1,56 +1,43 @@
-import type { ChatInputCommandInteraction, GuildMember, SlashCommandSubcommandBuilder } from "discord.js";
-import { MessageFlags, PermissionFlagsBits } from "discord.js";
-import { Fail, Ok } from "../../../utils/embeds.js";
-import { ExplainError } from "../../../utils/errorText.js";
-import { SendLog } from "../../../utils/logChannel.js";
-import { CheckHierarchy, HasPermission } from "../../../utils/permissions.js";
-
-// the longest nickname discord allows
-const MAX_NICKNAME_LENGTH = 32;
+import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { PermissionFlagsBits } from "discord.js";
+import { Fail, OkUnless } from "../../../utils/embeds.js";
+import { Attempt } from "../../../utils/errorText.js";
+import { LogAction } from "../../../utils/logChannel.js";
+import { UserOption } from "../../../utils/options.js";
+import { CheckHierarchy } from "../../../utils/permissions.js";
+import { StartStaffCommand } from "../../../utils/subcommands.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("nick")
-		.setDescription("Changes or resets the nickname of a member")
-		.addUserOption((option) => option.setName("user").setDescription("The member").setRequired(true))
+		.setDescription("Change or reset a member's nickname")
+		.addUserOption(UserOption("The member"))
 		.addStringOption((option) =>
-			option.setName("nickname").setDescription("The new nickname, leave it empty to reset it").setMaxLength(MAX_NICKNAME_LENGTH),
+			option.setName("nickname").setDescription("The new nickname, leave it empty to reset it").setMaxLength(32),
 		);
 
-export default async function command(interaction: ChatInputCommandInteraction) {
-	if (!interaction.guild) return;
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+export default async function command(interaction: GuildCommandInteraction) {
+	if (!(await StartStaffCommand(interaction, PermissionFlagsBits.ManageNicknames))) return;
 
-	if (!(await HasPermission(interaction, PermissionFlagsBits.ManageNicknames))) return;
-
-	const member = interaction.options.getMember("user") as GuildMember | null;
+	const member = interaction.options.getMember("user");
 	if (!member) {
 		await interaction.editReply(Fail("They aren't in the server."));
 		return;
 	}
 
-	// changing your own nickname is fine, the other checks still apply
-	const problem = member.id === interaction.user.id ? null : CheckHierarchy(interaction.member as GuildMember, member);
-	if (problem) {
-		await interaction.editReply(Fail(problem));
+	const refusal = member.id === interaction.user.id ? null : CheckHierarchy(interaction.member, member);
+	if (refusal) {
+		await interaction.editReply(Fail(refusal));
 		return;
 	}
 
-	const nickname = interaction.options.getString("nickname")?.trim() || null;
+	const nickname = interaction.options.getString("nickname");
 	const before = member.nickname;
 
-	try {
-		await member.setNickname(nickname, `Set by ${interaction.user.username}`);
-	} catch (error) {
-		await interaction.editReply(Fail(`Couldn't change it: ${ExplainError(error)}`));
-		return;
-	}
+	const problem = await Attempt("change the nickname", member.setNickname(nickname, `Set by ${interaction.user.username}`));
+	await interaction.editReply(OkUnless(problem, `The nickname of <@${member.id}> is ${nickname ? `**${nickname}**` : "reset"}.`));
+	if (problem) return;
 
-	const now = nickname ? `**${nickname}**` : "reset";
-	await interaction.editReply(Ok(`✏️ The nickname of <@${member.id}> is ${now}.`));
-	await SendLog(
-		interaction.client,
-		interaction.guild.id,
-		`<@${interaction.user.id}> changed the nickname of <@${member.id}>: ${before ? `**${before}**` : "none"} → ${nickname ? `**${nickname}**` : "none"}.`,
-	);
+	const Name = (name: string | null) => (name ? `**${name}**` : "none");
+	await LogAction(interaction, `changed the nickname of <@${member.id}>: ${Name(before)} → ${Name(nickname)}.`);
 }

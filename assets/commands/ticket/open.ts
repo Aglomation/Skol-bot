@@ -1,21 +1,17 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { MessageFlags } from "discord.js";
-import { OpenTicket } from "../../../features/tickets.js";
-import { Fail, Ok } from "../../../utils/embeds.js";
-import { GetTicket } from "./shared.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { OpenTicket } from "../../../features/tickets/close.js";
+import { OkUnless } from "../../../utils/embeds.js";
+import { StartTicketCommand } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("open")
 		.setDescription("Open this ticket again (staff only)");
 
-export default async function command(interaction: ChatInputCommandInteraction) {
-	if (!interaction.guild) return;
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-
-	const ticket = await GetTicket(interaction, true, true);
+export default async function command(interaction: GuildCommandInteraction) {
+	const ticket = await StartTicketCommand(interaction, { staffOnly: true, allowClosed: true });
 	if (!ticket) return;
 
-	const error = await OpenTicket(ticket, interaction.user);
-	await interaction.editReply(error ? Fail(error) : Ok("🔓 Ticket opened."));
+	const problem = await OpenTicket(ticket, interaction.user);
+	await interaction.editReply(OkUnless(problem, "Ticket opened."));
 }

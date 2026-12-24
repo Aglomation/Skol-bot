@@ -1,11 +1,12 @@
-import { eq } from "drizzle-orm";
+import { eq, isNull } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { userProfileTable } from "../db/schema.js";
 
 try {
-	const usersWithoutIds = await db.query.userProfileTable.findMany({
-		where: { id: { isNull: true } },
-	});
+	const usersWithoutIds = await db
+		.select()
+		.from(userProfileTable)
+		.where(isNull(userProfileTable.id));
 
 	for (const user of usersWithoutIds) {
 		await db

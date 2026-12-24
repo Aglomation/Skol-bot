@@ -1,21 +1,9 @@
-import type { ChatInputCommandInteraction, GuildMember, SlashCommandSubcommandBuilder } from "discord.js";
-import { MessageFlags } from "discord.js";
-import { ChangeClaim } from "../../../features/tickets.js";
-import { Fail, Ok } from "../../../utils/embeds.js";
-import { GetTicket } from "./shared.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { ClaimCommand } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("unclaim")
-		.setDescription("Let go of this ticket, so someone else can take it (staff only)");
+		.setDescription("Let someone else take this ticket (staff)");
 
-export default async function command(interaction: ChatInputCommandInteraction) {
-	if (!interaction.guild) return;
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-
-	const ticket = await GetTicket(interaction, true);
-	if (!ticket) return;
-
-	const error = await ChangeClaim(ticket, interaction.member as GuildMember, false);
-	await interaction.editReply({ ...(error ? Fail(error) : Ok("You let go of this ticket.")), allowedMentions: { parse: [] } });
-}
+export default ClaimCommand(false, "You let go of this ticket.");

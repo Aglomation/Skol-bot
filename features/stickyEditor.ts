@@ -1,6 +1,5 @@
 import type { ButtonInteraction, ChatInputCommandInteraction, GuildTextBasedChannel, ModalSubmitInteraction } from "discord.js";
 import {
-	ActionRowBuilder,
 	ButtonBuilder,
 	ButtonStyle,
 	FileUploadBuilder,
@@ -9,15 +8,17 @@ import {
 	ModalBuilder,
 	TextInputStyle,
 } from "discord.js";
-import { Fail } from "../utils/embeds.js";
-import { ExplainError } from "../utils/errorText.js";
+import { Row } from "../utils/components.js";
+import { COLORS, Fail } from "../utils/embeds.js";
+import { CouldNot } from "../utils/errorText.js";
+import { HexColor } from "../utils/format.js";
 import { SendLog } from "../utils/logChannel.js";
-import { MODAL_TIMEOUT_MS, TextInput } from "../utils/modals.js";
+import { AskWithModal, TextInput } from "../utils/modals.js";
+import { Respond } from "../utils/respond.js";
 import type { ImageSlot, Sticky, StickyChanges, StickyImage } from "./sticky.js";
 import {
 	BuildStickyMessage,
 	DEFAULT_FOOTER,
-	DeleteImageFile,
 	GetSticky,
 	IsDiscordLink,
 	MAX_IMAGE_MB,
@@ -29,37 +30,27 @@ import {
 	UpdateSticky,
 } from "./sticky.js";
 
-/**
- * The editor of a sticky: a preview only the admin sees, with buttons for a form with the text and one with the look
- * The buttons are sticky:text:<channel id> and sticky:look:<channel id>
- */
-
 export const STICKY_BUTTON_ID = "sticky";
-export type EditorPart = "text" | "look";
+type EditorPart = "text" | "look";
 
-// what the footer field takes for "no footer"
 const NO_FOOTER = "-";
 
 const COLOR_NAMES: Record<string, number> = {
-	red: 0xe74c3c, röd: 0xe74c3c,
-	orange: 0xe67e22,
-	yellow: 0xf1c40f, gul: 0xf1c40f,
-	green: 0x2ecc71, grön: 0x2ecc71,
+	red: COLORS.error, röd: COLORS.error,
+	orange: COLORS.orange,
+	yellow: COLORS.warning, gul: COLORS.warning,
+	green: COLORS.success, grön: COLORS.success,
 	teal: 0x1abc9c, turkos: 0x1abc9c,
 	blue: 0x3498db, blå: 0x3498db,
-	blurple: 0x5865f2,
+	blurple: COLORS.info,
 	purple: 0x9b59b6, lila: 0x9b59b6,
 	pink: 0xff73b3, rosa: 0xff73b3,
 	white: 0xffffff, vit: 0xffffff,
-	grey: 0x95a5a6, gray: 0x95a5a6, grå: 0x95a5a6,
+	grey: COLORS.grey, gray: COLORS.grey, grå: COLORS.grey,
 	black: 0x23272a, svart: 0x23272a,
 };
 
-/**
- * "#5865F2", "5865f2", "#58f" or a name like "blue"
- * @returns The color, null for the default (empty), undefined if it isn't a color
- */
-export function ParseColor(text: string): number | null | undefined {
+function ParseColor(text: string): number | null | undefined {
 	const typed = text.trim().toLowerCase();
 	if (!typed || typed === "default") return null;
 	if (Object.hasOwn(COLOR_NAMES, typed)) return COLOR_NAMES[typed];
@@ -70,23 +61,19 @@ export function ParseColor(text: string): number | null | undefined {
 	return undefined;
 }
 
-const ColorText = (color: number | null | undefined) => (color == null ? "" : `#${color.toString(16).padStart(6, "0").toUpperCase()}`);
-
-/** What the link field shows for a picture: the link, or the name of the uploaded file */
 const PictureText = (image: StickyImage | null | undefined): string => (!image ? "" : "url" in image ? image.url : `📎 ${image.name}`);
 
-function TextModal(customId: string, sticky: Sticky | null): ModalBuilder {
-	const text = TextInput("text", TextInputStyle.Paragraph, MAX_STICKY_TEXT, sticky?.text ?? "").setRequired(true);
+function TextModal(sticky: Sticky | null): ModalBuilder {
+	const text = TextInput("text", TextInputStyle.Paragraph, { maxLength: MAX_STICKY_TEXT, value: sticky?.text, required: true });
 	const footer = sticky?.footer === undefined ? "" : (sticky.footer ?? NO_FOOTER);
 
 	return new ModalBuilder()
-		.setCustomId(customId)
-		.setTitle("📌 Sticky message")
+		.setTitle("Sticky message")
 		.addLabelComponents(
 			new LabelBuilder()
 				.setLabel("Title")
 				.setDescription("Optional, shown in bold at the top")
-				.setTextInputComponent(TextInput("title", TextInputStyle.Short, MAX_STICKY_TITLE, sticky?.title ?? "")),
+				.setTextInputComponent(TextInput("title", TextInputStyle.Short, { maxLength: MAX_STICKY_TITLE, value: sticky?.title })),
 			new LabelBuilder()
 				.setLabel("Text")
 				.setDescription("Markdown works, like **bold**, # headings and -# small text")
@@ -94,7 +81,7 @@ function TextModal(customId: string, sticky: Sticky | null): ModalBuilder {
 			new LabelBuilder()
 				.setLabel("Footer")
 				.setDescription(`Small text at the bottom. Empty is the default, ${NO_FOOTER} is no footer`)
-				.setTextInputComponent(TextInput("footer", TextInputStyle.Short, MAX_STICKY_FOOTER, footer, DEFAULT_FOOTER)),
+				.setTextInputComponent(TextInput("footer", TextInputStyle.Short, { maxLength: MAX_STICKY_FOOTER, value: footer, placeholder: DEFAULT_FOOTER })),
 		);
 }
 
@@ -104,7 +91,7 @@ function PictureLabels(slot: ImageSlot, current: StickyImage | null | undefined,
 		new LabelBuilder()
 			.setLabel(slot === "image" ? "Big image" : "Thumbnail")
 			.setDescription(`A link, ${where}. Empty it to remove the picture`)
-			.setTextInputComponent(TextInput(`${slot}Link`, TextInputStyle.Short, 2000, PictureText(current), "https://...")),
+			.setTextInputComponent(TextInput(`${slot}Link`, TextInputStyle.Short, { maxLength: 2000, value: PictureText(current), placeholder: "https://..." })),
 		new LabelBuilder()
 			.setLabel(slot === "image" ? "Or upload the big image" : "Or upload the thumbnail")
 			.setDescription(`png, jpg, gif or webp, at most ${MAX_IMAGE_MB} MB. Replaces the link`)
@@ -112,38 +99,33 @@ function PictureLabels(slot: ImageSlot, current: StickyImage | null | undefined,
 	];
 }
 
-function LookModal(customId: string, sticky: Sticky): ModalBuilder {
+function LookModal(sticky: Sticky): ModalBuilder {
 	return new ModalBuilder()
-		.setCustomId(customId)
-		.setTitle("🎨 Sticky look")
+		.setTitle("Sticky look")
 		.addLabelComponents(
 			new LabelBuilder()
 				.setLabel("Color")
 				.setDescription("Like #FF73B3, or blue, pink, green... Empty is the default")
-				.setTextInputComponent(TextInput("color", TextInputStyle.Short, 20, ColorText(sticky.color), ColorText(STICKY_COLOR))),
+				.setTextInputComponent(TextInput("color", TextInputStyle.Short, { maxLength: 20, value: sticky.color == null ? "" : HexColor(sticky.color), placeholder: HexColor(STICKY_COLOR) })),
 			...PictureLabels("image", sticky.image, "shown under the text"),
 			...PictureLabels("thumbnail", sticky.thumbnail, "small in the top right corner"),
 		);
 }
 
-/** The preview with the buttons, only the admin sees it */
-export async function BuildEditor(channelId: string, sticky: Sticky) {
-	const buttons = new ActionRowBuilder<ButtonBuilder>().addComponents(
-		new ButtonBuilder().setCustomId(`${STICKY_BUTTON_ID}:text:${channelId}`).setLabel("Text").setEmoji("✏️").setStyle(ButtonStyle.Primary),
-		new ButtonBuilder().setCustomId(`${STICKY_BUTTON_ID}:look:${channelId}`).setLabel("Color & images").setEmoji("🎨").setStyle(ButtonStyle.Secondary),
+async function BuildEditor(channelId: string, sticky: Sticky) {
+	const buttons = Row(
+		new ButtonBuilder().setCustomId(`${STICKY_BUTTON_ID}:text:${channelId}`).setLabel("Text").setStyle(ButtonStyle.Primary),
+		new ButtonBuilder().setCustomId(`${STICKY_BUTTON_ID}:look:${channelId}`).setLabel("Color & images").setStyle(ButtonStyle.Secondary),
 	);
 
 	return {
-		content: `-# 👀 Preview, the sticky is live in <#${channelId}>. \`/admin sticky remove\` takes it away.`,
+		content: `-# Preview, the sticky is live in <#${channelId}>. \`/admin sticky remove\` takes it away.`,
 		...(await BuildStickyMessage(sticky)),
-		// the pictures of the preview before are replaced, not added to
-		attachments: [],
 		components: [buttons],
-		allowedMentions: { parse: [] },
 	};
 }
 
-function ReadText(submitted: ModalSubmitInteraction): StickyChanges | string {
+function ReadText(submitted: ModalSubmitInteraction): StickyChanges | Problem {
 	const text = submitted.fields.getTextInputValue("text").trim();
 	if (!text) return "The text is empty.";
 
@@ -155,64 +137,48 @@ function ReadText(submitted: ModalSubmitInteraction): StickyChanges | string {
 	};
 }
 
-/** The picture of one slot from the form: an upload wins over the link, an unchanged field keeps what was there */
 async function ReadPicture(submitted: ModalSubmitInteraction, slot: ImageSlot, current: StickyImage | null | undefined, channelId: string) {
 	const upload = submitted.fields.getUploadedFiles(`${slot}File`)?.first();
-	if (upload) {
-		if (upload.size > MAX_IMAGE_MB * 1024 * 1024) return `The ${slot} is too big, the most is ${MAX_IMAGE_MB} MB.`;
-		return SaveStickyImage(channelId, slot, upload.url, upload.name);
-	}
+	if (upload) return SaveStickyImage(channelId, slot, upload.url, upload.name);
 
 	const link = submitted.fields.getTextInputValue(`${slot}Link`).trim();
 	if (!link) return null;
-	if (current && link === PictureText(current)) return current;
+	if (link === PictureText(current)) return current;
 
 	const url = URL.canParse(link) ? new URL(link) : null;
-	if (!url || (url.protocol !== "https:" && url.protocol !== "http:")) return `The ${slot} link has to start with https://`;
-	// discord's links to uploads stop working after about a day, those are downloaded like an upload
+	if (!url?.protocol.startsWith("http")) return `The ${slot} link has to start with https://`;
+	// these stop working after about a day
 	if (IsDiscordLink(url)) return SaveStickyImage(channelId, slot, url.href, url.pathname.split("/").at(-1) || slot);
 	return { url: url.href };
 }
 
-async function ReadLook(submitted: ModalSubmitInteraction, sticky: Sticky, channelId: string): Promise<StickyChanges | string> {
+async function ReadLook(submitted: ModalSubmitInteraction, sticky: Sticky, channelId: string): Promise<StickyChanges | Problem> {
 	const color = ParseColor(submitted.fields.getTextInputValue("color"));
 	if (color === undefined) return "Write the color like `#FF73B3` or a name like `blue`.";
 
 	const image = await ReadPicture(submitted, "image", sticky.image, channelId);
 	if (typeof image === "string") return image;
 	const thumbnail = await ReadPicture(submitted, "thumbnail", sticky.thumbnail, channelId);
-	if (typeof thumbnail === "string") {
-		// the image was saved already, but isn't used now
-		if (image !== sticky.image) await DeleteImageFile(image);
-		return thumbnail;
-	}
+	if (typeof thumbnail === "string") return thumbnail;
 
 	return { color, image, thumbnail };
 }
 
-/**
- * Opens the form for the text or the look, saves the answer and shows the editor
- * From the command a new editor is sent, from its buttons the editor that is there changes
- */
 export async function EditSticky(interaction: ChatInputCommandInteraction | ButtonInteraction, channel: GuildTextBasedChannel, part: EditorPart) {
 	const sticky = await GetSticky(channel.id);
 	if (part === "look" && !sticky) {
-		await interaction.reply({ ...Fail(`<#${channel.id}> has no sticky message anymore.`), flags: MessageFlags.Ephemeral });
+		await Respond(interaction, Fail(`<#${channel.id}> has no sticky message anymore.`));
 		return;
 	}
 
-	// the form is the first answer, so this can't be deferred
-	const customId = `stickymodal:${interaction.id}`;
-	await interaction.showModal(part === "look" && sticky ? LookModal(customId, sticky) : TextModal(customId, sticky));
-
-	const submitted = await interaction.awaitModalSubmit({ time: MODAL_TIMEOUT_MS, filter: (modal) => modal.customId === customId }).catch(() => null);
+	const submitted = await AskWithModal(interaction, part === "look" && sticky ? LookModal(sticky) : TextModal(sticky));
 	if (!submitted) return;
 
 	const fromEditor = submitted.isFromMessage();
 	if (fromEditor) await submitted.deferUpdate();
 	else await submitted.deferReply({ flags: MessageFlags.Ephemeral });
 
-	// from the editor the problem comes as its own message so the editor stays, from the command it is the answer
+	// from the editor, editReply would replace the editor itself
 	const ShowProblem = (text: string) =>
 		fromEditor ? submitted.followUp({ ...Fail(text), flags: MessageFlags.Ephemeral }) : submitted.editReply(Fail(text));
 
@@ -230,8 +196,7 @@ export async function EditSticky(interaction: ChatInputCommandInteraction | Butt
 		await submitted.editReply(await BuildEditor(channel.id, saved));
 		await LogChange(interaction.user.id, channel, part, !!current);
 	} catch (error) {
-		console.error("Could not save the sticky message:", error);
-		await ShowProblem(`Couldn't save it: ${ExplainError(error)}`).catch(() => null);
+		await ShowProblem(CouldNot("save the sticky message", error));
 	}
 }
 

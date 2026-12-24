@@ -1,40 +1,29 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { MessageFlags } from "discord.js";
-import { CanManageGiveaway, FindGiveaway, IsActive, RerollGiveaway } from "../../../features/giveaway.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { MAX_WINNERS, RerollGiveaway } from "../../../features/giveaway.js";
 import { Fail, Ok, Warn } from "../../../utils/embeds.js";
-import { ExplainError } from "../../../utils/errorText.js";
+import { CouldNot } from "../../../utils/errorText.js";
+import type { GiveawayInteraction } from "./shared.js";
+import { GiveawayOption, StartGiveawayCommand } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("reroll")
-		.setDescription("Draw new winners for a giveaway that ended, the old winners can't win again")
-		.addStringOption((option) =>
-			option.setName("giveaway").setDescription("The giveaway that ended").setAutocomplete(true).setRequired(true),
-		)
+		.setDescription("Draw new winners for an ended giveaway, old winners are skipped")
+		.addStringOption(GiveawayOption("The ended giveaway"))
 		.addIntegerOption((option) =>
-			option.setName("winners").setDescription("How many new winners (default 1)").setMinValue(1),
+			option.setName("winners").setDescription("How many new winners (default 1)").setMinValue(1).setMaxValue(MAX_WINNERS),
 		);
 
-export default async function command(interaction: ChatInputCommandInteraction) {
-	if (!interaction.guild) return;
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+export default async function command(interaction: GiveawayInteraction) {
+	const giveaway = await StartGiveawayCommand(interaction, "reroll", "ended");
+	if (!giveaway) return;
 
-	const giveaway = await FindGiveaway(interaction.guild.id, interaction.options.getString("giveaway", true));
-	if (!giveaway) {
-		await interaction.editReply(Fail("Giveaway not found, pick one from the list.\n-# Ended giveaways are kept for 7 days."));
-		return;
-	}
-	if (!(await CanManageGiveaway(interaction, giveaway, "reroll"))) return;
-	if (IsActive(giveaway)) {
-		await interaction.editReply(Warn("That giveaway is still running, end it first with `/giveaway end`."));
-		return;
-	}
-
+	const count = interaction.isChatInputCommand() ? (interaction.options.getInteger("winners") ?? 1) : 1;
 	try {
-		const winners = await RerollGiveaway(interaction.client, giveaway, interaction.options.getInteger("winners") ?? 1);
-		await interaction.editReply(winners.length > 0 ? Ok("🎉 New winners drawn and announced.") : Warn("Nobody else can win, there are no more valid entries."));
+		const winners = await RerollGiveaway(interaction.client, giveaway, count);
+		if (winners.length === 0) await interaction.editReply(Warn("Nobody else can win, there are no valid entries left."));
+		else await interaction.editReply(Ok(`New ${winners.length === 1 ? "winner" : "winners"} drawn and announced.`));
 	} catch (error) {
-		console.error("Could not reroll a giveaway:", error);
-		await interaction.editReply(Fail(`Couldn't reroll the giveaway: ${ExplainError(error)}`));
+		await interaction.editReply(Fail(CouldNot("reroll the giveaway", error)));
 	}
 }

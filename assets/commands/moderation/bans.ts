@@ -1,9 +1,10 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { EmbedBuilder, MessageFlags, PermissionFlagsBits } from "discord.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { EmbedBuilder, PermissionFlagsBits } from "discord.js";
+import { FormatAction, MakePages, SendPages } from "../../../features/modHistory.js";
 import { COLORS, Info } from "../../../utils/embeds.js";
+import type { ServerAction } from "../../../utils/moderationManager.js";
 import { FlattenActions, GetActiveBan, GetModProfiles } from "../../../utils/moderationManager.js";
-import { HasPermission } from "../../../utils/permissions.js";
-import { FormatAction, MakePages, SendPages } from "./shared.js";
+import { StartStaffCommand } from "../../../utils/subcommands.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -12,29 +13,18 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 		.addBooleanOption((option) =>
 			option
 				.setName("active")
-				.setDescription("Only show bans that are active right now")
-				.setRequired(false),
+				.setDescription("Only show bans that are active right now"),
 		);
 
-export default async function command(
-	interaction: ChatInputCommandInteraction,
-) {
-	if (!interaction.guild) return;
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-	if (!(await HasPermission(interaction, PermissionFlagsBits.ModerateMembers))) return;
+export default async function command(interaction: GuildCommandInteraction) {
+	if (!(await StartStaffCommand(interaction, PermissionFlagsBits.ModerateMembers))) return;
 
-	const onlyActive = interaction.options.getBoolean("active") ?? false;
+	const onlyActive = interaction.options.getBoolean("active");
 
 	const profiles = await GetModProfiles(interaction.guild.id, ["softban"]);
 
-	// the case number of every ban that is active right now
-	const BanKey = (userId: string, number: number) => `${userId}:${number}`;
-	const activeBans = new Set<string>();
-	for (const profile of profiles) {
-		const ban = GetActiveBan({ moderation: profile.actions });
-		if (ban) activeBans.add(BanKey(profile.userId, ban.number));
-	}
-	const IsActive = (entry: { userId: string; number: number }) => activeBans.has(BanKey(entry.userId, entry.number));
+	const activeBans = new Map(profiles.map((profile) => [profile.userId, GetActiveBan(profile)?.number]));
+	const IsActive = (entry: ServerAction) => activeBans.get(entry.userId) === entry.number;
 
 	const entries = FlattenActions(profiles)
 		.filter((entry) => entry.action.type === "softban" && !entry.action.voided)
@@ -46,15 +36,9 @@ export default async function command(
 		return;
 	}
 
-	const pages = MakePages(
-		entries.map((entry) => `${IsActive(entry) ? "🔴" : "⚪"} ${FormatAction(entry, entry.userId)}`),
-	);
+	const lines = entries.map((entry) => `${IsActive(entry) ? "🔴" : "⚪"} ${FormatAction(entry, { userId: entry.userId })}`);
+	const pages = MakePages(lines).map((page) => `🔴 active • ⚪ ended\n\n${page}`);
 
-	await SendPages(interaction, pages, (text, page, total) =>
-		new EmbedBuilder()
-			.setTitle(onlyActive ? "🔨 Active bans" : "🔨 Latest bans")
-			.setDescription(`🔴 active • ⚪ ended\n\n${text}`)
-			.setColor(COLORS.error)
-			.setFooter({ text: `Page ${page + 1}/${total} • ${entries.length} entries` }),
-	);
+	const embed = new EmbedBuilder().setTitle(onlyActive ? "Active bans" : "Latest bans").setColor(COLORS.error);
+	await SendPages(interaction, embed, pages, `${entries.length} entries`);
 }

@@ -1,20 +1,19 @@
-import type { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { EmbedBuilder, MessageFlags, PermissionFlagsBits } from "discord.js";
+import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { EmbedBuilder, PermissionFlagsBits } from "discord.js";
 import { eq, sql } from "drizzle-orm";
 import { db } from "../../../db/client.js";
 import { userProfileTable } from "../../../db/schema.js";
 import { GetSessions, IsActive } from "../../../features/lfg.js";
-import { IsTicketChannel, IsTicketClosed } from "../../../features/tickets.js";
+import { IsTicketChannel, IsTicketClosed } from "../../../features/tickets/ticket.js";
 import { GetFullServerConfig } from "../../../utils/configManager.js";
 import { COLORS } from "../../../utils/embeds.js";
-import { HasPermission } from "../../../utils/permissions.js";
+import { DiscordTime } from "../../../utils/format.js";
+import { StartStaffCommand } from "../../../utils/subcommands.js";
 import { GetTasks } from "../../../utils/taskStatus.js";
 import { SETTINGS } from "../config/settings.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand.setName("status").setDescription("Shows how the bot is doing");
-
-const Time = (timestamp: number) => `<t:${Math.floor(timestamp / 1000)}:R>`;
 
 async function GetProfileCounts(guildId: string): Promise<{ total: number; emails: number } | null> {
 	try {
@@ -22,7 +21,7 @@ async function GetProfileCounts(guildId: string): Promise<{ total: number; email
 			.select({ total: sql<number>`count(*)`, emails: sql<number>`count(${userProfileTable.email})` })
 			.from(userProfileTable)
 			.where(eq(userProfileTable.serverId, guildId));
-		return { total: Number(row.total), emails: Number(row.emails) };
+		return row;
 	} catch {
 		return null;
 	}
@@ -38,11 +37,8 @@ async function GetDatabasePing(): Promise<string> {
 	}
 }
 
-export default async function command(interaction: ChatInputCommandInteraction) {
-	if (!interaction.guild) return;
-	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-
-	if (!(await HasPermission(interaction, PermissionFlagsBits.Administrator))) return;
+export default async function command(interaction: GuildCommandInteraction) {
+	if (!(await StartStaffCommand(interaction, PermissionFlagsBits.Administrator))) return;
 
 	const guild = interaction.guild;
 	const client = interaction.client;
@@ -54,28 +50,23 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 		GetSessions(guild.id),
 	]);
 
-	const missing = SETTINGS.filter((setting) => !config?.[setting.key]);
-	const categoryId = config?.ticketCategory;
-	const openTickets = categoryId ? guild.channels.cache.filter((channel) => IsTicketChannel(channel, categoryId) && !IsTicketClosed(channel)).size : 0;
+	const missing = SETTINGS.filter((setting) => (config?.[setting.key] ?? setting.fallback ?? null) === null);
+	const openTickets = guild.channels.cache.filter((channel) => IsTicketChannel(channel, config?.ticketCategory) && !IsTicketClosed(channel)).size;
 
-	const tasks = GetTasks().map(([name, status]) => {
-		if (status.lastError && (!status.lastRun || (status.lastErrorAt ?? 0) > status.lastRun)) {
-			return `⚠️ ${name}: failed ${Time(status.lastErrorAt ?? 0)}, ${status.lastError}`;
-		}
-		return status.lastRun ? `✅ ${name}: ${Time(status.lastRun)}` : `⏳ ${name}: not run yet`;
+	const tasks = GetTasks().map(([name, { lastRun, lastError, lastErrorAt }]) => {
+		if (lastErrorAt && lastErrorAt > (lastRun ?? 0)) return `⚠️ ${name}: failed ${DiscordTime(lastErrorAt, "R")}, ${lastError}`;
+		return lastRun ? `✅ ${name}: ${DiscordTime(lastRun, "R")}` : `⏳ ${name}: not run yet`;
 	});
 
-	const runtime = process.versions.bun ? `Bun ${process.versions.bun}` : `Node ${process.versions.node}`;
-
 	const embed = new EmbedBuilder()
-		.setTitle("📊 Bot status")
+		.setTitle("Bot status")
 		.setColor(missing.length > 0 || databasePing === "not reachable" ? COLORS.warning : COLORS.success)
 		.addFields(
-			{ name: "Online since", value: Time(Date.now() - process.uptime() * 1000), inline: true },
+			{ name: "Online since", value: DiscordTime(Date.now() - process.uptime() * 1000, "R"), inline: true },
 			{ name: "Discord", value: `${Math.round(client.ws.ping)} ms`, inline: true },
 			{ name: "Database", value: databasePing, inline: true },
 			{ name: "Memory", value: `${Math.round(process.memoryUsage().rss / 1048576)} MB`, inline: true },
-			{ name: "Runtime", value: runtime, inline: true },
+			{ name: "Runtime", value: `Bun ${process.versions.bun}`, inline: true },
 			{ name: "Servers", value: `${client.guilds.cache.size}`, inline: true },
 			{
 				name: "This server",
@@ -90,7 +81,7 @@ export default async function command(interaction: ChatInputCommandInteraction) 
 				name: `Settings (${SETTINGS.length - missing.length}/${SETTINGS.length})`,
 				value: missing.length > 0 ? `Not set: ${missing.map((setting) => setting.label).join(", ")}` : "Everything is set",
 			},
-			{ name: "Background tasks", value: tasks.length > 0 ? tasks.join("\n").slice(0, 1000) : "None" },
+			{ name: "Background tasks", value: tasks.join("\n").slice(0, 1000) },
 		);
 
 	await interaction.editReply({ embeds: [embed] });

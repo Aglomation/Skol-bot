@@ -1,4 +1,3 @@
-import type { ChatInputCommandInteraction } from "discord.js";
 import { InteractionContextType, SlashCommandBuilder } from "discord.js";
 
 import { RunSubcommand } from "../../../utils/subcommands.js";
@@ -7,6 +6,7 @@ import { builder as DeleteMe } from "./deleteme.js";
 import { builder as myData } from "./mydata.js";
 import { builder as Option } from "./options.js";
 import { builder as Policy } from "./policy.js";
+import { builder as Warnings } from "./warnings.js";
 
 const command: Command = {
 	data: new SlashCommandBuilder()
@@ -16,11 +16,10 @@ const command: Command = {
 		.addSubcommand(Policy)
 		.addSubcommand(Option)
 		.addSubcommand(DeleteMe)
-		.addSubcommand(myData),
+		.addSubcommand(myData)
+		.addSubcommand(Warnings),
 
-	async execute(interaction: ChatInputCommandInteraction) {
-		await RunSubcommand(import.meta.url, interaction);
-	},
+	execute: (interaction) => RunSubcommand(import.meta.url, interaction),
 };
 
 export default command;

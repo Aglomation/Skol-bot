@@ -22,9 +22,8 @@ export default async function command(interaction: GuildCommandInteraction) {
 	if (!member) return;
 	const user = member.user;
 
-	const owner = GetTempOwner(channel.id);
-	const caller = interaction.member;
-	if (owner && owner !== interaction.user.id && !caller.permissions.has(PermissionFlagsBits.MoveMembers)) {
+	const owner = await GetTempOwner(channel.id);
+	if (owner && owner !== interaction.user.id && !interaction.member.permissions.has(PermissionFlagsBits.MoveMembers)) {
 		await interaction.editReply(Fail("Only the owner can change who is an operator."));
 		return;
 	}

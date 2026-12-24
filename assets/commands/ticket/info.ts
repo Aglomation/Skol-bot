@@ -26,11 +26,11 @@ export default async function command(interaction: GuildCommandInteraction) {
 		.setTitle(ticket.name)
 		.setColor(IsTicketClosed(ticket) ? COLORS.error : COLORS.success)
 		.addFields(
-			{ name: "Owner", value: ownerId ? `<@${ownerId}>` : "Unknown", inline: true },
+			{ name: "Owner", value: `<@${ownerId}>`, inline: true },
 			{ name: "Status", value: IsTicketClosed(ticket) ? "Closed" : "Open", inline: true },
 			{ name: "Handled by", value: claimerId ? `<@${claimerId}>` : "Nobody yet", inline: true },
 			{ name: "Created", value: DiscordTime(ticket.createdTimestamp, "R"), inline: true },
-			{ name: "Added people", value: added.length > 0 ? added.join(", ").slice(0, 1024) : "Nobody" },
+			{ name: "Added people", value: added.length > 0 ? added.join(", ") : "Nobody" },
 		);
 
 	await interaction.editReply({ embeds: [embed] });

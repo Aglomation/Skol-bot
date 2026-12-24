@@ -4,6 +4,7 @@ import type { ServerSettings } from "../../../utils/configManager.js";
 import { GetFullServerConfig, UpdateServerConfig } from "../../../utils/configManager.js";
 import { Fail, Ok, Warn } from "../../../utils/embeds.js";
 import { StartStaffCommand } from "../../../utils/subcommands.js";
+import type { Setting } from "./settings.js";
 import { SETTINGS } from "./settings.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -21,11 +22,7 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 export default async function command(interaction: GuildCommandInteraction) {
 	if (!(await StartStaffCommand(interaction, PermissionFlagsBits.Administrator))) return;
 
-	const setting = SETTINGS.find((candidate) => candidate.name === interaction.options.getString("setting", true));
-	if (!setting) {
-		await interaction.editReply(Fail("Unknown setting."));
-		return;
-	}
+	const setting = SETTINGS.find((candidate) => candidate.name === interaction.options.getString("setting", true)) as Setting;
 
 	const config = await GetFullServerConfig(interaction.guild.id);
 	if (config?.[setting.key] == null) {

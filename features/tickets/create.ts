@@ -1,5 +1,5 @@
 import type { CategoryChannel, Guild, GuildBasedChannel, TextChannel, User } from "discord.js";
-import { ButtonStyle, ChannelType, EmbedBuilder, OverwriteType, PermissionFlagsBits } from "discord.js";
+import { ButtonStyle, ChannelType, EmbedBuilder, OverwriteType } from "discord.js";
 import { GetServerConfig } from "../../utils/configManager.js";
 import { MINUTE_MS } from "../../utils/duration.js";
 import { COLORS, Fail, Ok, Warn } from "../../utils/embeds.js";
@@ -19,13 +19,6 @@ const TICKET_PING_ROLE_ID = "1560617409998757992";
 
 const ticketCreations = RateLimit(5 * MINUTE_MS);
 
-const BOT_PERMISSIONS_IN_CATEGORY = [
-	PermissionFlagsBits.ViewChannel,
-	PermissionFlagsBits.SendMessages,
-	PermissionFlagsBits.ManageChannels,
-	PermissionFlagsBits.ManageRoles,
-];
-
 type TicketUrgency = "none" | "mods" | "admins" | "owner";
 
 export const TICKET_URGENCIES: Record<TicketUrgency, { label: string; style: ButtonStyle }> = {
@@ -35,17 +28,11 @@ export const TICKET_URGENCIES: Record<TicketUrgency, { label: string; style: But
 	owner: { label: "Owner", style: ButtonStyle.Danger },
 };
 
-export const IsTicketUrgency = (value: string | undefined): value is TicketUrgency => !!value && Object.hasOwn(TICKET_URGENCIES, value);
-
 async function FindTicketCategory(interaction: GuildButtonInteraction): Promise<CategoryChannel | null> {
 	const guild = interaction.guild;
 	const category = guild.channels.cache.get((await GetServerConfig(guild.id, "ticketCategory")) ?? "");
 	if (category?.type !== ChannelType.GuildCategory) {
 		await interaction.editReply(Fail("Tickets aren't set up here, contact a moderator."));
-		return null;
-	}
-	if (!guild.members.me || !category.permissionsFor(guild.members.me).has(BOT_PERMISSIONS_IN_CATEGORY)) {
-		await interaction.editReply(Fail("I'm missing permissions in the ticket category, contact an admin."));
 		return null;
 	}
 	return category;
@@ -57,11 +44,8 @@ async function FindTicketPing(guild: Guild, urgency: TicketUrgency): Promise<Tic
 	if (urgency === "none") return {};
 	if (urgency === "owner") return { userId: guild.ownerId };
 
-	const modRoleId = await GetServerConfig(guild.id, "modRoleId");
-	const adminRoleId = await GetServerConfig(guild.id, "adminRoleId");
-	const order = urgency === "mods" ? [TICKET_PING_ROLE_ID, modRoleId, adminRoleId] : [adminRoleId, TICKET_PING_ROLE_ID, modRoleId];
-
-	return { roleId: order.find((id): id is string => !!id && guild.roles.cache.has(id)) };
+	const adminRoleId = urgency === "admins" ? await GetServerConfig(guild.id, "adminRoleId") : null;
+	return { roleId: adminRoleId ?? TICKET_PING_ROLE_ID };
 }
 
 const FindOpenTicket = ({ id, guild }: CategoryChannel, ownerId: string): GuildBasedChannel | undefined =>
@@ -96,14 +80,13 @@ async function SendWelcomeMessage(channel: TextChannel, ownerId: string, urgency
 		.addFields(HandledByField(null))
 		.setFooter({ text: TICKET_URGENCIES[urgency].label });
 
-	await channel
-		.send({
-			content: mentions.filter(Boolean).join(" "),
-			embeds: [embed],
-			components: BuildTicketRows(false),
-			allowedMentions: { users: userId ? [ownerId, userId] : [ownerId], roles: roleId ? [roleId] : [] },
-		})
-		.catch((error) => console.error("Could not send the welcome message in a ticket:", SafeError(error)));
+	await channel.send({
+		content: mentions.filter(Boolean).join(" "),
+		embeds: [embed],
+		components: BuildTicketRows(false),
+		// discord refuses the same person twice, like when the server owner opens a ticket for the owner
+		allowedMentions: { users: [...new Set([ownerId, userId ?? ownerId])], roles: roleId ? [roleId] : [] },
+	});
 }
 
 export async function CreateTicket(interaction: GuildButtonInteraction, urgency: TicketUrgency): Promise<void> {
@@ -134,7 +117,7 @@ export async function CreateTicket(interaction: GuildButtonInteraction, urgency:
 		const ping = await FindTicketPing(guild, urgency);
 		const channel = await CreateTicketChannel(category, user);
 		await SendWelcomeMessage(channel, user.id, urgency, ping);
-		await interaction.editReply(Ok(`Ticket created: <#${channel.id}>`)).catch(() => null);
+		await interaction.editReply(Ok(`Ticket created: <#${channel.id}>`));
 		await SendLog(client, guild.id, `<@${user.id}> opened a ticket: <#${channel.id}> (${TICKET_URGENCIES[urgency].label})`);
 	} catch (error) {
 		console.error("Could not create a ticket:", SafeError(error));

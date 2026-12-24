@@ -1,4 +1,4 @@
-import type { AttachmentBuilder, BaseMessageOptions, Client, Interaction, Message, PartialMessage } from "discord.js";
+import type { AttachmentBuilder, BaseMessageOptions, Client, Interaction, Message } from "discord.js";
 import { Sum } from "./arrays.js";
 import { Succeeded } from "./async.js";
 import { GetServerConfig } from "./configManager.js";
@@ -9,17 +9,17 @@ const QUOTE_LENGTH = 500;
 const MAX_MESSAGE_LENGTH = 2000;
 
 /** A forward has its text in the snapshots, not in content */
-export const MessageTexts = (message: Message | PartialMessage): string[] =>
+export const MessageTexts = (message: Message): string[] =>
 	[
 		message.content,
-		...(message.messageSnapshots?.map((snapshot) => snapshot.content) ?? []),
+		...message.messageSnapshots.map((snapshot) => snapshot.content),
 		...(message.poll ? [message.poll.question.text, ...message.poll.answers.map((answer) => answer.text)] : []),
-		...(message.author?.bot ? message.embeds.flatMap(({ author, title, description, fields }) => [author?.name, title, description, ...fields.map(({ name }) => name)]) : []),
+		...(message.author.bot ? message.embeds.flatMap(({ author, title, description, fields }) => [author?.name, title, description, ...fields.map(({ name }) => name)]) : []),
 	].filter((text) => !!text) as string[];
 
-export function QuoteMessage(message: Message | PartialMessage): string {
+export function QuoteMessage(message: Message): string {
 	const text = Cut(MessageTexts(message).join("\n"), QUOTE_LENGTH).replace(/\n/g, "\n> ");
-	const files = Sum([message, ...(message.messageSnapshots?.values() ?? [])].map(({ attachments }) => attachments?.size ?? 0));
+	const files = Sum([message, ...message.messageSnapshots.values()].map(({ attachments }) => attachments.size));
 	return [text ? `> ${text}` : null, files > 0 ? `-# 📎 ${Plural(files, "file")}` : null].filter(Boolean).join("\n");
 }
 
@@ -33,7 +33,7 @@ export async function DeleteAndLog(message: Message, reason: string): Promise<bo
 
 export async function SendToChannel(client: Client, channelId: string, message: string | BaseMessageOptions, files: AttachmentBuilder[] = []): Promise<boolean> {
 	const channel = client.channels.cache.get(channelId);
-	if (!channel?.isTextBased() || !("send" in channel)) return false;
+	if (!channel?.isSendable()) return false;
 
 	try {
 		const body = typeof message === "string" ? { content: Cut(message, MAX_MESSAGE_LENGTH), files } : message;
@@ -45,11 +45,11 @@ export async function SendToChannel(client: Client, channelId: string, message: 
 	}
 }
 
-export async function SendLog(client: Client, guildId: string, content: string | BaseMessageOptions, files: AttachmentBuilder[] = []): Promise<boolean> {
+export async function SendLog(client: Client, guildId: string, content: string | BaseMessageOptions): Promise<boolean> {
 	const channelId = await GetServerConfig(guildId, "logChannel");
 	if (!channelId) return false;
 
-	return SendToChannel(client, channelId, content, files);
+	return SendToChannel(client, channelId, content);
 }
 
 export const LogAction = (interaction: Interaction<"cached">, what: string, send: typeof SendRoutineLog = SendLog): Promise<boolean> =>

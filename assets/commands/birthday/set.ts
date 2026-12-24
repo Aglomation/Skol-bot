@@ -31,7 +31,6 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 				}),
 		);
 
-const OLDEST_YEAR = 1900;
 const MIN_STUDENT_AGE = 13;
 const MAX_STUDENT_AGE = 30;
 
@@ -48,19 +47,14 @@ export default async function set(interaction: GuildCommandInteraction) {
 	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
 	const hideYear = interaction.options.getBoolean("hide_year") ?? false;
-	const today = TodayInSweden();
 
 	const birthday = ParseDate(interaction.options.getString("date", true));
 	if (!birthday) {
 		await interaction.editReply(Fail("That date doesn't exist, write it like **YYYY-MM-DD**."));
 		return;
 	}
-	if (birthday.year < OLDEST_YEAR || birthday.year > today.year) {
-		await interaction.editReply(Fail("Invalid year."));
-		return;
-	}
 
-	const age = AgeToday(birthday, today);
+	const age = AgeToday(birthday, TodayInSweden());
 	if ((age > MAX_STUDENT_AGE || age < MIN_STUDENT_AGE) && !(await IsTeacher(interaction.member))) {
 		await interaction.editReply(Fail("That year doesn't look right. If it really is your birthday, open a ticket."));
 		return;
@@ -75,5 +69,5 @@ export default async function set(interaction: GuildCommandInteraction) {
 
 	await interaction.editReply({ embeds: [BuildConfirmation(interaction, newBirthday, hideYear, age)] });
 
-	await CelebrateMember(interaction.member).catch((error) => console.error("Could not celebrate a birthday:", error));
+	await CelebrateMember(interaction.member);
 }

@@ -2,7 +2,7 @@ import type { TextChannel } from "discord.js";
 import { ButtonBuilder, MessageFlags } from "discord.js";
 import { ChangeClaim, GetTicketClaimer } from "../../features/tickets/claim.js";
 import { AskToClose, CloseTicket, OpenTicket, TakeCloseReason } from "../../features/tickets/close.js";
-import { CreateTicket, IsTicketUrgency, TICKET_URGENCIES } from "../../features/tickets/create.js";
+import { CreateTicket, TICKET_URGENCIES } from "../../features/tickets/create.js";
 import { GetTicketForMember, IsTicketClosed, TICKET_BUTTON_ID } from "../../features/tickets/ticket.js";
 import { Row } from "../../utils/components.js";
 import { Fail, Info, OkUnless, Warn } from "../../utils/embeds.js";
@@ -70,16 +70,14 @@ const button: Button = {
 			return;
 		}
 		if (action === "new") {
-			if (IsTicketUrgency(urgency)) await CreateTicket(interaction, urgency);
-			else await interaction.update(Fail("Unknown choice."));
+			await CreateTicket(interaction, urgency as keyof typeof TICKET_URGENCIES);
 			return;
 		}
 
 		const forClosed = action === "delete" || action === "open";
 		const ticket = await GetTicketForMember(interaction.member, interaction.channelId, { staffOnly: forClosed, allowClosed: forClosed });
 		if (typeof ticket === "string") {
-			if (action === "confirm" || action === "cancel") await interaction.update(Fail(ticket));
-			else await Respond(interaction, Fail(ticket));
+			await Respond(interaction, Fail(ticket));
 			return;
 		}
 
@@ -95,8 +93,6 @@ const button: Button = {
 				return DeleteTicket(interaction, ticket);
 			case "claim":
 				return ToggleClaim(interaction, ticket);
-			default:
-				return Respond(interaction, Fail("Unknown button."));
 		}
 	},
 };

@@ -1,4 +1,4 @@
-import type { Guild, GuildMember, Message } from "discord.js";
+import type { GuildMember, Message } from "discord.js";
 import { GetServerConfig } from "../utils/configManager.js";
 import { DAY_MS, MINUTE_MS } from "../utils/duration.js";
 import { Warn } from "../utils/embeds.js";
@@ -24,7 +24,6 @@ type Match = { level: (typeof LEVELS)[number]["level"]; word: string };
 // "k", "y", "s" sent as three messages
 const PIECE_LENGTH = 3;
 const PIECE_WINDOW_MS = 30 * 1000;
-const MAX_REMEMBERED = 500;
 const pieces = new Map<string, Message[]>();
 
 function WithEarlierPieces(message: Message): Message[] {
@@ -36,12 +35,9 @@ function WithEarlierPieces(message: Message): Message[] {
 
 	const earlier = (pieces.get(key) ?? []).filter((old) => old.id !== message.id && message.createdTimestamp - old.createdTimestamp < PIECE_WINDOW_MS);
 	const together = [...earlier, message];
-	if (pieces.size >= MAX_REMEMBERED) pieces.clear();
 	pieces.set(key, together);
 	return together;
 }
-
-const INSTANT_MUTE_MS = DAY_MS;
 
 const punishments = RateLimit(MINUTE_MS);
 const removalDms = RateLimit(MINUTE_MS);
@@ -67,25 +63,24 @@ export async function FindBlockedWord(guildId: string, ...texts: Texts): Promise
 	return match && match.level !== "flag" ? match.word : null;
 }
 
-async function TellStaff(message: Message, word: string): Promise<void> {
-	if (!message.guildId || !staffNotes.Try(`${message.guildId}:${message.author.id}`)) return;
+async function TellStaff(message: Message<true>, word: string): Promise<void> {
+	if (!staffNotes.Try(message.author.id)) return;
 
 	const note = `Check this message from <@${message.author.id}> in <#${message.channelId}>, matched \`${word}\` and was left up: [jump](${message.url})`;
 	await SendLog(message.client, message.guildId, `${note}\n${QuoteMessage(message)}`);
 }
 
-async function Punish(message: Message, guild: Guild, member: GuildMember | null, { level, word }: Match): Promise<void> {
-	const { author: user, client } = message;
-	const writer = `${guild.id}:${user.id}`;
+async function Punish(message: Message<true>, member: GuildMember | null, { level, word }: Match): Promise<void> {
+	const { author: user, client, guild } = message;
 
 	if (level === "remove") {
-		if (!removalDms.Try(writer)) return;
+		if (!removalDms.Try(user.id)) return;
 		const text = `Your message in **${guild.name}** was removed, it has words that aren't allowed there.\n-# Think that's wrong? Reply here and staff will see it.`;
 		await user.send(Warn(text)).catch(() => null);
 		return;
 	}
 
-	if (!punishments.Try(`${writer}:${level}`)) return;
+	if (!punishments.Try(`${user.id}:${level}`)) return;
 	const reason = `Automod removed a message with "${word}"`;
 
 	if (level === "warn") {
@@ -95,14 +90,14 @@ async function Punish(message: Message, guild: Guild, member: GuildMember | null
 		return;
 	}
 
-	const muted = !!member && (await AutoMute(member, INSTANT_MUTE_MS, reason)) !== false;
+	const muted = !!member && (await AutoMute(member, DAY_MS, reason)) !== false;
 	if (!muted) await AddModAction(user.id, guild.id, { type: "note", by: client.user.id, reason: `${reason}, I couldn't mute them` });
 	const problem = muted ? "" : "⚠️ I couldn't mute them. ";
 	await SendLog(client, guild.id, `${problem}The rules say permanent ban for this, check <@${user.id}>'s message and use \`/mod ban\`.`);
 }
 
 export async function RunAutomod(message: Message): Promise<boolean> {
-	if (!message.guildId || message.author.bot || message.webhookId || message.system) return false;
+	if (!message.inGuild() || message.author.bot || message.webhookId || message.system) return false;
 
 	const together = WithEarlierPieces(message);
 	const own = MessageTexts(message);
@@ -115,12 +110,12 @@ export async function RunAutomod(message: Message): Promise<boolean> {
 	const match = await FindMatch(message.guildId, texts);
 	if (!match) return false;
 
-	const member = message.member ?? (await message.guild?.members.fetch(message.author.id).catch(() => null)) ?? null;
+	const member = message.member ?? (await message.guild.members.fetch(message.author.id).catch(() => null));
 	if (member && (await IsStaff(member))) return false;
 
 	// a report in a ticket can quote what someone said
 	const ticketCategory = await GetServerConfig(message.guildId, "ticketCategory");
-	if (ticketCategory && !message.channel.isDMBased() && IsTicketChannel(message.channel, ticketCategory)) return false;
+	if (IsTicketChannel(message.channel, ticketCategory)) return false;
 
 	pieces.delete(`${message.channelId}:${message.author.id}`);
 	if (match.level === "flag") {
@@ -137,6 +132,6 @@ export async function RunAutomod(message: Message): Promise<boolean> {
 	}
 	for (const piece of earlier) await piece.delete().catch(() => null);
 
-	if (message.guild) await Punish(message, message.guild, member, match);
+	await Punish(message, member, match);
 	return true;
 }

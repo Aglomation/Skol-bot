@@ -49,7 +49,7 @@ export async function GiveAnswerRoles(member: GuildMember, answers: Answers): Pr
 
 async function GiveConfigRole(member: GuildMember, key: "verifiedRoleId" | "teacherRoleId"): Promise<void> {
 	const roleId = await GetServerConfig(member.guild.id, key);
-	if (roleId && member.guild.roles.cache.has(roleId)) await member.roles.add(roleId);
+	if (roleId) await member.roles.add(roleId);
 }
 
 export async function GiveVerifiedRoles(member: GuildMember, email: string, answers: Answers): Promise<{ verified: boolean; answered: boolean }> {

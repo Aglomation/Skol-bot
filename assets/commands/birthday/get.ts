@@ -11,8 +11,7 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 		.addUserOption((option) =>
 			option
 				.setName("user")
-				.setDescription("Get birthday for another user")
-				.setRequired(false),
+				.setDescription("Get birthday for another user"),
 		);
 
 export default async function get(interaction: GuildCommandInteraction) {

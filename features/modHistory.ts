@@ -2,12 +2,12 @@ import type { ButtonInteraction, CommandInteraction, User, UserContextMenuComman
 import { ButtonBuilder, ButtonStyle, ComponentType, EmbedBuilder } from "discord.js";
 import { Row } from "../utils/components.js";
 import { MINUTE_MS } from "../utils/duration.js";
-import { COLORS, Fail, Info, Ok } from "../utils/embeds.js";
+import { COLORS, Info, Ok } from "../utils/embeds.js";
 import { Cut, DiscordTime, JoinInChunks, Plural } from "../utils/format.js";
 import type { ModAction, ModActionType, NumberedAction } from "../utils/moderationManager.js";
 import { GetActiveBan, GetActiveMute, Numbered } from "../utils/moderationManager.js";
 import { Clamp } from "../utils/numbers.js";
-import { DATABASE_ERROR, GetProfileStrict } from "../utils/profileManager.js";
+import { GetProfileStrict } from "../utils/profileManager.js";
 import { CountRecentWarns, WARN_RULE, WARN_WINDOW_DAYS } from "./warnLimit.js";
 
 export const TYPE_INFO: Record<ModActionType, { label: string; color: number }> = {
@@ -31,7 +31,7 @@ export function FormatAction({ number, action }: NumberedAction, { userId, forSt
 		DiscordTime(action.at, "R"),
 		forStaff && (action.by ? `<@${action.by}>` : "unknown"),
 	];
-	let text = `${facts.filter(Boolean).join(" • ")}\n> ${Cut(action.reason || "No reason", 250)}\n`;
+	let text = `${facts.filter(Boolean).join(" • ")}\n> ${Cut(action.reason, 250)}\n`;
 
 	const extra: string[] = [];
 	if (action.until !== undefined) {
@@ -64,7 +64,7 @@ export async function SendPages(interaction: CommandInteraction | ButtonInteract
 	let page = 0;
 
 	const PageButton = (id: string, emoji: string, disabled: boolean) =>
-		new ButtonBuilder().setCustomId(`${id}:${interaction.id}`).setEmoji(emoji).setStyle(ButtonStyle.Secondary).setDisabled(disabled);
+		new ButtonBuilder().setCustomId(id).setEmoji(emoji).setStyle(ButtonStyle.Secondary).setDisabled(disabled);
 	const Buttons = (stopped = false) =>
 		Row(PageButton("modprev", "⬅️", stopped || page === 0), PageButton("modnext", "➡️", stopped || page === pages.length - 1));
 	const CurrentPage = () => ({
@@ -75,15 +75,11 @@ export async function SendPages(interaction: CommandInteraction | ButtonInteract
 	const message = await interaction.editReply(CurrentPage());
 	if (pages.length <= 1) return;
 
-	const collector = message.createMessageComponentCollector({
-		componentType: ComponentType.Button,
-		time: 2 * MINUTE_MS,
-		filter: (i) => i.user.id === interaction.user.id && i.customId.endsWith(interaction.id),
-	});
+	const collector = message.createMessageComponentCollector({ componentType: ComponentType.Button, time: 2 * MINUTE_MS });
 
 	collector.on("collect", async (i) => {
 		// two fast clicks can come before the button is turned off
-		page = Clamp(page + (i.customId.startsWith("modprev") ? -1 : 1), 0, pages.length - 1);
+		page = Clamp(page + (i.customId === "modprev" ? -1 : 1), 0, pages.length - 1);
 		await i.update(CurrentPage());
 	});
 
@@ -98,11 +94,7 @@ export async function ShowHistory(
 	type: ModActionType | null = null,
 	showVoided = false,
 ): Promise<void> {
-	const profile = await GetProfileStrict(user.id, interaction.guild.id).catch(() => undefined);
-	if (profile === undefined) {
-		await interaction.editReply(Fail(DATABASE_ERROR));
-		return;
-	}
+	const profile = await GetProfileStrict(user.id, interaction.guild.id);
 	const actions = profile?.moderation ?? [];
 
 	if (actions.length === 0) {
@@ -143,12 +135,7 @@ export async function ShowHistory(
 }
 
 export async function ShowOwnHistory(interaction: GuildCommandInteraction | ButtonInteraction, guildId: string): Promise<void> {
-	const profile = await GetProfileStrict(interaction.user.id, guildId).catch(() => undefined);
-	if (profile === undefined) {
-		await interaction.editReply(Fail(DATABASE_ERROR));
-		return;
-	}
-
+	const profile = await GetProfileStrict(interaction.user.id, guildId);
 	// notes are only for the staff
 	const entries = Numbered(profile)
 		.filter(({ action }) => action.type !== "note")

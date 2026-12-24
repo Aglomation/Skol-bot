@@ -19,7 +19,6 @@ import type { ImageSlot, Sticky, StickyChanges, StickyImage } from "./sticky.js"
 import {
 	BuildStickyMessage,
 	DEFAULT_FOOTER,
-	DeleteImageFiles,
 	GetSticky,
 	IsDiscordLink,
 	MAX_IMAGE_MB,
@@ -140,17 +139,14 @@ function ReadText(submitted: ModalSubmitInteraction): StickyChanges | Problem {
 
 async function ReadPicture(submitted: ModalSubmitInteraction, slot: ImageSlot, current: StickyImage | null | undefined, channelId: string) {
 	const upload = submitted.fields.getUploadedFiles(`${slot}File`)?.first();
-	if (upload) {
-		if (upload.size > MAX_IMAGE_MB * 1024 * 1024) return `The ${slot} is too big, the most is ${MAX_IMAGE_MB} MB.`;
-		return SaveStickyImage(channelId, slot, upload.url, upload.name);
-	}
+	if (upload) return SaveStickyImage(channelId, slot, upload.url, upload.name);
 
 	const link = submitted.fields.getTextInputValue(`${slot}Link`).trim();
 	if (!link) return null;
-	if (current && link === PictureText(current)) return current;
+	if (link === PictureText(current)) return current;
 
 	const url = URL.canParse(link) ? new URL(link) : null;
-	if (!url || (url.protocol !== "https:" && url.protocol !== "http:")) return `The ${slot} link has to start with https://`;
+	if (!url?.protocol.startsWith("http")) return `The ${slot} link has to start with https://`;
 	// these stop working after about a day
 	if (IsDiscordLink(url)) return SaveStickyImage(channelId, slot, url.href, url.pathname.split("/").at(-1) || slot);
 	return { url: url.href };
@@ -163,11 +159,7 @@ async function ReadLook(submitted: ModalSubmitInteraction, sticky: Sticky, chann
 	const image = await ReadPicture(submitted, "image", sticky.image, channelId);
 	if (typeof image === "string") return image;
 	const thumbnail = await ReadPicture(submitted, "thumbnail", sticky.thumbnail, channelId);
-	if (typeof thumbnail === "string") {
-		// the image was saved already, but isn't used now
-		if (image !== sticky.image) await DeleteImageFiles(image);
-		return thumbnail;
-	}
+	if (typeof thumbnail === "string") return thumbnail;
 
 	return { color, image, thumbnail };
 }
@@ -204,7 +196,7 @@ export async function EditSticky(interaction: ChatInputCommandInteraction | Butt
 		await submitted.editReply(await BuildEditor(channel.id, saved));
 		await LogChange(interaction.user.id, channel, part, !!current);
 	} catch (error) {
-		await ShowProblem(CouldNot("save the sticky message", error)).catch(() => null);
+		await ShowProblem(CouldNot("save the sticky message", error));
 	}
 }
 

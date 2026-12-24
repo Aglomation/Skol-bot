@@ -5,7 +5,7 @@ import { MAX_PANEL_ROLES, RolePanelRows, SelfRoleProblem } from "../../../../fea
 import { GetUsableChannel } from "../../../../utils/channels.js";
 import { COLORS, Fail, Ok } from "../../../../utils/embeds.js";
 import { CouldNot } from "../../../../utils/errorText.js";
-import { Cut, SplitList } from "../../../../utils/format.js";
+import { SplitList } from "../../../../utils/format.js";
 import { AskWithModal, TextInput } from "../../../../utils/modals.js";
 import { HasPermission } from "../../../../utils/permissions.js";
 
@@ -51,7 +51,7 @@ function FindEmoji({ client, emojis }: Guild, typed: string): string | null {
 	if (!serverEmoji) return typed;
 	const [, id, name] = serverEmoji;
 	const found = id ? client.emojis.cache.get(id) : emojis.cache.find((emoji) => emoji.name === name);
-	return found && found.available !== false ? found.toString() : null;
+	return found?.toString() ?? null;
 }
 
 function FindRoles(guild: Guild, typed: string): Role[] {
@@ -66,17 +66,16 @@ function ReadLine(guild: Guild, line: string): PanelRole | Problem {
 	const exact = FindRoles(guild, line);
 	const [role, another] = exact.length > 0 ? exact : FindRoles(guild, name);
 
-	if (!role) return `I can't find the role \`${Cut(name || line, 100)}\`.`;
+	if (!role) return `I can't find the role \`${name || line}\`.`;
 	if (another) return `There is more than one role called \`${role.name}\`, write the ID of the right one instead.`;
 	if (!emoji || exact.length > 0) return { role };
 
 	const usable = FindEmoji(guild, emoji);
-	return usable ? { role, emoji: usable } : `I can't use the emoji \`${Cut(emoji, 100)}\`, it has to be from this server.`;
+	return usable ? { role, emoji: usable } : `I can't use the emoji \`${emoji}\`, it has to be from this server.`;
 }
 
 async function ReadRoles(member: GuildMember, text: string): Promise<PanelRole[] | Problem> {
 	const lines = SplitList(text);
-	if (lines.length === 0) return "Write at least one role.";
 	if (lines.length > MAX_PANEL_ROLES) return `One message fits ${MAX_PANEL_ROLES} roles, post the rest in another.`;
 
 	const picked: PanelRole[] = [];
@@ -117,9 +116,9 @@ export default async function command(interaction: GuildCommandInteraction) {
 
 	const oneOnly = submitted.fields.getStringSelectValues("picks")[0] === "one";
 	const embed = new EmbedBuilder()
-		.setTitle(submitted.fields.getTextInputValue("title").trim() || DEFAULT_TITLE)
+		.setTitle(submitted.fields.getTextInputValue("title") || DEFAULT_TITLE)
 		.setDescription(
-			submitted.fields.getTextInputValue("text").trim() ||
+			submitted.fields.getTextInputValue("text") ||
 				(oneOnly ? "Tryck för att välja en. Tryck igen för att ta bort den." : "Tryck för att få en roll. Tryck igen för att ta bort den."),
 		)
 		.setColor(COLORS.info);
@@ -128,6 +127,6 @@ export default async function command(interaction: GuildCommandInteraction) {
 		const message = await channel.send({ embeds: [embed], components: RolePanelRows(roles, oneOnly) });
 		await submitted.editReply(Ok(`[The role buttons](${message.url}) are up.`));
 	} catch (error) {
-		await Refuse(Cut(CouldNot("post the role buttons", error), 500));
+		await Refuse(CouldNot("post the role buttons", error));
 	}
 }

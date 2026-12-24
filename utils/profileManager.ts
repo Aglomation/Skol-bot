@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { userProfileTable } from "../db/schema.js";
 import { SafeError } from "./errorText.js";
@@ -7,16 +7,8 @@ import { GetActiveBan } from "./moderationManager.js";
 export const PROFILE_DUPLICATE = 1; // the email or verify code is already used by someone else
 export const PROFILE_FAILED = 2;
 
-export const DATABASE_ERROR = "Couldn't read the database, try again in a moment.";
-
 // drizzle wraps the postgres error in its own, so the code is on the cause
-function IsUniqueViolation(error: unknown): boolean {
-	for (let current = error, depth = 0; current instanceof Error && depth < 5; depth++) {
-		if ((current as Error & { code?: string }).code === "23505") return true;
-		current = current.cause;
-	}
-	return false;
-}
+const IsUniqueViolation = (error: unknown): boolean => (error as { cause?: { code?: string } }).cause?.code === "23505";
 
 export async function UpdateProfile(
 	discordId: string,
@@ -35,10 +27,7 @@ export async function UpdateProfile(
 				set: newData,
 			});
 	} catch (err: unknown) {
-		if (IsUniqueViolation(err)) {
-			console.warn("Unique constraint violation in UpdateProfile.");
-			return PROFILE_DUPLICATE;
-		}
+		if (IsUniqueViolation(err)) return PROFILE_DUPLICATE;
 
 		console.error("Error upserting profile:", SafeError(err));
 		return PROFILE_FAILED;
@@ -67,39 +56,25 @@ export async function GetProfile(userId: string, serverId: string): Promise<User
 
 export async function FindByValue(
 	key: UserProfileKey,
-	value: string | null,
+	value: string,
 	serverId?: string,
 ): Promise<UserProfile | null> {
-	try {
-		const condition = value === null
-			? isNull(userProfileTable[key])
-			: eq(userProfileTable[key], value);
-		const result = await db
-			.select()
-			.from(userProfileTable)
-			.where(serverId ? and(condition, eq(userProfileTable.serverId, serverId)) : condition)
-			.limit(1);
-		return result[0] ?? null;
-	} catch (error) {
-		console.error("Error finding user by value:", SafeError(error));
-		return null;
-	}
+	const result = await db
+		.select()
+		.from(userProfileTable)
+		.where(and(eq(userProfileTable[key], value), serverId ? eq(userProfileTable.serverId, serverId) : undefined))
+		.limit(1);
+	return result[0] ?? null;
 }
 
 export async function FindAllNonNullKeys(
 	key: UserProfileKey,
-	serverId?: string,
+	serverId: string,
 ): Promise<UserProfile[]> {
-	try {
-		const condition = isNotNull(userProfileTable[key]);
-		return await db
-			.select()
-			.from(userProfileTable)
-			.where(serverId ? and(condition, eq(userProfileTable.serverId, serverId)) : condition);
-	} catch (error) {
-		console.error("Error finding all non-null keys:", SafeError(error));
-		return [];
-	}
+	return await db
+		.select()
+		.from(userProfileTable)
+		.where(and(isNotNull(userProfileTable[key]), eq(userProfileTable.serverId, serverId)));
 }
 
 /** True if the moderation history was kept. Throws if the database fails, so nobody is told their data is gone when it isn't */

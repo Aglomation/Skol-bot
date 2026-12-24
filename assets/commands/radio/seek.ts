@@ -1,6 +1,6 @@
 import type { SlashCommandSubcommandBuilder } from "discord.js";
 import { FormatClock, RefreshPanel } from "../../../features/radio/panel.js";
-import { SeekTo, StopRadio } from "../../../features/radio/player.js";
+import { SeekTo } from "../../../features/radio/player.js";
 import { ParseDuration } from "../../../utils/duration.js";
 import { Fail, Ok } from "../../../utils/embeds.js";
 import { StartRadioCommand } from "./shared.js";
@@ -19,7 +19,7 @@ function ParseSeconds(text: string): number | null {
 	if (/^\d+$/.test(trimmed)) return Number(trimmed) * 60;
 
 	const ms = ParseDuration(trimmed);
-	return ms && Number.isFinite(ms) ? ms / 1000 : null;
+	return ms && ms / 1000;
 }
 
 export default async function command(interaction: GuildCommandInteraction) {
@@ -36,15 +36,7 @@ export default async function command(interaction: GuildCommandInteraction) {
 		return;
 	}
 
-	let target: number;
-	try {
-		target = await SeekTo(session, seconds);
-	} catch (error) {
-		console.error("Radio seek:", error);
-		await StopRadio(interaction.guild.id);
-		await interaction.editReply(Fail("The documentary didn't load from there, so the radio stopped. Start it again with `/radio dokumentär`."));
-		return;
-	}
+	const target = await SeekTo(session, seconds);
 	RefreshPanel(session);
 	const tooFar = target < seconds ? `\n-# It's only ${FormatClock(session.source.durationSeconds)} long, so it went to the end.` : "";
 	await interaction.editReply(Ok(`Jumped to **${FormatClock(target)}**.${tooFar}`));

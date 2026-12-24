@@ -2,8 +2,6 @@ import type { ChatInputCommandInteraction, PermissionsBitField } from "discord.j
 import { ApplicationCommandOptionType, ApplicationCommandType, EmbedBuilder, MessageFlags, SlashCommandBuilder } from "discord.js";
 import { COLORS } from "../../utils/embeds.js";
 
-const MAX_DESCRIPTION_LENGTH = 4096;
-
 type CommandJson = ReturnType<Command["data"]["toJSON"]>;
 
 function CanUse(json: CommandJson, permissions: Readonly<PermissionsBitField> | null): boolean {
@@ -32,9 +30,7 @@ function ListContextMenus(interaction: ChatInputCommandInteraction): string {
 			.map((menu) => `\`${menu.name}\``)
 			.join(", ");
 
-	const members = byType(ApplicationCommandType.User);
-	const messages = byType(ApplicationCommandType.Message);
-	return [members && `Member: ${members}`, messages && `Message: ${messages}`].filter(Boolean).join("\n");
+	return `Member: ${byType(ApplicationCommandType.User)}\nMessage: ${byType(ApplicationCommandType.Message)}`;
 }
 
 const command: Command = {
@@ -49,13 +45,12 @@ const command: Command = {
 			.sort((a, b) => a.name.localeCompare(b.name))
 			.map((json) => `\`/${json.name}\` ${"description" in json ? json.description : ""}${ListSubcommands(json)}`);
 
-		const menus = ListContextMenus(interaction);
-		if (menus) lines.push(`\n**Right click → Apps**\n${menus}`);
+		lines.push(`\n**Right click → Apps**\n${ListContextMenus(interaction)}`);
 
 		const embed = new EmbedBuilder()
 			.setColor(COLORS.info)
 			.setTitle("Commands")
-			.setDescription(lines.join("\n").slice(0, MAX_DESCRIPTION_LENGTH));
+			.setDescription(lines.join("\n"));
 
 		await interaction.editReply({ embeds: [embed] });
 	},

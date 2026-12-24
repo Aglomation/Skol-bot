@@ -1,7 +1,7 @@
 import type { SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags, PermissionFlagsBits } from "discord.js";
 import { EndPoll, FindPoll } from "../../../features/poll.js";
-import { Fail, Ok, Warn } from "../../../utils/embeds.js";
+import { Fail, Ok } from "../../../utils/embeds.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -27,6 +27,6 @@ export default async function command(interaction: GuildCommandInteraction) {
 		return;
 	}
 
-	const ended = await EndPoll(interaction.client, messageId);
-	await interaction.editReply(ended ? Ok("Poll closed, the results are in.") : Warn("Couldn't update the poll message, I'll retry shortly."));
+	await EndPoll(interaction.client, messageId);
+	await interaction.editReply(Ok("Poll closed, the results are in."));
 }

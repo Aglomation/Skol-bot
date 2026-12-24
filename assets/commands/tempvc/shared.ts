@@ -1,4 +1,4 @@
-import type { AutocompleteInteraction, GuildBasedChannel, GuildMember, SlashCommandSubcommandBuilder, VoiceChannel } from "discord.js";
+import type { AutocompleteInteraction, GuildMember, SlashCommandSubcommandBuilder, VoiceChannel } from "discord.js";
 import { MessageFlags, PermissionFlagsBits } from "discord.js";
 import { GetTempVoiceSettings, IsInTempCategory } from "../../../features/tempVoice.js";
 import type { Choice } from "../../../utils/choices.js";
@@ -10,26 +10,20 @@ export const WithChannelOption = (subcommand: SlashCommandSubcommandBuilder): Sl
 		option
 			.setName("channel")
 			.setDescription("Your temporary voice channel (default: the one you are in)")
-			.setRequired(false)
 			.setAutocomplete(true),
 	);
 
 /** Owners and operators have the permission in their own channel, moderators have it everywhere */
-const Manages = (member: GuildMember, channel: GuildBasedChannel): boolean => !!channel.permissionsFor(member)?.has(PermissionFlagsBits.MoveMembers);
+const Manages = (member: GuildMember, channel: VoiceChannel): boolean => channel.permissionsFor(member).has(PermissionFlagsBits.MoveMembers);
 
 export async function StartTempCommand(interaction: GuildCommandInteraction): Promise<VoiceChannel | null> {
 	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
 	const { guild, member } = interaction;
 	const settings = await GetTempVoiceSettings(guild.id);
-	if (!settings) {
-		await interaction.editReply(Warn("Temporary voice channels aren't set up here."));
-		return null;
-	}
-
 	const pickedId = interaction.options.getString("channel");
 	const channel = pickedId ? guild.channels.cache.get(pickedId) : member.voice.channel;
-	if (channel && IsInTempCategory(channel, settings) && Manages(member, channel)) return channel;
+	if (settings && channel && IsInTempCategory(channel, settings) && Manages(member, channel)) return channel;
 
 	await interaction.editReply(pickedId ? Fail("That isn't a temporary channel you own.") : Warn("Join your temporary channel first, or pick one with `channel`."));
 	return null;

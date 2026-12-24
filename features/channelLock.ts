@@ -15,9 +15,8 @@ type SavedOverwrite = { id: string; type: OverwriteType; existed: boolean; befor
 type ChannelLock = {
 	guildId: string;
 	lockedBy: string;
-	lockedAt: number;
 	overwrites: SavedOverwrite[];
-	until?: number | null;
+	until: number | null;
 	unlockFailed?: boolean;
 };
 
@@ -27,12 +26,6 @@ type LockableChannel = TextChannel | NewsChannel;
 
 const ALREADY_LOCKED = "That channel is already locked. `/mod unlock` opens it first.";
 const LockAlone = OneAtATime();
-
-const UNLOCKED_COLOR = COLORS.success;
-
-async function IsLocked(channelId: string): Promise<boolean> {
-	return channelId in (await lockStore.Get());
-}
 
 function SaveOverwrite(channel: LockableChannel, id: string, type: OverwriteType): SavedOverwrite {
 	const overwrite = channel.permissionOverwrites.cache.get(id);
@@ -54,7 +47,7 @@ const SetAll = (ids: string[], type: OverwriteType, allowed: boolean): Change[] 
 
 async function LockChanges({ guild, client, permissionOverwrites }: LockableChannel): Promise<Change[]> {
 	const staffRoleIds = await GetStaffRoleIds(guild);
-	const botId = guild.members.me?.id ?? client.user.id;
+	const botId = client.user.id;
 	// denying @everyone doesn't stop these, their own overwrite wins
 	const writers = [...permissionOverwrites.cache.filter(({ allow }) => LOCK_PERMISSIONS.some((permission) => allow.has(permission))).values()];
 
@@ -95,7 +88,7 @@ async function RestoreOverwrites(channel: LockableChannel, saved: SavedOverwrite
 
 export async function LockChannel(channel: LockableChannel, lockedBy: User, until: number | null): Promise<Problem | null> {
 	// two locks at once would save the locked state as "before"
-	return LockAlone(channel.id, ALREADY_LOCKED, async () => ((await IsLocked(channel.id)) ? ALREADY_LOCKED : Lock(channel, lockedBy, until)));
+	return LockAlone(channel.id, ALREADY_LOCKED, async () => (channel.id in (await lockStore.Get()) ? ALREADY_LOCKED : Lock(channel, lockedBy, until)));
 }
 
 async function Lock(channel: LockableChannel, lockedBy: User, until: number | null): Promise<Problem | null> {
@@ -113,7 +106,7 @@ async function Lock(channel: LockableChannel, lockedBy: User, until: number | nu
 	}
 
 	const locks = await lockStore.Get();
-	locks[channel.id] = { guildId: channel.guild.id, lockedBy: lockedBy.id, lockedAt: Date.now(), overwrites: saved, until };
+	locks[channel.id] = { guildId: channel.guild.id, lockedBy: lockedBy.id, overwrites: saved, until };
 	await lockStore.Save();
 	return null;
 }
@@ -136,7 +129,7 @@ export async function ForgetLock(channelId: string): Promise<void> {
 }
 
 export function UnlockedNotice(text = "Everyone can write here again."): EmbedBuilder {
-	return new EmbedBuilder().setColor(UNLOCKED_COLOR).setTitle("🔓 Channel unlocked").setDescription(text);
+	return new EmbedBuilder().setColor(COLORS.success).setTitle("🔓 Channel unlocked").setDescription(text);
 }
 
 export async function RunLockExpiry(client: Client): Promise<void> {
@@ -145,10 +138,8 @@ export async function RunLockExpiry(client: Client): Promise<void> {
 
 	for (const [channelId, lock] of Object.entries(locks)) {
 		if (!lock.until || lock.until > now) continue;
-		const guild = client.guilds.cache.get(lock.guildId);
-		if (!guild) continue;
 
-		const channel = await guild.channels.fetch(channelId).catch(() => null);
+		const channel = await client.channels.fetch(channelId).catch(() => null);
 		if (!IsTextChannel(channel)) {
 			await ForgetLock(channelId);
 			continue;

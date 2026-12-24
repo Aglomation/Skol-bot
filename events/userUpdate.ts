@@ -4,7 +4,6 @@ import { LogUserChanges } from "../features/serverLog.js";
 
 export default {
 	name: Events.UserUpdate,
-	once: false,
 	async execute(before: User | PartialUser, after: User) {
 		await LogUserChanges(before, after);
 	},

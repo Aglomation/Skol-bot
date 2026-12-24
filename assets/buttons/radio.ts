@@ -1,4 +1,6 @@
+import type { VoiceBasedChannel } from "discord.js";
 import { EmbedBuilder, escapeMarkdown, MessageFlags } from "discord.js";
+import type { RadioSource } from "../../features/radio/catalog.js";
 import { ToggleFavorite } from "../../features/radio/listeners.js";
 import { BuildPanel, MarkPanelShown, RADIO_BUTTON_ID, RADIO_COLOR, SKIP_SECONDS, SpotifySearch } from "../../features/radio/panel.js";
 import {
@@ -41,7 +43,7 @@ async function ChangeRadio(interaction: GuildButtonInteraction, session: Session
 	}
 
 	try {
-		await CHANGES[action]?.(session);
+		await CHANGES[action](session);
 	} catch (error) {
 		console.error("Radio button:", error);
 		await StopRadio(session.guildId);
@@ -69,12 +71,8 @@ async function ShowRecentSongs(interaction: GuildButtonInteraction, session: Ses
 }
 
 async function PlayPreviousStation(interaction: GuildButtonInteraction, session: Session): Promise<void> {
-	const previous = session.previous;
-	const channel = interaction.guild.channels.cache.get(session.channelId);
-	if (!previous || !channel?.isVoiceBased()) {
-		await Respond(interaction, Fail("There's no station to go back to."));
-		return;
-	}
+	const previous = session.previous as RadioSource;
+	const channel = interaction.guild.channels.cache.get(session.channelId) as VoiceBasedChannel;
 
 	await interaction.deferUpdate();
 	const problem = await StartRadio(channel, interaction.member, previous);
@@ -83,7 +81,7 @@ async function PlayPreviousStation(interaction: GuildButtonInteraction, session:
 
 async function ToggleFavoriteStation(interaction: GuildButtonInteraction, session: Session): Promise<void> {
 	const source = session.source;
-	const added = await ToggleFavorite(session.guildId, interaction.user.id, { id: source.id, name: source.name });
+	const added = await ToggleFavorite(session.guildId, interaction.user.id, source);
 	await Respond(interaction, Ok(added ? `Added **${source.name}** to your favourites.\n-# Favourites come first in \`/radio play\`.` : `Removed **${source.name}** from your favourites.`));
 }
 

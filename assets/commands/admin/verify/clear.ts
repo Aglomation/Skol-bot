@@ -18,14 +18,7 @@ export default async function command(interaction: GuildCommandInteraction) {
 
     const user = interaction.options.getUser("user", true);
 
-    let profile: UserProfile | null;
-    try {
-        profile = await GetProfileStrict(user.id, interaction.guild.id);
-    } catch (error) {
-        console.error("Could not read the profile in /admin verify clear:", error);
-        await interaction.editReply(Fail("Couldn't read their profile, check the console."));
-        return;
-    }
+    const profile = await GetProfileStrict(user.id, interaction.guild.id);
     // UpdateProfile would make an empty profile for someone who has none
     if (profile?.email) {
         const saved = await UpdateProfile(user.id, interaction.guild.id, { email: null });

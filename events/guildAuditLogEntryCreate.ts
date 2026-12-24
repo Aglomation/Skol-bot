@@ -4,7 +4,6 @@ import { LogAuditEntry } from "../features/serverLog.js";
 
 export default {
 	name: Events.GuildAuditLogEntryCreate,
-	once: false,
 	async execute(entry: GuildAuditLogsEntry, guild: Guild) {
 		await LogAuditEntry(entry, guild);
 	},

@@ -8,7 +8,6 @@ import { Cut, DiscordTime, MessageLink, Plural } from "../utils/format.js";
 import { CreateJsonStore } from "../utils/jsonStore.js";
 import { SendRoutineLog } from "../utils/logChannel.js";
 import { EmbedAuthor } from "../utils/memberUtils.js";
-import { Clamp } from "../utils/numbers.js";
 import { IsPublicChannel } from "../utils/permissions.js";
 import { FetchReactionUsers } from "../utils/reactions.js";
 
@@ -41,7 +40,6 @@ export const CountPoints = (reactors: { id: string; bot: boolean }[], authorId: 
 
 export function ExtraReactions(reactions: { text: string; count: number }[]): string {
 	return reactions
-		.filter((reaction) => reaction.count > 0)
 		.sort((a, b) => b.count - a.count)
 		.slice(0, OTHER_REACTIONS_SHOWN)
 		.map((reaction) => `${reaction.text} ${reaction.count}`)
@@ -49,9 +47,9 @@ export function ExtraReactions(reactions: { text: string; count: number }[]): st
 }
 
 export function StarColor(points: number, threshold: number): number {
-	const progress = Clamp((points - threshold) / (threshold * 3), 0, 1);
-	const [red, green, blue] = COLOR_AT_THRESHOLD.map((start, i) => Math.round(start + ((COLOR_AT_4X_THRESHOLD[i] ?? start) - start) * progress));
-	return ((red ?? 0) << 16) | ((green ?? 0) << 8) | (blue ?? 0);
+	const progress = Math.min((points - threshold) / (threshold * 3), 1);
+	const [red, green, blue] = COLOR_AT_THRESHOLD.map((start, i) => Math.round(start + (COLOR_AT_4X_THRESHOLD[i] - start) * progress));
+	return (red << 16) | (green << 8) | blue;
 }
 
 export function StarEmoji(points: number, threshold: number): string {
@@ -86,11 +84,11 @@ const ClosedSpoilers = (text: string) => ((text.match(/\|\|/g)?.length ?? 0) % 2
 
 async function BuildPost(message: Message, points: number, threshold: number, extras: string) {
 	const forwarded = message.reference?.type === MessageReferenceType.Forward;
-	const text = forwarded ? message.messageSnapshots?.first()?.content : message.content;
+	const text = forwarded ? message.messageSnapshots.first()?.content : message.content;
 	const embed = new EmbedBuilder()
 		.setColor(StarColor(points, threshold))
 		.setAuthor(EmbedAuthor(message.member ?? message.author))
-		.setDescription(text ? Cut(text, 4000) : null)
+		.setDescription(text || null)
 		.setTimestamp(message.createdAt);
 
 	// embeds with the same link are put together as one gallery
@@ -101,7 +99,7 @@ async function BuildPost(message: Message, points: number, threshold: number, ex
 	if (message.reference?.messageId && !forwarded) {
 		const replied = await message.fetchReference().catch(() => null);
 		if (replied) {
-			embed.addFields({ name: `↩️ Replying to ${Cut((replied.member ?? replied.author).displayName, 80)}`, value: ClosedSpoilers(Cut(replied.content || "*A picture or file*", 200)) });
+			embed.addFields({ name: `↩️ Replying to ${(replied.member ?? replied.author).displayName}`, value: ClosedSpoilers(Cut(replied.content || "*A picture or file*", 200)) });
 		}
 	}
 
@@ -110,7 +108,7 @@ async function BuildPost(message: Message, points: number, threshold: number, ex
 
 	const jump = new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel("Jump to message").setURL(message.url);
 	return {
-		content: [`${StarEmoji(points, threshold)} **__${points}__**`, extras || null, `<#${message.channelId}>`, DiscordTime(message.createdTimestamp, "R")].filter(Boolean).join(" · "),
+		content: [`${StarEmoji(points, threshold)} **__${points}__**`, extras, `<#${message.channelId}>`, DiscordTime(message.createdTimestamp, "R")].filter(Boolean).join(" · "),
 		embeds: [embed, ...gallery],
 		components: [Row(jump)],
 	};
@@ -158,19 +156,19 @@ export async function UpdateStarboard(client: Client, guildId: string, channelId
 	const boardId = entry?.boardChannelId ?? config?.starboardChannel;
 	if (!boardId || channelId === boardId) return;
 	const board = client.channels.cache.get(boardId);
-	if (!board?.isSendable() || board.isDMBased()) {
+	if (!board?.isSendable()) {
 		const boardWasDeleted = entry && !board;
 		if (boardWasDeleted) await TakeOff(client, messageId);
 		return;
 	}
 
 	const source = client.channels.cache.get(channelId);
-	if (!source?.isTextBased() || source.isDMBased()) return;
+	if (!source?.isTextBased()) return;
 	// a staff channel or ticket would leak to the board otherwise
 	if (!entry && !IsPublicChannel(source as GuildTextBasedChannel, config?.verifiedRoleId ?? null)) return;
 
 	const message = await source.messages.fetch(messageId).catch(() => null);
-	if (!message?.inGuild()) return;
+	if (!message) return;
 
 	const threshold = config?.starboardThreshold ?? DEFAULT_THRESHOLD;
 	const counted = await CountReactions(message, threshold);

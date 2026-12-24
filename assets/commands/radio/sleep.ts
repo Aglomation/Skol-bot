@@ -31,12 +31,11 @@ export default async function command(interaction: GuildCommandInteraction) {
 
 	const minutes = interaction.options.getInteger("after", true);
 	if (minutes === 0) {
-		const hadOne = session.sleepAt !== null;
 		SetSleepTimer(session, null);
-		await interaction.editReply(Ok(hadOne ? "Sleep timer off." : "There was no sleep timer."));
+		await interaction.editReply(Ok("Sleep timer off."));
 		return;
 	}
 
 	SetSleepTimer(session, minutes * MINUTE_MS);
-	await interaction.editReply(Ok(`The radio stops ${DiscordTime(session.sleepAt ?? Date.now(), "R")}.\n-# Pick **Turn it off** to cancel.`));
+	await interaction.editReply(Ok(`The radio stops ${DiscordTime(Date.now() + minutes * MINUTE_MS, "R")}.\n-# Pick **Turn it off** to cancel.`));
 }

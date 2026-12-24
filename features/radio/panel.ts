@@ -14,14 +14,14 @@ const PROGRESS_BAR_LENGTH = 16;
 const MAX_BUTTON_URL_LENGTH = 512;
 
 export function FormatClock(totalSeconds: number): string {
-	const seconds = Math.max(0, Math.floor(totalSeconds));
+	const seconds = Math.floor(totalSeconds);
 	const hours = Math.floor(seconds / 3600);
 	const minutes = Math.floor((seconds % 3600) / 60);
 	const rest = String(seconds % 60).padStart(2, "0");
 	return hours > 0 ? `${hours}:${String(minutes).padStart(2, "0")}:${rest}` : `${minutes}:${rest}`;
 }
 
-const SafeUrl = (url: string | null | undefined): string | null => (url && /^https?:\/\/\S+$/.test(url) && url.length < 500 ? url : null);
+const SafeUrl = (url: string | null): string | null => (url && /^https?:\/\/\S+$/.test(url) ? url : null);
 
 function ProgressBar(position: number, duration: number): string {
 	const filled = Math.min(PROGRESS_BAR_LENGTH - 1, Math.floor((position / duration) * PROGRESS_BAR_LENGTH));
@@ -31,7 +31,7 @@ function ProgressBar(position: number, duration: number): string {
 // in minutes because a footer can't show discord's <t:> times
 function SleepText(session: Session): string {
 	if (!session.sleepAt) return "";
-	return ` · 💤 ${Math.max(1, Math.ceil((session.sleepAt - Date.now()) / MINUTE_MS))} min`;
+	return ` · 💤 ${Math.ceil((session.sleepAt - Date.now()) / MINUTE_MS)} min`;
 }
 
 export function BuildEmbed(session: Session): EmbedBuilder {
@@ -41,18 +41,17 @@ export function BuildEmbed(session: Session): EmbedBuilder {
 		.setFooter({ text: `${session.paused ? "Paused" : "Playing"} · Volume ${Math.round(session.volume * 100)}%${SleepText(session)}` });
 
 	if (source.kind === "episode") {
-		const description = source.description ? `${Cut(source.description, 300)}\n\n` : "";
 		return embed
 			.setAuthor({ name: source.program })
-			.setTitle(Cut(source.name, 256))
-			.setURL(SafeUrl(source.pageUrl))
-			.setThumbnail(SafeUrl(source.image))
-			.setDescription(`${description}${ProgressBar(Position(session), source.durationSeconds)}`);
+			.setTitle(source.name)
+			.setURL(source.pageUrl)
+			.setThumbnail(source.image)
+			.setDescription(`${source.description}\n\n${ProgressBar(Position(session), source.durationSeconds)}`);
 	}
 
 	const lines = [
 		nowPlaying.title && nowPlaying.program ? nowPlaying.program : null,
-		nowPlaying.next ? `-# Next: ${nowPlaying.next}${nowPlaying.nextAt ? ` ${DiscordTime(nowPlaying.nextAt, "t")}` : ""}` : null,
+		nowPlaying.next && nowPlaying.nextAt ? `-# Next: ${nowPlaying.next} ${DiscordTime(nowPlaying.nextAt, "t")}` : null,
 	].filter(Boolean);
 
 	return embed
@@ -89,7 +88,7 @@ function BuildButtons(session: Session): ActionRowBuilder<ButtonBuilder>[] {
 }
 
 export function BuildPanel(session: Session) {
-	return { content: "", embeds: [BuildEmbed(session)], components: BuildButtons(session) };
+	return { embeds: [BuildEmbed(session)], components: BuildButtons(session) };
 }
 
 const Rendered = (panel: ReturnType<typeof BuildPanel>): string => JSON.stringify([panel.embeds, panel.components]);
@@ -108,13 +107,7 @@ export function MarkPanelShown(session: Session): void {
 }
 
 export function SpotifySearch(title: string): string {
-	const base = "https://open.spotify.com/search/";
-	let query = "";
 	// encodeURIComponent throws on half an emoji, the buffer replaces those
-	for (const letter of Buffer.from(title.slice(0, 100)).toString()) {
-		const next = encodeURIComponent(letter);
-		if (base.length + query.length + next.length > MAX_BUTTON_URL_LENGTH) break;
-		query += next;
-	}
-	return `${base}${query}`;
+	const query = encodeURIComponent(Buffer.from(title.slice(0, 100)).toString());
+	return `https://open.spotify.com/search/${query}`.slice(0, MAX_BUTTON_URL_LENGTH);
 }

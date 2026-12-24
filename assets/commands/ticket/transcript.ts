@@ -1,8 +1,7 @@
 import type { SlashCommandSubcommandBuilder } from "discord.js";
 import { BuildTranscriptFile } from "../../../features/tickets/transcript.js";
 import { MINUTE_MS } from "../../../utils/duration.js";
-import { Fail, Ok, Warn } from "../../../utils/embeds.js";
-import { CouldNot } from "../../../utils/errorText.js";
+import { Ok, Warn } from "../../../utils/embeds.js";
 import { DiscordTime } from "../../../utils/format.js";
 import { RateLimit } from "../../../utils/rateLimit.js";
 import { StartTicketCommand } from "./shared.js";
@@ -26,10 +25,6 @@ export default async function command(interaction: GuildCommandInteraction) {
 	}
 	requests.Use(ticket.id);
 
-	try {
-		const file = await BuildTranscriptFile(ticket, interaction.user, "Requested by");
-		await interaction.editReply({ ...Ok("Here's the transcript."), files: [file] });
-	} catch (error) {
-		await interaction.editReply(Fail(CouldNot("make the transcript", error)));
-	}
+	const file = await BuildTranscriptFile(ticket, interaction.user, "Requested by");
+	await interaction.editReply({ ...Ok("Here's the transcript."), files: [file] });
 }

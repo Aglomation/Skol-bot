@@ -31,7 +31,7 @@ async function ForwardDirectMessage(message: Message): Promise<void> {
 		sent = await SendToChannel(client, PRIVATE_LOG_CHANNEL_ID, `${from}\n${links}\n${message.content}`);
 	}
 
-	if (sent) await message.react("📩").catch(() => null);
+	if (sent) await message.react("📩");
 }
 
 const HONEYPOT_MUTE_MS = 3 * DAY_MS;
@@ -41,11 +41,8 @@ const HONEYPOT_REASON = "Honeypot triggered";
 const springs = RateLimit(MINUTE_MS);
 
 async function SpringHoneypot(message: Message<true>): Promise<void> {
-	const { author, client, guild } = message;
-	if (author.bot || message.webhookId) return;
-
-	const member = message.member ?? (await guild.members.fetch(author.id).catch(() => null));
-	if (member?.permissions.has(PermissionFlagsBits.Administrator)) return;
+	const { author, client, guild, member } = message;
+	if (author.bot || member?.permissions.has(PermissionFlagsBits.Administrator)) return;
 
 	if (!springs.Try(`${guild.id}:${author.id}`)) {
 		await message.delete().catch(() => null);
@@ -72,7 +69,6 @@ const ADMIN_ONLY_CHANNEL_ID = "1498834244854878209";
 
 export default {
 	name: Events.MessageCreate,
-	once: false,
 	async execute(message: Message) {
 		if (!message.inGuild()) {
 			await ForwardDirectMessage(message);

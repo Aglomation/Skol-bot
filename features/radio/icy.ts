@@ -55,7 +55,7 @@ class IcyStripper extends Transform {
 		// older stations send latin-1, which has broken characters when read as utf-8
 		const utf8 = block.toString("utf8");
 		const text = utf8.includes("�") ? block.toString("latin1") : utf8;
-		const title = /StreamTitle='(.*?)';/s.exec(text)?.[1]?.replace(/\0/g, "").trim();
+		const title = /StreamTitle='(.*?)';/s.exec(text)?.[1].trim();
 		if (title) this.onTitle(title);
 	}
 }
@@ -64,15 +64,9 @@ export class StationError extends Error {}
 
 const ANSWER_TIMEOUT_MS = 15 * 1000;
 
-function CheckIsAudio(response: Pick<Response, "url" | "headers" | "body">): void {
-	if (/sverigesradio\.se\/reserv/i.test(response.url)) {
-		response.body?.cancel().catch(() => null);
-		throw new StationError("Sveriges Radio has a disruption right now");
-	}
-	if (/^text\/html/i.test(response.headers.get("content-type") ?? "")) {
-		response.body?.cancel().catch(() => null);
-		throw new StationError("The station sent a web page instead of audio, it's probably down");
-	}
+function CheckIsAudio(response: Response): void {
+	if (/sverigesradio\.se\/reserv/i.test(response.url)) throw new StationError("Sveriges Radio has a disruption right now");
+	if (/^text\/html/i.test(response.headers.get("content-type") ?? "")) throw new StationError("The station sent a web page instead of audio, it's probably down");
 }
 
 export async function OpenIcyStream(url: string, signal: AbortSignal, onTitle: (title: string) => void): Promise<Readable> {
@@ -83,25 +77,19 @@ export async function OpenIcyStream(url: string, signal: AbortSignal, onTitle: (
 	try {
 		response = await fetch(url, { headers: { "Icy-MetaData": "1", "User-Agent": USER_AGENT }, signal: AbortSignal.any([signal, noAnswer.signal]) });
 	} catch (error) {
-		if (noAnswer.signal.aborted && !signal.aborted) throw new StationError("The station didn't answer");
+		if (noAnswer.signal.aborted) throw new StationError("The station didn't answer");
 		throw error;
 	} finally {
 		clearTimeout(timer);
 	}
-	if (!response.ok || !response.body) throw new StationError(`The station answered ${response.status}`);
+	if (!response.ok) throw new StationError(`The station answered ${response.status}`);
 	CheckIsAudio(response);
 
 	const audio = Readable.fromWeb(response.body as import("node:stream/web").ReadableStream);
 	const metaInterval = Number(response.headers.get("icy-metaint"));
 	if (!metaInterval) return audio;
 
-	let lastTitle = "";
-	const stripper = new IcyStripper(metaInterval, (title) => {
-		if (title === lastTitle) return;
-		lastTitle = title;
-		onTitle(title);
-	});
-
+	const stripper = new IcyStripper(metaInterval, onTitle);
 	// unlike pipe(), pipeline passes an error of the download on to the player
 	pipeline(audio, stripper, () => null);
 	return stripper;

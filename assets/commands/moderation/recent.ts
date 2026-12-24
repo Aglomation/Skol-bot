@@ -16,8 +16,7 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 		.addUserOption((option) =>
 			option
 				.setName("moderator")
-				.setDescription("Only show what this moderator did")
-				.setRequired(false),
+				.setDescription("Only show what this moderator did"),
 		)
 		.addIntegerOption(DaysOption("look"));
 

@@ -3,21 +3,17 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Collection as DiscordCollection } from "discord.js";
 import { Client, Collection, GatewayIntentBits, Partials, REST, Routes } from "discord.js";
-import dotenv from "dotenv";
 import { sql } from "drizzle-orm";
 import { db } from "./db/client.js";
 import { serverConfigTable } from "./db/schema.js";
 import { MarkStopped } from "./features/startup.js";
-import { Wait } from "./utils/async.js";
 import { SafeError } from "./utils/errorText.js";
 import { FlushStores } from "./utils/jsonStore.js";
 import { RecordTaskRun, RegisterTask } from "./utils/taskStatus.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-dotenv.config({ path: path.join(process.cwd(), ".env"), quiet: true });
-
-const { token, clientId } = ReadEnvironment();
+const { TOKEN: token, CLIENT_ID: clientId } = process.env as Record<string, string>;
 
 const client = new Client({
 	intents: [
@@ -42,22 +38,11 @@ client.contextMenus = new Collection();
 client.buttons = new Collection();
 client.selectMenus = new Collection();
 
-function ReadEnvironment(): { token: string; clientId: string } {
-	const { TOKEN, CLIENT_ID, DATABASE_URL } = process.env;
-	if (!TOKEN || !CLIENT_ID || !DATABASE_URL) {
-		throw new Error(`Missing environment variables: TOKEN, CLIENT_ID or DATABASE_URL ${!!TOKEN} ${!!CLIENT_ID} ${!!DATABASE_URL}`);
-	}
-
-	return { token: TOKEN, clientId: CLIENT_ID };
-}
-
-const isScript = (file: string) => file.endsWith(".ts") || file.endsWith(".js");
-
 async function ImportFolder<T>(...folder: string[]): Promise<{ file: string; module: T }[]> {
 	const folderPath = path.join(__dirname, ...folder);
 	const imported = [];
 
-	for (const file of fs.readdirSync(folderPath).filter(isScript)) {
+	for (const file of fs.readdirSync(folderPath)) {
 		const { default: module } = await import(pathToFileURL(path.join(folderPath, file)).href);
 		imported.push({ file, module: module as T });
 	}
@@ -72,38 +57,23 @@ async function RegisterAssets<T>(collection: DiscordCollection<string, T>, folde
 }
 
 async function LoadEvents() {
-	for (const { module: event } of await ImportFolder<{ name: string; once?: boolean; execute: (...args: unknown[]) => unknown }>("events")) {
-		const run = async (...args: unknown[]) => {
+	for (const { module: event } of await ImportFolder<{ name: string; execute: (...args: unknown[]) => unknown }>("events")) {
+		client.on(event.name, async (...args: unknown[]) => {
 			try {
 				await event.execute(...args, client);
 			} catch (error) {
-				console.error(`[Error] Executing event ${event.name}:`, error);
+				console.error(`[Error] Executing event ${event.name}:`, SafeError(error));
 			}
-		};
-
-		if (event.once) {
-			client.once(event.name, run);
-		} else {
-			client.on(event.name, run);
-		}
+		});
 	}
-}
-
-function FindCommandFile(commandsPath: string, entry: string): string | null {
-	const entryPath = path.join(commandsPath, entry);
-	if (!fs.statSync(entryPath).isDirectory()) return isScript(entry) ? entryPath : null;
-
-	const mainFile = fs.readdirSync(entryPath).find((file) => /^main\.(ts|js)$/.test(file));
-	return mainFile ? path.join(entryPath, mainFile) : null;
 }
 
 async function LoadCommands() {
 	const commandsPath = path.join(__dirname, "assets", "commands");
 
 	for (const entry of fs.readdirSync(commandsPath)) {
-		const commandFile = FindCommandFile(commandsPath, entry);
-		if (!commandFile) continue;
-
+		const entryPath = path.join(commandsPath, entry);
+		const commandFile = fs.statSync(entryPath).isDirectory() ? path.join(entryPath, `main${path.extname(import.meta.url)}`) : entryPath;
 		const { default: command } = await import(pathToFileURL(commandFile).href);
 		client.commands.set(command.data.name, command);
 	}
@@ -114,7 +84,6 @@ async function DeployCommands() {
 	const rest = new REST({ version: "10" }).setToken(token);
 
 	try {
-		console.log("Started refreshing application (/) commands.");
 		await rest.put(Routes.applicationCommands(clientId), { body: commandsData });
 		console.log("Successfully reloaded application (/) commands.");
 	} catch (error) {
@@ -188,24 +157,19 @@ async function startBot() {
 	await client.login(token);
 }
 
-client.once("clientReady", () => {
-	StartRepeatingTasks().catch((error) => console.error("Error starting the repeating tasks:", error));
-});
+client.once("clientReady", StartRepeatingTasks);
 
 client.on("error", (error) => console.error("[Error] Discord client:", error));
 process.on("unhandledRejection", (reason) => console.error("[Error] Unhandled rejection:", SafeError(reason)));
 
-let stopping = false;
 async function Shutdown(signal: string) {
-	if (stopping) return;
-	stopping = true;
 	console.log(`${signal}: saving and stopping.`);
 
-	await Promise.race([Promise.all([FlushStores(), MarkStopped()]), Wait(5000)]);
+	await Promise.all([FlushStores(), MarkStopped()]);
 	await client.destroy().catch(() => null);
 	process.exit(0);
 }
-process.once("SIGTERM", () => void Shutdown("SIGTERM"));
-process.once("SIGINT", () => void Shutdown("SIGINT"));
+process.once("SIGTERM", Shutdown);
+process.once("SIGINT", Shutdown);
 
 startBot().catch(console.error);

@@ -5,11 +5,10 @@ import { userProfileTable } from "../db/schema.js";
 import { DAY_MS } from "./duration.js";
 import { SafeError } from "./errorText.js";
 import { ExpiringMap } from "./expiringMap.js";
-import { Clamp } from "./numbers.js";
 
 export type { ModAction, ModActionType };
 
-type HasModeration = { moderation?: ModAction[] | null } | null | undefined;
+type HasModeration = { moderation: ModAction[] } | null | undefined;
 
 export type NumberedAction = { number: number; action: ModAction };
 export type ServerAction = NumberedAction & { userId: string };
@@ -25,8 +24,7 @@ export function UntilFromDuration(duration: number): number | null {
 const MAX_TIMEOUT_MS = 28 * DAY_MS - 1000;
 
 export function TimeoutLength(until: number | null | undefined): number {
-	if (until == null) return MAX_TIMEOUT_MS;
-	return Clamp(until - Date.now(), 1000, MAX_TIMEOUT_MS);
+	return until ? Math.min(until - Date.now(), MAX_TIMEOUT_MS) : MAX_TIMEOUT_MS;
 }
 
 export async function AddModAction(
@@ -46,7 +44,7 @@ export async function AddModAction(
 			})
 			.returning({ count: sql<number>`jsonb_array_length(${userProfileTable.moderation})` });
 
-		return Number(row.count);
+		return row.count;
 	} catch (error) {
 		console.error("Error adding mod action:", SafeError(error));
 		return null;
@@ -71,7 +69,6 @@ export async function VoidModAction(
 			.where(and(
 				eq(userProfileTable.discordId, discordId),
 				eq(userProfileTable.serverId, serverId),
-				sql`jsonb_array_length(${userProfileTable.moderation}) > ${index}::int`,
 				sql`NOT (${userProfileTable.moderation} -> ${index}::int) ? 'voided'`,
 			))
 			.returning({ id: userProfileTable.id });
@@ -87,23 +84,16 @@ export async function GetModProfiles(
 	serverId: string,
 	types?: ModActionType[],
 ): Promise<ModProfile[]> {
-	try {
-		const hasType = types?.length
-			? or(...types.map((type) => sql`${userProfileTable.moderation} @> ${JSON.stringify([{ type }])}::jsonb`))
-			: undefined;
+	const hasType = types && or(...types.map((type) => sql`${userProfileTable.moderation} @> ${JSON.stringify([{ type }])}::jsonb`));
 
-		return await db
-			.select({ userId: userProfileTable.discordId, moderation: userProfileTable.moderation })
-			.from(userProfileTable)
-			.where(and(
-				eq(userProfileTable.serverId, serverId),
-				sql`jsonb_array_length(${userProfileTable.moderation}) > 0`,
-				hasType,
-			));
-	} catch (error) {
-		console.error("Error getting mod profiles:", SafeError(error));
-		return [];
-	}
+	return await db
+		.select({ userId: userProfileTable.discordId, moderation: userProfileTable.moderation })
+		.from(userProfileTable)
+		.where(and(
+			eq(userProfileTable.serverId, serverId),
+			sql`jsonb_array_length(${userProfileTable.moderation}) > 0`,
+			hasType,
+		));
 }
 
 export const FlattenActions = (profiles: ModProfile[]): ServerAction[] =>

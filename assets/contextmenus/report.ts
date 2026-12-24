@@ -3,7 +3,6 @@ import { ApplicationCommandType, ContextMenuCommandBuilder, EmbedBuilder, Intera
 import { FindGiveaway } from "../../features/giveaway.js";
 import { GetPoll } from "../../features/poll.js";
 import { ReportRow } from "../../features/reports.js";
-import { GetServerConfig } from "../../utils/configManager.js";
 import { MINUTE_MS } from "../../utils/duration.js";
 import { COLORS, Fail, Info, InlineFields, Ok } from "../../utils/embeds.js";
 import { HandledByField } from "../../utils/handledBy.js";
@@ -58,8 +57,7 @@ const contextMenu: ContextMenu = {
 		// quoted before the form, they can edit the message while it's open
 		const quote = QuoteMessage(message);
 
-		const logChannelId = await GetServerConfig(interaction.guildId, "logChannel");
-		const problem = logChannelId ? ReportProblem(message, writerId, interaction.user.id) : "Reports aren't set up here, open a ticket instead.";
+		const problem = ReportProblem(message, writerId, interaction.user.id);
 		if (problem) {
 			await Respond(interaction, Info(problem));
 			return;

@@ -33,11 +33,11 @@ export default async function command(interaction: GuildCommandInteraction) {
 	const embed = new EmbedBuilder()
 		.setTitle(`Case #${caseNumber} • ${info.label}`)
 		.setColor(info.color)
-		.setDescription((action.reason || "No reason").slice(0, 4000))
+		.setDescription(action.reason)
 		.addFields(
 			{ name: "User", value: `<@${user.id}>`, inline: true },
 			{ name: "Moderator", value: action.by ? `<@${action.by}>` : "Unknown", inline: true },
-			{ name: "When", value: TimeAndLeft(action.at, "F"), inline: false },
+			{ name: "When", value: TimeAndLeft(action.at, "F") },
 		);
 
 	if (action.until !== undefined) {
@@ -45,7 +45,7 @@ export default async function command(interaction: GuildCommandInteraction) {
 	}
 	if (action.dm === false) embed.addFields({ name: "Direct message", value: "Could not be sent", inline: true });
 	if (action.voided) {
-		embed.addFields({ name: "Voided", value: `By <@${action.voided.by}> ${DiscordTime(action.voided.at, "R")}\n${action.voided.reason.slice(0, 900)}` });
+		embed.addFields({ name: "Voided", value: `By <@${action.voided.by}> ${DiscordTime(action.voided.at, "R")}\n${action.voided.reason}` });
 	}
 
 	await interaction.editReply({ embeds: [embed] });

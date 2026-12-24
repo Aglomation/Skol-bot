@@ -59,10 +59,8 @@ async function OpenLiveStream(session: Session, source: LiveSource): Promise<str
 		return source.streamUrl;
 	});
 
-	if (session.download === download) return stream;
-	// stopped or switched while the station was answering
-	download.abort();
-	return null;
+	// null when it was stopped or switched while the station was answering
+	return session.download === download ? stream : null;
 }
 
 async function PlayFrom(session: Session, startAt: number): Promise<void> {
@@ -75,23 +73,20 @@ async function PlayFrom(session: Session, startAt: number): Promise<void> {
 	if (!input) return;
 
 	session.ffmpeg = StartFfmpeg(input, session.offset);
-	const resource = createAudioResource(session.ffmpeg.stdout as Readable, { inputType: StreamType.Raw, inlineVolume: true });
+	const resource = createAudioResource(session.ffmpeg.stdout, { inputType: StreamType.Raw, inlineVolume: true });
 	resource.volume?.setVolume(session.volume);
 	session.resource = resource;
 	session.player.play(resource);
 }
 
 async function OnStreamEnded(session: Session, ended: AudioResource): Promise<void> {
-	if (session.stopping || session.paused || ended !== session.resource) return;
+	if (ended !== session.resource) return;
 
 	const source = session.source;
-	if (source.kind === "episode") {
-		const position = session.offset + ended.playbackDuration / 1000;
-		if (position >= source.durationSeconds - 10) {
-			await StopRadio(session.guildId);
-			await SaveProgress(session.guildId, session.startedBy, source.id, source.durationSeconds, source.durationSeconds);
-			return;
-		}
+	const position = Position(session);
+	if (source.kind === "episode" && position >= source.durationSeconds - 10) {
+		await StopRadio(session.guildId);
+		return;
 	}
 
 	const now = Date.now();
@@ -102,12 +97,11 @@ async function OnStreamEnded(session: Session, ended: AudioResource): Promise<vo
 		return;
 	}
 
-	const resumeAt = source.kind === "episode" ? session.offset + ended.playbackDuration / 1000 : 0;
 	setTimeout(() => {
-		if (sessions.get(session.guildId) !== session || session.stopping || session.source !== source) return;
-		PlayFrom(session, resumeAt).catch((error) => {
-			console.error(`Could not restart the radio stream of ${source.name}:`, error instanceof StationError ? error.message : error);
-			StopWithNotice(session, error instanceof StationError ? `${error.message}.` : "The station stopped answering.").catch(() => null);
+		if (sessions.get(session.guildId) !== session || session.source !== source) return;
+		PlayFrom(session, position).catch((error: Error) => {
+			console.error(`Could not restart the radio stream of ${source.name}: ${error.message}`);
+			StopWithNotice(session, `${error.message}.`).catch(() => null);
 		});
 	}, RESTART_DELAY_MS);
 }
@@ -162,14 +156,10 @@ function CreateSession(channel: VoiceBasedChannel, connection: VoiceConnection, 
 		panelEdit: Promise.resolve(),
 		restarts: [],
 		ticks: 0,
-		ticker: null,
-		emptyTimer: null,
 		sleepAt: null,
-		sleepTimer: null,
 		songs: [],
 		previous: null,
 		titlesFromServer: false,
-		stopping: false,
 	};
 
 	player.on("stateChange", (oldState, newState) => {
@@ -233,9 +223,10 @@ async function StartRadioNow(channel: VoiceBasedChannel, member: GuildMember, so
 	try {
 		await PlayFrom(session, startAt);
 	} catch (error) {
-		console.error(`Could not play ${source.name}:`, error instanceof StationError ? error.message : error);
+		const { message } = error as Error;
+		console.error(`Could not play ${source.name}: ${message}`);
 		await StopRadio(channel.guild.id);
-		return error instanceof StationError ? `${error.message}, try another station.` : "That station didn't answer, try another one.";
+		return `${message}, try another station.`;
 	}
 
 	await UpdateNowPlaying(session);
@@ -263,14 +254,13 @@ async function StopWithNotice(session: Session, why: string): Promise<void> {
 
 export async function StopRadio(guildId: string): Promise<void> {
 	const session = sessions.get(guildId);
-	if (!session || session.stopping) return;
-	session.stopping = true;
+	if (!session) return;
 	sessions.delete(guildId);
 
 	await SaveEpisodeProgress(session);
-	if (session.ticker) clearInterval(session.ticker);
-	if (session.emptyTimer) clearTimeout(session.emptyTimer);
-	if (session.sleepTimer) clearTimeout(session.sleepTimer);
+	clearInterval(session.ticker);
+	clearTimeout(session.emptyTimer);
+	clearTimeout(session.sleepTimer);
 
 	EndStream(session);
 	session.player.stop(true);
@@ -294,14 +284,10 @@ export async function TogglePause(session: Session): Promise<void> {
 }
 
 export function SetSleepTimer(session: Session, ms: number | null): void {
-	if (session.sleepTimer) clearTimeout(session.sleepTimer);
-	session.sleepTimer = null;
-	session.sleepAt = null;
-
-	if (ms !== null) {
-		session.sleepAt = Date.now() + ms;
+	clearTimeout(session.sleepTimer);
+	session.sleepAt = ms && Date.now() + ms;
+	if (ms) {
 		session.sleepTimer = setTimeout(() => {
-			session.sleepTimer = null;
 			StopRadio(session.guildId).catch((error) => console.error("Radio sleep timer:", error));
 		}, ms);
 	}
@@ -318,7 +304,7 @@ export function NextSleepMinutes(remainingMs: number | null): number | null {
 
 export function ChangeVolume(session: Session, up: boolean): void {
 	const next = session.volume + (up ? VOLUME_STEP : -VOLUME_STEP);
-	session.volume = Math.round(Clamp(next, VOLUME_STEP, MAX_VOLUME) * 10) / 10;
+	session.volume = Clamp(next, VOLUME_STEP, MAX_VOLUME);
 	session.resource?.volume?.setVolume(session.volume);
 }
 
@@ -341,25 +327,22 @@ export async function CheckControl(interaction: GuildCommandInteraction | GuildB
 	return false;
 }
 
-export const CountListeners = (channel: VoiceBasedChannel | null | undefined): number => channel?.members.filter((member) => !member.user.bot).size ?? 0;
+export const CountListeners = (channel: VoiceBasedChannel | undefined): number => channel?.members.filter((member) => !member.user.bot).size ?? 0;
 
 export function CheckListeners(guild: Guild): void {
 	const session = sessions.get(guild.id);
 	if (!session) return;
 
-	const botChannelId = guild.members.me?.voice.channelId;
-	if (botChannelId && botChannelId !== session.channelId) session.channelId = botChannelId;
+	session.channelId = guild.members.me?.voice.channelId ?? session.channelId;
 
 	const channel = guild.channels.cache.get(session.channelId) as VoiceBasedChannel | undefined;
 	if (CountListeners(channel) > 0) {
-		if (session.emptyTimer) clearTimeout(session.emptyTimer);
-		session.emptyTimer = null;
+		clearTimeout(session.emptyTimer);
+		session.emptyTimer = undefined;
 		return;
 	}
 
 	session.emptyTimer ??= setTimeout(() => {
-		session.emptyTimer = null;
-		const now = guild.channels.cache.get(session.channelId) as VoiceBasedChannel | undefined;
-		if (CountListeners(now) === 0) StopRadio(guild.id).catch(() => null);
+		StopRadio(guild.id).catch(() => null);
 	}, EMPTY_GRACE_MS);
 }

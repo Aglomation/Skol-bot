@@ -55,42 +55,25 @@ const store = CreateJsonStore<PolisenEvent[]>("./cache/polisen.json", () => []);
 
 export const FindPolisenEvent = async (id: number): Promise<PolisenEvent | null> => (await store.Get()).find((event) => event.id === id) ?? null;
 
-// not every runtime can read their format, so it is turned into ISO 8601
-export function ParsePolisenTime(datetime: string): Date {
-	return new Date(datetime.replace(" ", "T").replace(" ", ""));
-}
-
 export function GetEventTime(event: PolisenEvent): Date | null {
-	const [, day, monthName, hour, minute] = event.name.match(/^(\d{1,2}) (\p{L}+) (\d{1,2})\.(\d{2})/u) ?? [];
+	const [, day, monthName, hour, minute] = event.name.match(/^(\d{1,2}) (\p{L}+) (\d{2})\.(\d{2})/u) ?? [];
 	const month = monthName ? SwedishMonth(monthName) : null;
 	if (!month) return null;
 
 	const offset = event.datetime.slice(-6); // "+02:00"
-	const In = (year: number) => new Date(`${DateText({ year, month, day: Number(day) })}T${hour.padStart(2, "0")}:${minute}:00${offset}`);
+	const In = (year: number) => new Date(`${DateText({ year, month, day: Number(day) })}T${hour}:${minute}:00${offset}`);
 
 	// published just after new year, then it happened the year before
 	const year = Number(event.datetime.slice(0, 4));
-	const time = In(year).getTime() > ParsePolisenTime(event.datetime).getTime() + DAY_MS ? In(year - 1) : In(year);
-
-	return Number.isNaN(time.getTime()) ? null : time;
+	return In(year).getTime() > new Date(event.datetime).getTime() + DAY_MS ? In(year - 1) : In(year);
 }
 
-// it is put right after the host, where "@other.site" would lead to another site
-export function IsEventPath(url: unknown): url is string {
-	return typeof url === "string" && /^\/[^\s\\]*$/.test(url) && !url.startsWith("//");
-}
-
-async function FetchEvents(): Promise<PolisenEvent[] | null> {
+async function FetchEvents(): Promise<PolisenEvent[]> {
 	const contact = process.env.POLISEN_CONTACT;
 	const userAgent = contact ? `LBS Discord bot (${contact})` : "LBS Discord bot";
 
-	try {
-		const { data } = await Download<unknown>(`${POLISEN_URL}/api/events`, { headers: { "User-Agent": userAgent } });
-		return Array.isArray(data) ? data : null;
-	} catch (error) {
-		console.error("Could not get the events of polisen.se:", SafeError(error));
-		return null;
-	}
+	const { data } = await Download<PolisenEvent[]>(`${POLISEN_URL}/api/events`, { headers: { "User-Agent": userAgent } });
+	return data;
 }
 
 // both are newest first and an updated event moves to the top, so a known one above the first that stayed was updated
@@ -114,12 +97,12 @@ function BuildEventMessage(event: PolisenEvent, isUpdate: boolean): BaseMessageO
 
 	const embed = new EmbedBuilder()
 		.setTitle(event.name)
-		.setURL(IsEventPath(event.url) ? `${POLISEN_URL}${event.url}` : null)
+		.setURL(`${POLISEN_URL}${event.url}`)
 		.setDescription(isUpdate ? `**Uppdaterad!**\n${summary}` : summary)
 		.setColor(isUpdate ? Colors.DarkAqua : Colors.Aqua)
 		.setAuthor({ name: "Polisen.se", url: POLISEN_URL, iconURL: POLISEN_ICON })
 		.setFooter({ text: "Publicerad" })
-		.setTimestamp(ParsePolisenTime(event.datetime));
+		.setTimestamp(new Date(event.datetime));
 
 	const readMore = new ButtonBuilder().setLabel("Läs mer").setEmoji("📰").setStyle(ButtonStyle.Primary).setCustomId(`poliseninfo:${event.id}`);
 	return { embeds: [embed], components: [Row(readMore)] };
@@ -139,8 +122,6 @@ export async function CheckPolisen(client: Client): Promise<void> {
 	if (client.user?.id === DEV_BOT_ID) return;
 
 	const listed = await FetchEvents();
-	if (!listed) return;
-
 	const known = await store.Get();
 	const { newEvents, updatedEvents, eventsToSave } = FindNewAndUpdated(listed, known);
 
@@ -152,9 +133,6 @@ export async function CheckPolisen(client: Client): Promise<void> {
 
 	for (const event of newEvents.slice(0, MAX_NEW_PER_CHECK).reverse()) await PostEvent(client, event, false);
 
-	if (updatedEvents.length > MAX_UPDATES_PER_CHECK) {
-		console.warn(`${updatedEvents.length} polisen events look updated at once, skipping them.`);
-		return;
-	}
+	if (updatedEvents.length > MAX_UPDATES_PER_CHECK) return;
 	for (const event of updatedEvents.reverse()) await PostEvent(client, event, true);
 }

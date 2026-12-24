@@ -4,7 +4,6 @@ import { NoteInviteDeleted } from "../features/invites.js";
 
 export default {
 	name: Events.InviteDelete,
-	once: false,
 	execute(invite: Invite) {
 		NoteInviteDeleted(invite);
 	},

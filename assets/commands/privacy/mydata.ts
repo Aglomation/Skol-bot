@@ -8,7 +8,7 @@ import { GetUserPolls } from "../../../features/poll.js";
 import { GetListenerData } from "../../../features/radio/listeners.js";
 import { Reminders } from "../../../features/reminders.js";
 import { GetUserStarboard } from "../../../features/starboard.js";
-import { COLORS, Fail, Info } from "../../../utils/embeds.js";
+import { COLORS, Info } from "../../../utils/embeds.js";
 import { GetProfileStrict } from "../../../utils/profileManager.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -65,11 +65,7 @@ async function CollectMemberData(guildId: string, userId: string) {
 export default async function command(interaction: GuildCommandInteraction) {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-    const data = await CollectMemberData(interaction.guildId, interaction.user.id).catch(() => undefined);
-    if (data === undefined) {
-        await interaction.editReply(Fail("Couldn't read your data right now, try again in a moment."));
-        return;
-    }
+    const data = await CollectMemberData(interaction.guildId, interaction.user.id);
     if (!data) {
         await interaction.editReply(Info("I have no data saved about you."));
         return;
@@ -88,5 +84,5 @@ export default async function command(interaction: GuildCommandInteraction) {
         .setTitle("Your data")
         .setColor(COLORS.info)
         .setDescription(`\`\`\`json\n${json}\n\`\`\`${NOT_INCLUDED}`);
-    await interaction.editReply({ content: "", embeds: [embed] });
+    await interaction.editReply({ embeds: [embed] });
 }

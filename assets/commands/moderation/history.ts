@@ -15,8 +15,7 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 		.addBooleanOption((option) =>
 			option
 				.setName("voided")
-				.setDescription("Also show voided cases")
-				.setRequired(false),
+				.setDescription("Also show voided cases"),
 		);
 
 export default async function command(interaction: GuildCommandInteraction) {

@@ -7,15 +7,13 @@ import { UserOption } from "../../../utils/options.js";
 import { CheckHierarchy } from "../../../utils/permissions.js";
 import { StartStaffCommand } from "../../../utils/subcommands.js";
 
-const MAX_NICKNAME_LENGTH = 32;
-
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("nick")
 		.setDescription("Change or reset a member's nickname")
 		.addUserOption(UserOption("The member"))
 		.addStringOption((option) =>
-			option.setName("nickname").setDescription("The new nickname, leave it empty to reset it").setMaxLength(MAX_NICKNAME_LENGTH),
+			option.setName("nickname").setDescription("The new nickname, leave it empty to reset it").setMaxLength(32),
 		);
 
 export default async function command(interaction: GuildCommandInteraction) {
@@ -33,7 +31,7 @@ export default async function command(interaction: GuildCommandInteraction) {
 		return;
 	}
 
-	const nickname = interaction.options.getString("nickname")?.trim() || null;
+	const nickname = interaction.options.getString("nickname");
 	const before = member.nickname;
 
 	const problem = await Attempt("change the nickname", member.setNickname(nickname, `Set by ${interaction.user.username}`));

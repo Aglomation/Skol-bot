@@ -14,7 +14,6 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 				.setDescription("Choose language (Default: Svenska)")
 				.setDescriptionLocalization("en-US", "Choose language (Default: Svenska)")
 				.setDescriptionLocalization("sv-SE", "Välj språk (Standard: Svenska)")
-				.setRequired(false)
 				.addChoices({ name: "Svenska", value: "sv" }, { name: "English", value: "en" }),
 		);
 

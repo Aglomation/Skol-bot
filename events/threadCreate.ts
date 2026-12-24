@@ -7,7 +7,6 @@ import { SendLog } from "../utils/logChannel.js";
 
 export default {
 	name: Events.ThreadCreate,
-	once: false,
 	async execute(thread: ThreadChannel, newlyCreated: boolean) {
 		if (!newlyCreated) return;
 

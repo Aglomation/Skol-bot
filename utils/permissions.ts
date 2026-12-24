@@ -1,5 +1,5 @@
 import type { Guild, GuildBasedChannel, GuildMember, GuildTextBasedChannel, RepliableInteraction } from "discord.js";
-import { ChannelType, PermissionFlagsBits } from "discord.js";
+import { ChannelType, PermissionFlagsBits, PermissionsBitField } from "discord.js";
 import { GetFullServerConfig, GetServerConfig } from "./configManager.js";
 import { Fail } from "./embeds.js";
 import { JoinWithAnd } from "./format.js";
@@ -17,8 +17,7 @@ export async function MayUse(member: GuildMember, permission: bigint): Promise<b
 	return member.permissions.has(permission) || (await GetFullServerConfig(member.guild.id, true))?.isDevServer === true;
 }
 
-export async function HasPermission(interaction: RepliableInteraction, permission: bigint): Promise<boolean> {
-	if (!interaction.inCachedGuild()) return false;
+export async function HasPermission(interaction: RepliableInteraction<"cached">, permission: bigint): Promise<boolean> {
 	if (await MayUse(interaction.member, permission)) return true;
 
 	await Respond(interaction, Fail("You don't have permission to use this."));
@@ -42,7 +41,7 @@ export function SeenByAllReaders(source: GuildBasedChannel, readers: GuildBasedC
 
 export function CheckHierarchy(executor: GuildMember, target: GuildMember): Problem | null {
 	if (target.id === executor.id) return "You can't do that to yourself.";
-	if (target.id === target.client.user?.id) return "I won't do that to myself.";
+	if (target.id === target.client.user.id) return "I won't do that to myself.";
 	if (target.id === target.guild.ownerId) return "You can't do that to the server owner.";
 	if (executor.id === executor.guild.ownerId) return null;
 
@@ -79,14 +78,12 @@ export async function IsStaff(member: GuildMember): Promise<boolean> {
 	return (await GetStaffRoleIds(member.guild)).some((id) => member.roles.cache.has(id));
 }
 
-const PermissionName = (flag: bigint): string =>
-	(Object.entries(PermissionFlagsBits).find(([, value]) => value === flag)?.[0] ?? "Unknown").replace(/([a-z])([A-Z])/g, "$1 $2");
+const PermissionName = (flag: bigint): string => new PermissionsBitField(flag).toArray()[0].replace(/([a-z])([A-Z])/g, "$1 $2");
 
 export const SendPermission = (channel: GuildBasedChannel): bigint => (channel.isThread() ? PermissionFlagsBits.SendMessagesInThreads : PermissionFlagsBits.SendMessages);
 
 export function BotPermissionProblem(channel: GuildBasedChannel, permissions: bigint[]): Problem | null {
-	const me = channel.guild.members.me;
-	const has = me ? channel.permissionsFor(me) : null;
+	const has = channel.permissionsFor(channel.client.user);
 	const missing = permissions
 		.map((permission) => (permission === PermissionFlagsBits.SendMessages ? SendPermission(channel) : permission))
 		.filter((permission) => !has?.has(permission))

@@ -2,7 +2,6 @@ import type { SlashCommandSubcommandBuilder } from "discord.js";
 import { PermissionFlagsBits } from "discord.js";
 import { ParseDuration } from "../../../utils/duration.js";
 import { COLORS, Fail } from "../../../utils/embeds.js";
-import { CouldNot } from "../../../utils/errorText.js";
 import { DM_FOOTER, HistoryRow, ModDm, SendDirectMessage } from "../../../utils/modDm.js";
 import { NoteBotTimeoutChange, TimeoutLength, UntilFromDuration } from "../../../utils/moderationManager.js";
 import { UserOption } from "../../../utils/options.js";
@@ -51,24 +50,20 @@ export default async function command(interaction: GuildCommandInteraction) {
 	const until = UntilFromDuration(durationMs);
 	const purgeMs = ParseDuration(interaction.options.getString("deletemessages") ?? "");
 
-	try {
-		NoteBotTimeoutChange(guild.id, user.id);
-		await member.timeout(TimeoutLength(until), `Muted by ${interaction.user.tag} for the reason: ${reason}`);
+	NoteBotTimeoutChange(guild.id, user.id);
+	await member.timeout(TimeoutLength(until), `Muted by ${interaction.user.tag} for the reason: ${reason}`);
 
-		const dm = await SendDirectMessage(
-			user,
-			ModDm(COLORS.error, `🔇 Muted in ${guild.name}`, [
-				{ name: "Reason", value: reason },
-				{ name: "Ends", value: DescribeEnd(until) },
-			], `You can't chat, react or talk in voice until then. ${DM_FOOTER}`),
-			[HistoryRow(guild.id)],
-		);
+	const dm = await SendDirectMessage(
+		user,
+		ModDm(COLORS.error, `🔇 Muted in ${guild.name}`, [
+			{ name: "Reason", value: reason },
+			{ name: "Ends", value: DescribeEnd(until) },
+		], `You can't chat, react or talk in voice until then. ${DM_FOOTER}`),
+		[HistoryRow(guild.id)],
+	);
 
-		const caseNumber = await RecordCase(request, "mute", { dm, until });
-		await FinishModRequest(request, caseNumber, { done: "muted", until, unsaved: "it won't be refreshed or put back if they rejoin" });
+	const caseNumber = await RecordCase(request, "mute", { dm, until });
+	await FinishModRequest(request, caseNumber, { done: "muted", until, unsaved: "it won't be refreshed or put back if they rejoin" });
 
-		await PurgeAndLog(request, FindChannelsToPurge(member, purgeMs), purgeMs, "mute");
-	} catch (error) {
-		await interaction.editReply(Fail(CouldNot("mute them", error)));
-	}
+	await PurgeAndLog(request, FindChannelsToPurge(member), purgeMs, "mute");
 }

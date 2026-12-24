@@ -1,18 +1,6 @@
 import type { Client, EmbedAuthorOptions, Guild, GuildMember, User } from "discord.js";
 
-export const GetDisplayName = (
-    guild: Guild | null,
-    userId: string | undefined,
-    maxLength?: number
-): string | undefined => {
-    if (!guild || !userId) return undefined;
-    const member = guild?.members.cache.get(userId);
-
-    const name = member?.displayName || member?.user.username;
-
-    if (!name) return undefined;
-    return maxLength ? name.slice(0, maxLength) : name;
-};
+export const GetDisplayName = (guild: Guild, userId: string): string | undefined => guild.members.cache.get(userId)?.displayName;
 
 export async function ChangeRoles(member: GuildMember, { add = [], remove = [] }: { add?: string[]; remove?: string[] }): Promise<void> {
     // the cache is behind right after a change, and roles.set replaces the whole list

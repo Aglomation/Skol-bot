@@ -10,3 +10,5 @@ if (!process.env.DATABASE_URL) {
 export const db = drizzle({
 	connection: process.env.DATABASE_URL,
 });
+// without a listener the whole bot stops when the database restarts
+db.$client.on("error", (error) => console.error("Lost a database connection:", error.message));

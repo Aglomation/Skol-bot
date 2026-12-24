@@ -21,7 +21,7 @@ async function GetProfileCounts(guildId: string): Promise<{ total: number; email
 			.select({ total: sql<number>`count(*)`, emails: sql<number>`count(${userProfileTable.email})` })
 			.from(userProfileTable)
 			.where(eq(userProfileTable.serverId, guildId));
-		return { total: Number(row.total), emails: Number(row.emails) };
+		return row;
 	} catch {
 		return null;
 	}
@@ -51,17 +51,12 @@ export default async function command(interaction: GuildCommandInteraction) {
 	]);
 
 	const missing = SETTINGS.filter((setting) => (config?.[setting.key] ?? setting.fallback ?? null) === null);
-	const categoryId = config?.ticketCategory;
-	const openTickets = categoryId ? guild.channels.cache.filter((channel) => IsTicketChannel(channel, categoryId) && !IsTicketClosed(channel)).size : 0;
+	const openTickets = guild.channels.cache.filter((channel) => IsTicketChannel(channel, config?.ticketCategory) && !IsTicketClosed(channel)).size;
 
-	const tasks = GetTasks().map(([name, status]) => {
-		if (status.lastError && (!status.lastRun || (status.lastErrorAt ?? 0) > status.lastRun)) {
-			return `⚠️ ${name}: failed ${DiscordTime(status.lastErrorAt ?? 0, "R")}, ${status.lastError}`;
-		}
-		return status.lastRun ? `✅ ${name}: ${DiscordTime(status.lastRun, "R")}` : `⏳ ${name}: not run yet`;
+	const tasks = GetTasks().map(([name, { lastRun, lastError, lastErrorAt }]) => {
+		if (lastErrorAt && lastErrorAt > (lastRun ?? 0)) return `⚠️ ${name}: failed ${DiscordTime(lastErrorAt, "R")}, ${lastError}`;
+		return lastRun ? `✅ ${name}: ${DiscordTime(lastRun, "R")}` : `⏳ ${name}: not run yet`;
 	});
-
-	const runtime = process.versions.bun ? `Bun ${process.versions.bun}` : `Node ${process.versions.node}`;
 
 	const embed = new EmbedBuilder()
 		.setTitle("Bot status")
@@ -71,7 +66,7 @@ export default async function command(interaction: GuildCommandInteraction) {
 			{ name: "Discord", value: `${Math.round(client.ws.ping)} ms`, inline: true },
 			{ name: "Database", value: databasePing, inline: true },
 			{ name: "Memory", value: `${Math.round(process.memoryUsage().rss / 1048576)} MB`, inline: true },
-			{ name: "Runtime", value: runtime, inline: true },
+			{ name: "Runtime", value: `Bun ${process.versions.bun}`, inline: true },
 			{ name: "Servers", value: `${client.guilds.cache.size}`, inline: true },
 			{
 				name: "This server",
@@ -86,7 +81,7 @@ export default async function command(interaction: GuildCommandInteraction) {
 				name: `Settings (${SETTINGS.length - missing.length}/${SETTINGS.length})`,
 				value: missing.length > 0 ? `Not set: ${missing.map((setting) => setting.label).join(", ")}` : "Everything is set",
 			},
-			{ name: "Background tasks", value: tasks.length > 0 ? tasks.join("\n").slice(0, 1000) : "None" },
+			{ name: "Background tasks", value: tasks.join("\n").slice(0, 1000) },
 		);
 
 	await interaction.editReply({ embeds: [embed] });

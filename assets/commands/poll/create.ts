@@ -1,4 +1,4 @@
-import type { ModalSubmitInteraction, SlashCommandSubcommandBuilder } from "discord.js";
+import type { GuildTextBasedChannel, ModalSubmitInteraction, SlashCommandSubcommandBuilder } from "discord.js";
 import { LabelBuilder, MessageFlags, ModalBuilder, PermissionFlagsBits, StringSelectMenuBuilder, TextInputStyle } from "discord.js";
 import { BLOCKED_WORD_TEXT, FindBlockedWord } from "../../../features/automod.js";
 import type { Poll } from "../../../features/poll.js";
@@ -48,7 +48,6 @@ function PollModal(): ModalBuilder {
 
 function ReadPoll(submitted: ModalSubmitInteraction): Omit<Poll, "guildId" | "channelId" | "ownerId"> | Problem {
 	const question = submitted.fields.getTextInputValue("question").trim();
-	if (!question) return "Write a question.";
 	const options = ParseOptions(submitted.fields.getTextInputValue("options"));
 	if (typeof options === "string") return options;
 
@@ -58,7 +57,7 @@ function ReadPoll(submitted: ModalSubmitInteraction): Omit<Poll, "guildId" | "ch
 
 	const settings = submitted.fields.getStringSelectValues("settings");
 	const anonymous = settings.includes("anonymous");
-	const maxChoices = Number(submitted.fields.getStringSelectValues("choices")[0] ?? 1);
+	const maxChoices = Number(submitted.fields.getStringSelectValues("choices")[0]);
 	return {
 		question,
 		options,
@@ -72,11 +71,12 @@ function ReadPoll(submitted: ModalSubmitInteraction): Omit<Poll, "guildId" | "ch
 }
 
 export default async function command(interaction: GuildCommandInteraction) {
-	const { channel, guild, member } = interaction;
+	const { guild, member } = interaction;
+	const channel = interaction.channel as GuildTextBasedChannel;
 
-	const problem = channel?.permissionsFor(member).has(PermissionFlagsBits.SendPolls) ? PostProblem(channel, member) : "You can't make polls in this channel.";
-	if (!channel || problem) {
-		await Respond(interaction, Fail(problem ?? "I can't see this channel."));
+	const problem = channel.permissionsFor(member).has(PermissionFlagsBits.SendPolls) ? PostProblem(channel, member) : "You can't make polls in this channel.";
+	if (problem) {
+		await Respond(interaction, Fail(problem));
 		return;
 	}
 

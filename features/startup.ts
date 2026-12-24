@@ -9,20 +9,17 @@ import { SendToChannel } from "../utils/logChannel.js";
 
 const CACHE_DIR = "./cache";
 
-type LastRun = { running: boolean; startedAt: number; stoppedAt?: number };
+type LastRun = { running: true } | { running: false; stoppedAt: number };
 const runStore = CreateJsonStore<LastRun | null>(`${CACHE_DIR}/lastRun.json`, () => null);
 
-export async function MarkStopped(): Promise<void> {
-	const run = await runStore.Get();
-	await runStore.Save({ running: false, startedAt: run?.startedAt ?? Date.now(), stoppedAt: Date.now() });
-}
+export const MarkStopped = (): Promise<void> => runStore.Save({ running: false, stoppedAt: Date.now() });
 
-function StartupEmbed(last: LastRun | null, cacheFiles: number, commit: string | null): EmbedBuilder {
+function StartupEmbed(last: LastRun | null, cacheFiles: number, commit: string | undefined): EmbedBuilder {
 	const lastStop = !last
 		? "⚠️ Nothing saved from last time"
 		: last.running
 			? "⚠️ Not clean, it crashed or was killed"
-			: `✅ Clean, ${DiscordTime(last.stoppedAt ?? last.startedAt, "R")}`;
+			: `✅ Clean, ${DiscordTime(last.stoppedAt, "R")}`;
 	const cache = !last ? `⚠️ ${cacheFiles} files, check the volume if this isn't the first start` : `✅ Kept, ${cacheFiles} files`;
 	const allGood = !!last && !last.running;
 
@@ -36,16 +33,16 @@ function StartupEmbed(last: LastRun | null, cacheFiles: number, commit: string |
 
 export async function AnnounceStartup(client: Client): Promise<void> {
 	const last = await runStore.Get();
-	await runStore.Save({ running: true, startedAt: Date.now() });
+	await runStore.Save({ running: true });
 
-	const files = await readdir(CACHE_DIR).catch(() => [] as string[]);
+	const files = await readdir(CACHE_DIR);
 	const cacheFiles = files.filter((file) => file.endsWith(".json") && file !== "lastRun.json").length;
 	// set by coolify
-	const commit = process.env.SOURCE_COMMIT?.slice(0, 7) || null;
+	const commit = process.env.SOURCE_COMMIT?.slice(0, 7);
 	const embed = StartupEmbed(last, cacheFiles, commit);
 
 	for (const guild of client.guilds.cache.values()) {
-		const channelId = await GetServerConfig(guild.id, "logChannel").catch(() => null);
+		const channelId = await GetServerConfig(guild.id, "logChannel");
 		if (channelId) await SendToChannel(client, channelId, { embeds: [embed] });
 	}
 }

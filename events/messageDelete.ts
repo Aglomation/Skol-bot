@@ -11,7 +11,6 @@ export async function ForgetMessage(client: Client, messageId: string): Promise<
 
 export default {
 	name: Events.MessageDelete,
-	once: false,
 	async execute(message: Message | PartialMessage, client: Client) {
 		await ForgetMessage(client, message.id);
 		await LogDeleted(message);

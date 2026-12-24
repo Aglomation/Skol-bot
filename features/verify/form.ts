@@ -4,7 +4,6 @@ import { ButtonBuilder, ButtonStyle, EmbedBuilder } from "discord.js";
 import { Row } from "../../utils/components.js";
 import { GetServerConfig } from "../../utils/configManager.js";
 import { COLORS, Fail, Ok, Warn } from "../../utils/embeds.js";
-import { SafeError } from "../../utils/errorText.js";
 import { SendDirectMessage } from "../../utils/modDm.js";
 import { FindByValue, GetProfile, PROFILE_DUPLICATE, UpdateProfile } from "../../utils/profileManager.js";
 import { IsSchoolEmail, MaskEmail } from "../emails.js";
@@ -16,21 +15,14 @@ const FORM_URL = "https://docs.google.com/forms/d/e/1FAIpQLSdiCU7923760A1fP07hDD
 
 const CODE_CHARACTERS = "abcdefghijklmnopqrstuvwxyz0123456789";
 const CODE_LENGTH = 5;
-const CODE_ATTEMPTS = 5;
 
 const FormButton = (code: string, label: string): ButtonBuilder =>
 	new ButtonBuilder().setLabel(label).setStyle(ButtonStyle.Link).setURL(`${FORM_URL}${code}`);
 
-const MakeCode = (): string => Array.from({ length: CODE_LENGTH }, () => CODE_CHARACTERS[randomInt(CODE_CHARACTERS.length)]).join("");
-
 async function CreateCode(member: GuildMember): Promise<string | null> {
-	for (let attempt = 0; attempt < CODE_ATTEMPTS; attempt++) {
-		const code = MakeCode();
-		const problem = await UpdateProfile(member.id, member.guild.id, { verifycode: code });
-		if (problem === null) return code;
-		if (problem !== PROFILE_DUPLICATE) return null;
-	}
-	return null;
+	const code = Array.from({ length: CODE_LENGTH }, () => CODE_CHARACTERS[randomInt(CODE_CHARACTERS.length)]).join("");
+	const problem = await UpdateProfile(member.id, member.guild.id, { verifycode: code });
+	return problem === null ? code : null;
 }
 
 function BuildFormMessage(code: string, alumni: boolean) {
@@ -90,19 +82,14 @@ async function TellRefused(member: GuildMember, { title, reason, question, butto
 async function VerifyFromForm(client: Client, answer: string): Promise<Problem | null> {
 	// "name@lbs.se$$ab12c", a phone can make the first letter of both big
 	const [email, code] = answer.replace(/\s+/g, "").toLowerCase().split("$$");
-	if (!email || !code) return "Invalid formatting, didn't include two parts split by $$";
-
 	const profile = await FindByValue("verifycode", code);
 	if (!profile) return "Invalid verification code.";
 	if (profile.email) return `This user already has an email tied to their account.\n[${MaskEmail(profile.email)}]`;
 
-	const guild = client.guilds.cache.get(profile.serverId);
-	const member = (await guild?.members.fetch(profile.discordId).catch(() => null)) ?? null;
+	const member = await client.guilds.cache.get(profile.serverId)?.members.fetch(profile.discordId).catch(() => null);
 
 	if (!IsSchoolEmail(email)) {
-		const reason = email.includes("+")
-			? `\`${email}\` innehåller ett +, använd mailen utan + och försök igen.`
-			: `\`${email}\` slutar inte på **@lbs.se**, byt konto och försök igen.`;
+		const reason = `\`${email}\` slutar inte på **@lbs.se**, byt konto och försök igen.`;
 		if (member) await TellRefused(member, { title: "Ogiltig LBS-mail", reason, question: "Problem?", button: FormButton(code, "Försök igen") });
 		return `Sending dm to <@${profile.discordId}> about invalid email`;
 	}
@@ -126,10 +113,6 @@ async function VerifyFromForm(client: Client, answer: string): Promise<Problem |
 export async function HandleFormAnswer(message: Message): Promise<void> {
 	if (message.channelId !== FORM_CHANNEL_ID || message.webhookId !== FORM_WEBHOOK_ID) return;
 
-	try {
-		const problem = await VerifyFromForm(message.client, message.content);
-		await (problem ? message.reply(problem) : message.delete()).catch(() => null);
-	} catch (error) {
-		console.error("Could not handle an answer of the verification form:", SafeError(error));
-	}
+	const problem = await VerifyFromForm(message.client, message.content);
+	await (problem ? message.reply(problem) : message.delete());
 }

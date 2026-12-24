@@ -31,7 +31,7 @@ const command: Command = {
 	async execute(interaction: GuildCommandInteraction) {
 		const input = interaction.options.getString("from")?.trim() ?? "";
 
-		const blocked = input ? await FindBlockedWord(interaction.guildId, input) : null;
+		const blocked = await FindBlockedWord(interaction.guildId, input);
 		const draw = blocked ? null : Draw(input);
 		if (!draw) {
 			const why = blocked ? BLOCKED_WORD_TEXT : "Give at least two things with commas between, or a range like `1-20`.";

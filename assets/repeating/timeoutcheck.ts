@@ -1,5 +1,4 @@
 import type { Guild } from "discord.js";
-import { PermissionFlagsBits } from "discord.js";
 import { DAY_MS, HOUR_MS } from "../../utils/duration.js";
 import { SafeError } from "../../utils/errorText.js";
 import { ForEachGuild } from "../../utils/guilds.js";
@@ -24,15 +23,12 @@ async function RefreshTimeout(guild: Guild, profile: ModProfile): Promise<void> 
 	if (discordEnds >= muteEnds || discordEnds - Date.now() > REFRESH_WHEN_LEFT_MS) return;
 
 	const endsText = Number.isFinite(muteEnds) ? new Date(muteEnds).toISOString() : "never";
-	console.log(`Refreshing the timeout of ${member.user.username} (mute ends: ${endsText})`);
 	await member
 		.timeout(TimeoutLength(mute.action.until), `Refreshing timeout, Expires at: ${endsText}`)
 		.catch((error) => console.error(`Failed to refresh timeout for ${member.user.username}:`, SafeError(error)));
 }
 
 async function RefreshTimeouts(guild: Guild): Promise<void> {
-	if (!guild.members.me?.permissions.has(PermissionFlagsBits.ModerateMembers)) return;
-
 	for (const profile of await GetModProfiles(guild.id, ["mute"])) await RefreshTimeout(guild, profile);
 }
 

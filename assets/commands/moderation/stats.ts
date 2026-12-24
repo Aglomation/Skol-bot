@@ -3,7 +3,7 @@ import { EmbedBuilder, PermissionFlagsBits } from "discord.js";
 import { CountByType, PUNISHMENTS, TYPE_INFO } from "../../../features/modHistory.js";
 import { Tally } from "../../../utils/arrays.js";
 import { DAY_MS } from "../../../utils/duration.js";
-import { COLORS, Info } from "../../../utils/embeds.js";
+import { COLORS } from "../../../utils/embeds.js";
 import type { ModActionType } from "../../../utils/moderationManager.js";
 import { FlattenActions, GetActiveBan, GetActiveMute, GetModProfiles } from "../../../utils/moderationManager.js";
 import { StartStaffCommand } from "../../../utils/subcommands.js";
@@ -27,11 +27,6 @@ export default async function command(interaction: GuildCommandInteraction) {
 
 	const profiles = await GetModProfiles(interaction.guild.id);
 	const entries = FlattenActions(profiles).filter((entry) => !entry.action.voided);
-
-	if (entries.length === 0) {
-		await interaction.editReply(Info("There is no moderation history yet."));
-		return;
-	}
 
 	const since = Date.now() - days * DAY_MS;
 	const recentEntries = entries.filter(({ action }) => action.at >= since);

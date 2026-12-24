@@ -1,9 +1,9 @@
-import type { ActionRowBuilder, Guild } from "discord.js";
-import { ButtonBuilder, ButtonStyle, EmbedBuilder } from "discord.js";
-import { Row } from "../utils/components.js";
+import type { Guild } from "discord.js";
+import { EmbedBuilder } from "discord.js";
+import { GetPage } from "../utils/arrays.js";
+import { PageButtons } from "../utils/components.js";
 import { DiscordTime } from "../utils/format.js";
 import { GetDisplayName } from "../utils/memberUtils.js";
-import { Clamp } from "../utils/numbers.js";
 import type { DateParts } from "../utils/swedenTime.js";
 import { TodayInSweden } from "../utils/swedenTime.js";
 import type { NextBirthdays, SortedBirthday } from "./birthdays.js";
@@ -20,7 +20,7 @@ function OrdinalSuffix(day: number): string {
 	return ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[day % 10] ?? "th";
 }
 
-function BuildBirthdayLines(items: SortedBirthday[], guild: Guild, today: DateParts, next: NextBirthdays | null): string {
+function BuildBirthdayLines(items: SortedBirthday[], guild: Guild, today: DateParts, next: NextBirthdays): string {
 	const todayMarker = `-# ${today.day}${OrdinalSuffix(today.day)}, today\n`;
 	const lines: string[] = [];
 	let markerPlaced = false;
@@ -60,7 +60,7 @@ function BuildBirthdayLines(items: SortedBirthday[], guild: Guild, today: DatePa
 		if (isToday) {
 			lines.push(`${dayText} · **${name}** ${hasYear ? `turns ${age} today 🎂` : "🎂"}\n`);
 		} else {
-			const isNextUp = !!next && CompareDates(next, birthday) === 0;
+			const isNextUp = CompareDates(next, birthday) === 0;
 			lines.push(`${dayText} · ${name}${hasYear ? ` \`${age}\`` : ""}${isNextUp ? " · next up" : ""}\n`);
 		}
 	});
@@ -68,9 +68,7 @@ function BuildBirthdayLines(items: SortedBirthday[], guild: Guild, today: DatePa
 	return lines.join("").trim();
 }
 
-function BuildNextBirthdayField(next: NextBirthdays | null, guild: Guild): { name: string; value: string } {
-	if (!next) return { name: "Next birthday", value: "None coming up" };
-
+function BuildNextBirthdayField(next: NextBirthdays, guild: Guild): { name: string; value: string } {
 	const names = next.group.map((entry) => NameOf(guild, entry.user.discordId));
 
 	return {
@@ -79,44 +77,24 @@ function BuildNextBirthdayField(next: NextBirthdays | null, guild: Guild): { nam
 	};
 }
 
-// only the number in the id is read, "first" and "last" keep the ids unique
-function BuildPageButtons(currentPage: number, pageCount: number): ActionRowBuilder<ButtonBuilder> {
-	const onFirstPage = currentPage <= 1;
-	const onLastPage = currentPage >= pageCount;
+const PageOfNextBirthday = (birthdays: SortedBirthday[], next: NextBirthdays): number =>
+	Math.floor(birthdays.findIndex(({ birthday }) => CompareDates(birthday, next) === 0) / PAGE_SIZE) + 1;
 
-	return Row(
-		new ButtonBuilder().setEmoji("⏮️").setStyle(ButtonStyle.Secondary).setCustomId(`${PAGE_BUTTON_ID}:0first`).setDisabled(onFirstPage),
-		new ButtonBuilder().setEmoji("◀️").setStyle(ButtonStyle.Primary).setCustomId(`${PAGE_BUTTON_ID}:${currentPage - 1}`).setDisabled(onFirstPage),
-		new ButtonBuilder().setEmoji("▶️").setStyle(ButtonStyle.Primary).setCustomId(`${PAGE_BUTTON_ID}:${currentPage + 1}`).setDisabled(onLastPage),
-		new ButtonBuilder().setEmoji("⏭️").setStyle(ButtonStyle.Secondary).setCustomId(`${PAGE_BUTTON_ID}:${pageCount}last`).setDisabled(onLastPage),
-	);
-}
-
-function PageOfNextBirthday(birthdays: SortedBirthday[], next: NextBirthdays | null): number {
-	const index = next ? birthdays.findIndex(({ birthday }) => CompareDates(birthday, next) === 0) : -1;
-
-	return index === -1 ? 1 : Math.floor(index / PAGE_SIZE) + 1;
-}
-
-export async function GenerateBirthdayPage(guild: Guild, page?: number) {
+export async function GenerateBirthdayPage(guild: Guild, wantedPage?: number) {
 	const birthdays = await GetSortedBirthdays(guild);
-	if (birthdays.length === 0) return null;
-
 	const today = TodayInSweden();
 	const next = GetNextBirthdays(birthdays, today);
+	if (!next) return null;
 
-	const pageCount = Math.ceil(birthdays.length / PAGE_SIZE) || 1;
-	const currentPage = Clamp(page ?? PageOfNextBirthday(birthdays, next), 1, pageCount);
-	const firstShown = (currentPage - 1) * PAGE_SIZE + 1;
-	const lastShown = Math.min(currentPage * PAGE_SIZE, birthdays.length);
+	const { shown, start, page, pageCount } = GetPage(birthdays, wantedPage ?? PageOfNextBirthday(birthdays, next), PAGE_SIZE);
 
 	const embed = new EmbedBuilder()
-		.setTitle(`🎂 Birthdays · Page ${currentPage}/${pageCount}`)
+		.setTitle(`🎂 Birthdays · Page ${page}/${pageCount}`)
 		.setAuthor({ name: guild.name, iconURL: guild.iconURL() ?? undefined })
 		.setColor(BIRTHDAY_COLOR)
-		.setFooter({ text: `Showing ${firstShown}-${lastShown} of ${birthdays.length} ・ ${SET_YOURS_FOOTER}` })
-		.setDescription(BuildBirthdayLines(birthdays.slice(firstShown - 1, lastShown), guild, today, next))
+		.setFooter({ text: `Showing ${start + 1}-${start + shown.length} of ${birthdays.length} ・ ${SET_YOURS_FOOTER}` })
+		.setDescription(BuildBirthdayLines(shown, guild, today, next))
 		.setFields([BuildNextBirthdayField(next, guild)]);
 
-	return { embeds: [embed], components: [BuildPageButtons(currentPage, pageCount)] };
+	return { embeds: [embed], components: [PageButtons(PAGE_BUTTON_ID, page, pageCount)] };
 }

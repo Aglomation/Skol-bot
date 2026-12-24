@@ -3,7 +3,6 @@ import { ButtonBuilder, ButtonStyle, EmbedBuilder } from "discord.js";
 import { Row } from "../utils/components.js";
 import { GetServerConfig } from "../utils/configManager.js";
 import { COLORS } from "../utils/embeds.js";
-import { SafeError } from "../utils/errorText.js";
 
 export const PING_BUTTON_ID = "ping";
 
@@ -20,13 +19,11 @@ export async function SendSupportMessage(thread: ThreadChannel): Promise<void> {
 
 	const modRoleId = await GetServerConfig(thread.guildId, "modRoleId");
 	const adminRoleId = await GetServerConfig(thread.guildId, "adminRoleId");
-	const buttons = [
-		...(modRoleId ? [PingButton(`&${modRoleId}`, "Moderator", ButtonStyle.Primary)] : []),
-		...(adminRoleId ? [PingButton(`&${adminRoleId}`, "Administrator", ButtonStyle.Secondary)] : []),
+	const buttons = Row(
+		PingButton(`&${modRoleId}`, "Moderator", ButtonStyle.Primary),
+		PingButton(`&${adminRoleId}`, "Administrator", ButtonStyle.Secondary),
 		PingButton(thread.guild.ownerId, "Owner", ButtonStyle.Danger),
-	];
+	);
 
-	await thread
-		.send({ embeds: [embed], components: [Row(...buttons)] })
-		.catch((error) => console.error("Could not send the support thread message:", SafeError(error)));
+	await thread.send({ embeds: [embed], components: [buttons] });
 }

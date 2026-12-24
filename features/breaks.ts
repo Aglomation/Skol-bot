@@ -9,6 +9,7 @@ import { SafeError } from "../utils/errorText.js";
 import { SplitList } from "../utils/format.js";
 import { Download } from "../utils/http.js";
 import { CreateJsonStore } from "../utils/jsonStore.js";
+import type { DateParts } from "../utils/swedenTime.js";
 import { AddDays, DateText, ParseDate, SwedenToUtc, SwedishMonth, UtcMidnight } from "../utils/swedenTime.js";
 import { CITIES } from "./verify/options.js";
 
@@ -21,7 +22,6 @@ export type SchoolBreak = {
 };
 
 export const BREAK_COLOR = COLORS.sky;
-const MAX_BREAKS = 30;
 export const MAX_BREAK_NAME_LENGTH = 50;
 
 // Kungsbacka isn't an LBS school, its breaks are added with /admin lov add
@@ -51,20 +51,12 @@ const MIN_BREAKS_ON_PAGE = 3;
 
 const staffStore = CreateJsonStore<Record<string, SchoolBreak[]>>("./cache/breaks.json", () => ({}));
 
-type CityBreaks = { fetchedAt: number; breaks: SchoolBreak[]; version?: number };
-// raise it when the parser changes, then every page is read again straight away
-const PARSER_VERSION = 2;
+type CityBreaks = { fetchedAt: number; breaks: SchoolBreak[] };
 const lbsStore = CreateJsonStore<Record<string, CityBreaks>>("./cache/lbsBreaks.json", () => ({}));
 
-function DaysAfter(date: string, days: number): string {
-	const parsed = ParseDate(date);
-	return parsed ? DateText(AddDays(parsed, days)) : date;
-}
+const DaysAfter = (date: string, days: number): string => DateText(AddDays(ParseDate(date) as DateParts, days));
 
-function Midnight(date: string): number {
-	const parsed = ParseDate(date);
-	return (parsed && SwedenToUtc(parsed)) ?? 0;
-}
+const Midnight = (date: string): number => SwedenToUtc(ParseDate(date) as DateParts) as number;
 
 export const BreakStart = (schoolBreak: SchoolBreak): number => Midnight(schoolBreak.start);
 
@@ -74,10 +66,12 @@ export function GetMemberCity(member: GuildMember): string | null {
 	return CITIES.find((city) => city.roleId && member.roles.cache.has(city.roleId))?.key ?? null;
 }
 
-export async function GetUpcomingBreaks(guildId: string, city: string | null, now = Date.now()): Promise<SchoolBreak[]> {
+const NameAndYear = ({ name, start }: SchoolBreak): string => `${name.toLowerCase()} ${start.slice(0, 4)}`;
+
+export async function GetUpcomingBreaks(guildId: string, city: string | null, now: number): Promise<SchoolBreak[]> {
 	const added = ((await staffStore.Get())[guildId] ?? []).filter((schoolBreak) => !schoolBreak.city || schoolBreak.city === city);
-	const replaced = new Set(added.filter((schoolBreak) => !!schoolBreak.city).map((schoolBreak) => schoolBreak.name.toLowerCase()));
-	const fromLbs = (city ? ((await lbsStore.Get())[city]?.breaks ?? []) : []).filter((schoolBreak) => !replaced.has(schoolBreak.name.toLowerCase()));
+	const replaced = new Set(added.filter((schoolBreak) => !!schoolBreak.city).map(NameAndYear));
+	const fromLbs = (city ? ((await lbsStore.Get())[city]?.breaks ?? []) : []).filter((schoolBreak) => !replaced.has(NameAndYear(schoolBreak)));
 
 	return [...added, ...fromLbs].filter((schoolBreak) => BreakEnd(schoolBreak) > now).sort((a, b) => BreakStart(a) - BreakStart(b));
 }
@@ -97,8 +91,6 @@ export async function AddBreak(guildId: string, name: string, start: string, end
 
 	const all = await staffStore.Get();
 	const notEnded = (all[guildId] ?? []).filter((saved) => BreakEnd(saved) > Date.now());
-	if (notEnded.length >= MAX_BREAKS) return `There can be at most ${MAX_BREAKS} breaks, remove one first.`;
-
 	all[guildId] = [...notEnded, schoolBreak];
 	await staffStore.Save();
 	return schoolBreak;
@@ -198,8 +190,7 @@ export function ParseLasarstider(html: string, city: string): SchoolBreak[] {
 
 	// jullov on the pages often doesn't match when school starts (Växjö has "21 dec - 13 jan" but starts on the 8th), the term start is right
 	for (const schoolBreak of breaks) {
-		if (!schoolBreak.end) continue;
-		const latest = DaysAfter(schoolBreak.end, TERM_START_GAP_DAYS);
+		const latest = DaysAfter(schoolBreak.end as string, TERM_START_GAP_DAYS);
 		const termStart = termStarts.filter((date) => date > schoolBreak.start && date <= latest).sort()[0];
 		if (termStart) schoolBreak.end = DaysAfter(termStart, -1);
 	}
@@ -213,12 +204,11 @@ export function ParseLasarstider(html: string, city: string): SchoolBreak[] {
 	return breaks;
 }
 
-export async function RefreshLbsBreaks(force = false): Promise<void> {
+export async function RefreshLbsBreaks(): Promise<void> {
 	const all = await lbsStore.Get();
-	let changed = false;
 
 	for (const city of Object.keys(LBS_SLUGS)) {
-		if (!force && all[city]?.version === PARSER_VERSION && Date.now() - all[city].fetchedAt < REFRESH_AFTER_MS) continue;
+		if (all[city] && Date.now() - all[city].fetchedAt < REFRESH_AFTER_MS) continue;
 
 		try {
 			const response = await Download<string>(LasarstiderUrl(city) as string, { responseType: "text" });
@@ -228,14 +218,12 @@ export async function RefreshLbsBreaks(force = false): Promise<void> {
 				continue;
 			}
 
-			all[city] = { fetchedAt: Date.now(), breaks, version: PARSER_VERSION };
-			changed = true;
+			all[city] = { fetchedAt: Date.now(), breaks };
+			await lbsStore.Save();
 		} catch (error) {
 			console.error(`Could not read the läsårstider of ${city}:`, SafeError(error));
 		}
 
 		await Wait(1000); // kinder to their site
 	}
-
-	if (changed) await lbsStore.Save();
 }

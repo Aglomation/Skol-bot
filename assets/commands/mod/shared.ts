@@ -29,10 +29,10 @@ export const ReasonOption = (what: string) => (option: SlashCommandStringOption)
 	option.setName("reason").setDescription(`Reason for the ${what}`).setMaxLength(400).setRequired(true);
 
 export const DeleteMessagesOption = (option: SlashCommandStringOption) =>
-	option.setName("deletemessages").setDescription("Also delete their recent messages").setRequired(false).setChoices(...DELETE_MESSAGES_CHOICES);
+	option.setName("deletemessages").setDescription("Also delete their recent messages").setChoices(...DELETE_MESSAGES_CHOICES);
 
 export const AnnounceOption = (option: SlashCommandBooleanOption) =>
-	option.setName("announce").setDescription("Show the reply to everyone in the channel").setRequired(false);
+	option.setName("announce").setDescription("Show the reply to everyone in the channel");
 
 export type ModRequest = {
 	interaction: GuildCommandInteraction;
@@ -85,16 +85,16 @@ export async function FinishModRequest(
 	caseNumber: number | null,
 	{ done, until, unsaved, notes = [], partlyFailed = false }: Result,
 ): Promise<void> {
-	const label = `case #${caseNumber ?? "?"}`;
-	const lines = [`**${user.tag}** was ${done}. (${label})`, caseNumber === null && unsaved ? `Couldn't save it, so ${unsaved}.` : null, ...notes];
+	const label = `case #${caseNumber}`;
+	const lines = [`**${user.tag}** was ${done}. (${label})`, caseNumber === null ? `Couldn't save it, so ${unsaved}.` : null, ...notes];
 	await interaction.editReply((caseNumber === null || partlyFailed ? Warn : Ok)(lines.filter(Boolean).join("\n")));
 
 	const end = until === undefined ? "" : ` until ${DescribeEndForLog(until)}`;
 	await LogAction(interaction, `${done} <@${user.id}>${end}. Reason: ${reason} (${label})`);
 }
 
-export function FindChannelsToPurge(member: GuildMember | null, purgeDurationMs: number | null): GuildTextBasedChannel[] {
-	if (!member || !purgeDurationMs || purgeDurationMs <= 0) return [];
+export function FindChannelsToPurge(member: GuildMember | null): GuildTextBasedChannel[] {
+	if (!member) return [];
 
 	return [...member.guild.channels.cache.values()].filter((channel) => channel.isTextBased()).filter((channel) => channel.permissionsFor(member)?.has("ViewChannel"));
 }

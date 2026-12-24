@@ -49,7 +49,6 @@ async function SaveDiscordTimeout(before: GuildMember | PartialGuildMember, memb
 
 export default {
 	name: Events.GuildMemberUpdate,
-	once: false,
 	async execute(before: GuildMember | PartialGuildMember, member: GuildMember) {
 		await LogMemberChanges(before, member);
 		await SaveDiscordTimeout(before, member);

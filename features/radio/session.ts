@@ -1,4 +1,4 @@
-import type { ChildProcess } from "node:child_process";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { AudioPlayer, AudioResource, VoiceConnection } from "@discordjs/voice";
 import type { Message } from "discord.js";
 import type { RadioSource } from "./catalog.js";
@@ -14,7 +14,7 @@ export type Session = {
 	connection: VoiceConnection;
 	player: AudioPlayer;
 	resource: AudioResource | null;
-	ffmpeg: ChildProcess | null;
+	ffmpeg: ChildProcessWithoutNullStreams | null;
 	download: AbortController | null;
 	volume: number;
 	paused: boolean;
@@ -27,14 +27,13 @@ export type Session = {
 	panelEdit: Promise<unknown>;
 	restarts: number[];
 	ticks: number;
-	ticker: NodeJS.Timeout | null;
-	emptyTimer: NodeJS.Timeout | null;
+	ticker?: NodeJS.Timeout;
+	emptyTimer?: NodeJS.Timeout;
 	sleepAt: number | null;
-	sleepTimer: NodeJS.Timeout | null;
+	sleepTimer?: NodeJS.Timeout;
 	songs: PlayedSong[];
 	previous: RadioSource | null;
 	titlesFromServer: boolean;
-	stopping: boolean;
 };
 
 export const EMPTY_NOW_PLAYING: NowPlaying = { title: null, program: null, image: null, next: null, nextAt: null };

@@ -1,4 +1,13 @@
+import { Clamp } from "./numbers.js";
+
 export const Sum = (numbers: number[]): number => numbers.reduce((total, number) => total + number, 0);
+
+export function GetPage<T>(items: T[], wantedPage: number, size: number): { shown: T[]; start: number; page: number; pageCount: number } {
+	const pageCount = Math.ceil(items.length / size) || 1;
+	const page = Clamp(wantedPage, 1, pageCount);
+	const start = (page - 1) * size;
+	return { shown: items.slice(start, start + size), start, page, pageCount };
+}
 
 export function Tally<T>(items: T[]): [T, number][] {
 	const counts = new Map<T, number>();

@@ -1,8 +1,7 @@
 import type { SlashCommandSubcommandBuilder } from "discord.js";
 import { PermissionFlagsBits } from "discord.js";
 import { GetUsableChannel } from "../../../utils/channels.js";
-import { Fail, Ok, Warn } from "../../../utils/embeds.js";
-import { CouldNot } from "../../../utils/errorText.js";
+import { Ok, Warn } from "../../../utils/embeds.js";
 import { Plural } from "../../../utils/format.js";
 import { LogAction } from "../../../utils/logChannel.js";
 import { FetchRecentMessages, MAX_BULK_DELETE_AGE_MS } from "../../../utils/purgeMessages.js";
@@ -26,24 +25,20 @@ export default async function command(interaction: GuildCommandInteraction) {
 	const count = interaction.options.getInteger("count", true);
 	const user = interaction.options.getUser("user");
 
-	try {
-		const messages = await FetchRecentMessages(channel, {
-			filter: (message) => !message.pinned && (!user || message.author.id === user.id),
-			stop: count,
-			since: Date.now() - MAX_BULK_DELETE_AGE_MS,
-		});
+	const messages = await FetchRecentMessages(channel, {
+		filter: (message) => !message.pinned && (!user || message.author.id === user.id),
+		stop: count,
+		since: Date.now() - MAX_BULK_DELETE_AGE_MS,
+	});
 
-		if (messages.length === 0) {
-			await interaction.editReply(Warn("Nothing to delete.\n-# Pinned messages and ones older than 14 days are skipped."));
-			return;
-		}
-
-		const deleted = await channel.bulkDelete(messages.map((message) => message.id), true);
-		const from = user ? ` from <@${user.id}>` : "";
-
-		await interaction.editReply(Ok(`Deleted **${Plural(deleted.size, "message")}**${from}.`));
-		await LogAction(interaction, `deleted ${Plural(deleted.size, "message")}${from} in <#${channel.id}>.`);
-	} catch (error) {
-		await interaction.editReply(Fail(CouldNot("delete the messages", error)));
+	if (messages.length === 0) {
+		await interaction.editReply(Warn("Nothing to delete.\n-# Pinned messages and ones older than 14 days are skipped."));
+		return;
 	}
+
+	const deleted = await channel.bulkDelete(messages.map((message) => message.id), true);
+	const from = user ? ` from <@${user.id}>` : "";
+
+	await interaction.editReply(Ok(`Deleted **${Plural(deleted.size, "message")}**${from}.`));
+	await LogAction(interaction, `deleted ${Plural(deleted.size, "message")}${from} in <#${channel.id}>.`);
 }

@@ -4,11 +4,7 @@ import { COLORS, Fail } from "../../utils/embeds.js";
 import { CheckVerified } from "../../utils/permissions.js";
 
 const GONE_TEXT = "Den färgen finns inte längre, välj en annan.";
-const SET_COLOR_ERRORS = {
-	gone: GONE_TEXT,
-	"missing-permission": "Jag kan inte ge dig den rollen, be en administratör flytta upp min roll.",
-	failed: "Något gick fel, försök igen.",
-};
+const ROLE_TOO_HIGH_TEXT = "Jag kan inte ge dig den rollen, be en administratör flytta upp min roll.";
 
 const button: Button = {
 	data: { customId: COLOR_BUTTON_ID },
@@ -19,15 +15,14 @@ const button: Button = {
 
 		const [, key] = interaction.customId.split(":");
 		const colors = GetColorRoles(interaction.guild);
-		const color = colors?.options.find(({ roleId }) => roleId === key) ?? null;
-		if (!colors || (!color && key !== NO_COLOR)) {
+		const color = colors.options.find(({ roleId }) => roleId === key) ?? null;
+		if (!color && key !== NO_COLOR) {
 			await interaction.editReply(Fail(GONE_TEXT));
 			return;
 		}
 
-		const result = await SetColor(interaction.member, colors, color);
-		if (result !== "ok") {
-			await interaction.editReply(Fail(SET_COLOR_ERRORS[result]));
+		if (!(await SetColor(interaction.member, colors, color))) {
+			await interaction.editReply(Fail(ROLE_TOO_HIGH_TEXT));
 			return;
 		}
 

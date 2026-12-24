@@ -7,7 +7,6 @@ import { SafeError } from "../utils/errorText.js";
 
 export default {
 	name: Events.VoiceStateUpdate,
-	once: false,
 	async execute(before: VoiceState, after: VoiceState) {
 		if (before.channelId === after.channelId) return;
 

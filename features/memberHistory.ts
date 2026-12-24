@@ -1,5 +1,5 @@
 import type { Guild } from "discord.js";
-import { GetFullServerConfig } from "../utils/configManager.js";
+import { GetServerConfig } from "../utils/configManager.js";
 import { DAY_MS } from "../utils/duration.js";
 import { CreateJsonStore } from "../utils/jsonStore.js";
 import { LoadAllMembers } from "../utils/memberUtils.js";
@@ -14,48 +14,33 @@ type Snapshot = {
 type History = Record<string, Record<string, Snapshot>>;
 
 const FILE = "./cache/member-history.json";
-const KEEP_DAYS = 180;
 const SPARKS = "▁▂▃▄▅▆▇█";
 const MAX_POINTS = 14;
 
 const store = CreateJsonStore<History>(FILE, () => ({}));
 
-export async function RecordSnapshot(guild: Guild, now = Date.now()): Promise<boolean> {
-	const verifiedRoleId = (await GetFullServerConfig(guild.id))?.verifiedRoleId;
-	if (!verifiedRoleId) return false;
+export async function RecordSnapshot(guild: Guild): Promise<void> {
+	const verified = guild.roles.cache.get((await GetServerConfig(guild.id, "verifiedRoleId")) ?? "");
+	if (!verified) return;
 
 	await LoadAllMembers(guild);
-	const verified = guild.roles.cache.get(verifiedRoleId);
-	if (!verified) return false;
-
+	const { members } = verified;
 	const cities: Record<string, number> = {};
-	for (const city of CITIES) {
-		const role = city.roleId ? guild.roles.cache.get(city.roleId) : undefined;
-		cities[city.label] = role ? role.members.filter((member) => member.roles.cache.has(verifiedRoleId)).size : 0;
-	}
+	for (const { label, roleId } of CITIES) cities[label] = members.filter((member) => member.roles.cache.has(roleId as string)).size;
 
 	const all = await store.Get();
 	all[guild.id] ??= {};
-	const days = all[guild.id];
-	days[SwedenDate(now)] = { total: verified.members.size, cities };
-
-	const oldest = SwedenDate(now - KEEP_DAYS * DAY_MS);
-	for (const day of Object.keys(days)) {
-		if (day < oldest) delete days[day];
-	}
-
+	all[guild.id][SwedenDate(Date.now())] = { total: members.size, cities };
 	await store.Save();
-	return true;
 }
 
-export async function GetSnapshots(guildId: string, days: number, now = Date.now()): Promise<[string, Snapshot][]> {
-	const since = SwedenDate(now - (days - 1) * DAY_MS);
-	const entries = Object.entries((await store.Get())[guildId] ?? {}).filter(([day]) => day >= since);
-	return entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+export async function GetSnapshots(guildId: string, days: number): Promise<[string, Snapshot][]> {
+	const since = SwedenDate(Date.now() - (days - 1) * DAY_MS);
+	return Object.entries((await store.Get())[guildId] ?? {}).filter(([day]) => day >= since);
 }
 
 function Sparkline(values: number[]): string {
-	const step = Math.max(1, Math.ceil(values.length / MAX_POINTS));
+	const step = Math.ceil(values.length / MAX_POINTS);
 	const points = values.filter((_, index) => (values.length - 1 - index) % step === 0);
 
 	const min = Math.min(...points);

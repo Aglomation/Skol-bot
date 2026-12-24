@@ -1,9 +1,5 @@
 import type { SlashCommandSubcommandBuilder } from "discord.js";
-import { InviteLeaderboard } from "../../../features/invites.js";
-import { Info } from "../../../utils/embeds.js";
-import { Plural } from "../../../utils/format.js";
-
-const TOP = 10;
+import { InviteLeaderboardPage } from "../../../features/inviteLeaderboard.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -12,12 +8,5 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 
 export default async function command(interaction: GuildCommandInteraction) {
 	await interaction.deferReply();
-
-	const board = await InviteLeaderboard(interaction.guildId);
-	const ranked = board.map(([userId, count], index) => `**${index + 1}.** <@${userId}> · ${Plural(count, "invite")}`);
-	const own = board.findIndex(([userId]) => userId === interaction.user.id);
-
-	const lines = ranked.slice(0, TOP);
-	if (own >= TOP) lines.push(`\n${ranked[own]}`);
-	await interaction.editReply(Info(lines.join("\n") || "No invites counted yet.", "Invite leaderboard"));
+	await interaction.editReply(await InviteLeaderboardPage(interaction.guildId, interaction.user.id));
 }

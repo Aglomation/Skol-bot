@@ -13,14 +13,13 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 		.addBooleanOption((option) =>
 			option
 				.setName("active")
-				.setDescription("Only show bans that are active right now")
-				.setRequired(false),
+				.setDescription("Only show bans that are active right now"),
 		);
 
 export default async function command(interaction: GuildCommandInteraction) {
 	if (!(await StartStaffCommand(interaction, PermissionFlagsBits.ModerateMembers))) return;
 
-	const onlyActive = interaction.options.getBoolean("active") ?? false;
+	const onlyActive = interaction.options.getBoolean("active");
 
 	const profiles = await GetModProfiles(interaction.guild.id, ["softban"]);
 

@@ -9,7 +9,7 @@ import { CheckVerified } from "../../utils/permissions.js";
 function OtherPanelRoles(interaction: GuildButtonInteraction, picked: string): string[] {
 	return interaction.message.components
 		.flatMap((row) => (row.type === ComponentType.ActionRow ? row.components : []))
-		.map((component) => ("customId" in component && component.customId ? ReadRoleButton(component.customId)?.roleId : undefined))
+		.map((component) => ("customId" in component && component.customId ? ReadRoleButton(component.customId).roleId : undefined))
 		.filter((roleId): roleId is string => !!roleId && roleId !== picked);
 }
 
@@ -18,7 +18,6 @@ const button: Button = {
 
 	async execute(interaction: GuildButtonInteraction) {
 		const clicked = ReadRoleButton(interaction.customId);
-		if (!clicked) return;
 		await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
 		const { guild, member } = interaction;

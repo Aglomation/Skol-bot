@@ -61,11 +61,9 @@ const command: Command = {
 			});
 		}
 
-		const url = city ? LasarstiderUrl(city) : null;
-		const fetchedAt = city ? await GetLbsFetchedAt(city) : null;
-		const fromLbs = [next, ...later.slice(0, MAX_LATER_BREAKS)].some((schoolBreak) => schoolBreak.id.startsWith("lbs-"));
-		if (url && fetchedAt && fromLbs) {
-			embed.setURL(url).setFooter({ text: "From the läsårstider on lbs.se" }).setTimestamp(fetchedAt);
+		const fromLbs = [next, ...later].some((schoolBreak) => schoolBreak.id.startsWith("lbs-"));
+		if (city && fromLbs) {
+			embed.setURL(LasarstiderUrl(city)).setFooter({ text: "From the läsårstider on lbs.se" }).setTimestamp(await GetLbsFetchedAt(city));
 		}
 
 		await interaction.reply({ embeds: [embed] });

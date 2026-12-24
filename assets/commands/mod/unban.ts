@@ -4,7 +4,7 @@ import { COLORS, Fail, Warn } from "../../../utils/embeds.js";
 import { ModDm, QUESTIONS_FOOTER, SendDirectMessage } from "../../../utils/modDm.js";
 import { GetActiveBan } from "../../../utils/moderationManager.js";
 import { UserOption } from "../../../utils/options.js";
-import { DATABASE_ERROR, GetProfileStrict } from "../../../utils/profileManager.js";
+import { GetProfileStrict } from "../../../utils/profileManager.js";
 import { FinishModRequest, ReasonOption, RecordCase, SERVER_INVITE, StartModRequest } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -15,12 +15,7 @@ export default async function command(interaction: GuildCommandInteraction) {
 	if (!request) return;
 
 	const { user, guild, reason } = request;
-	const profile = await GetProfileStrict(user.id, guild.id).catch(() => undefined);
-	if (profile === undefined) {
-		await interaction.editReply(Fail(DATABASE_ERROR));
-		return;
-	}
-	if (!GetActiveBan(profile)) {
+	if (!GetActiveBan(await GetProfileStrict(user.id, guild.id))) {
 		await interaction.editReply(Warn("They aren't on the ban list."));
 		return;
 	}

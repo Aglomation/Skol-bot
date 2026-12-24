@@ -12,14 +12,12 @@ import { GetActiveBan, GetActiveMute } from "../../../utils/moderationManager.js
 import { FindByValue } from "../../../utils/profileManager.js";
 import { StartStaffCommand } from "../../../utils/subcommands.js";
 
-const MAX_REASON_LENGTH = 300;
-
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("lookup")
 		.setDescription("See the saved data of a member, for support. The reason is logged")
 		.addStringOption((option) =>
-			option.setName("reason").setDescription("Why, goes to the log and to them").setMaxLength(MAX_REASON_LENGTH).setRequired(true),
+			option.setName("reason").setDescription("Why, goes to the log and to them").setMaxLength(300).setRequired(true),
 		)
 		.addUserOption((option) => option.setName("user").setDescription("Find them by account, paste an id if they left"))
 		.addStringOption((option) => option.setName("email").setDescription("Find them by email").setMaxLength(255))
@@ -31,7 +29,7 @@ type Search = { by: "user" | "email" | "code"; key: UserProfileKey; value: strin
 function ReadSearch(interaction: GuildCommandInteraction): Search | null {
 	const user = interaction.options.getUser("user");
 	const email = interaction.options.getString("email")?.trim();
-	const code = interaction.options.getString("code")?.trim();
+	const code = interaction.options.getString("code");
 
 	const searches: Search[] = [];
 	if (user) searches.push({ by: "user", key: "discordId", value: user.id });
@@ -52,30 +50,27 @@ function ModerationText(profile: UserProfile): string {
 	return lines.join("\n");
 }
 
-function BuildResult(profile: UserProfile, user: User | null, member: GuildMember | null, reason: string, told: string): EmbedBuilder {
-	const name = member?.displayName ?? user?.username ?? "Unknown user";
+function BuildResult(profile: UserProfile, user: User, member: GuildMember | null, reason: string, told: string): EmbedBuilder {
 	const facts = InlineFields({
 		Verified: profile.email ? "Yes" : "No",
 		Email: profile.email && `\`${profile.email}\``,
 		"Verify code": profile.verifycode && `\`${profile.verifycode}\``,
 		Birthday: profile.birthday === null ? null : FormatBirthday(profile.birthday),
 		Joined: member?.joinedTimestamp ? DiscordTime(member.joinedTimestamp, "D") : "Not in the server",
-		"When they leave": PRIVACY_LABELS[profile.privacyOption] ?? "Unknown",
+		"When they leave": PRIVACY_LABELS[profile.privacyOption],
 		Moderation: ModerationText(profile),
 	});
 
 	return new EmbedBuilder()
 		.setColor(COLORS.info)
-		.setTitle(name)
+		.setTitle(member?.displayName ?? user.username)
 		.setDescription(`<@${profile.discordId}> · \`${profile.discordId}\``)
-		.setThumbnail(member?.displayAvatarURL() ?? user?.displayAvatarURL() ?? null)
+		.setThumbnail((member ?? user).displayAvatarURL())
 		.addFields(...facts, { name: "Reason", value: reason })
 		.setFooter({ text: `Logged · ${told}` });
 }
 
-async function TellUser(user: User | null, guild: Guild, reason: string): Promise<boolean> {
-	if (!user || user.bot) return false;
-
+async function TellUser(user: User, guild: Guild, reason: string): Promise<boolean> {
 	const embed = new EmbedBuilder()
 		.setColor(COLORS.info)
 		.setTitle(`An admin looked at your data in ${guild.name}`)
@@ -88,15 +83,11 @@ async function TellUser(user: User | null, guild: Guild, reason: string): Promis
 export default async function command(interaction: GuildCommandInteraction) {
 	if (!(await StartStaffCommand(interaction, PermissionFlagsBits.Administrator))) return;
 
-	const reason = interaction.options.getString("reason", true).trim();
-	const hidden = interaction.options.getBoolean("hide_from_user") ?? false;
+	const reason = interaction.options.getString("reason", true);
+	const hidden = interaction.options.getBoolean("hide_from_user");
 	const search = ReadSearch(interaction);
 	if (!search) {
 		await interaction.editReply(Fail("Fill in **one** of `user`, `email` or `code`."));
-		return;
-	}
-	if (!reason) {
-		await interaction.editReply(Fail("The reason is empty."));
 		return;
 	}
 
@@ -109,7 +100,7 @@ export default async function command(interaction: GuildCommandInteraction) {
 	}
 
 	const member = await interaction.guild.members.fetch(profile.discordId).catch(() => null);
-	const user = member?.user ?? (await interaction.client.users.fetch(profile.discordId).catch(() => null));
+	const user = member?.user ?? (await interaction.client.users.fetch(profile.discordId));
 
 	const delivered = !hidden && (await TellUser(user, interaction.guild, reason));
 	const told = hidden ? "hidden from them" : delivered ? "they got a DM" : "couldn't DM them";

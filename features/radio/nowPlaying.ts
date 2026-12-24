@@ -6,9 +6,9 @@ import { CleanTitle, GetShoutcastTitle } from "./titles.js";
 
 const MAX_SONGS = 10;
 
-function AddSong(songs: PlayedSong[], title: string, station: string, now = Date.now()): PlayedSong[] {
-	if (songs[0]?.title === title && songs[0]?.station === station) return songs;
-	return [{ title, station, at: now }, ...songs].slice(0, MAX_SONGS);
+function AddSong(songs: PlayedSong[], title: string, station: string): PlayedSong[] {
+	if (songs[0]?.title === title && songs[0].station === station) return songs;
+	return [{ title, station, at: Date.now() }, ...songs].slice(0, MAX_SONGS);
 }
 
 export function SetNowPlaying(session: Session, nowPlaying: NowPlaying): void {
@@ -19,21 +19,18 @@ export function SetNowPlaying(session: Session, nowPlaying: NowPlaying): void {
 async function AskStation(session: Session): Promise<NowPlaying | null> {
 	const source = session.source;
 	if (source.kind === "episode") return null;
-
-	if (source.kind === "sr") {
-		const now = await GetSrNowPlaying(source.channelId);
-		return now && { title: now.song, program: now.program, image: now.image, next: now.next, nextAt: now.nextAt };
-	}
+	if (source.kind === "sr") return GetSrNowPlaying(source.channelId);
 
 	const now = await GetStationNowPlaying(source);
-	if (now) return { ...EMPTY_NOW_PLAYING, title: now.song, program: now.program, image: now.image };
+	if (now) return { ...EMPTY_NOW_PLAYING, ...now };
 	if (!session.titlesFromServer) return null;
 	return { ...EMPTY_NOW_PLAYING, title: CleanTitle(await GetShoutcastTitle(source.streamUrl), source.name) };
 }
 
 export async function UpdateNowPlaying(session: Session): Promise<void> {
 	const source = session.source;
-	const nowPlaying = await AskStation(session);
+	// without an answer the last song stays on the panel
+	const nowPlaying = await AskStation(session).catch(() => null);
 	// the station can have been switched while it answered
 	if (nowPlaying && session.source === source) SetNowPlaying(session, nowPlaying);
 }

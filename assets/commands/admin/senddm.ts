@@ -6,15 +6,13 @@ import { REPLY_TEXT, SendDirectMessage } from "../../../utils/modDm.js";
 import { UserOption } from "../../../utils/options.js";
 import { StartStaffCommand } from "../../../utils/subcommands.js";
 
-const MAX_MESSAGE_LENGTH = 1500;
-
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
 		.setName("senddm")
 		.setDescription("Send a DM to anyone from the bot, they can answer it and the staff will see the answer")
 		.addUserOption(UserOption("Who gets the message, paste their id if they left the server"))
 		.addStringOption((option) =>
-			option.setName("message").setDescription("What to say").setMaxLength(MAX_MESSAGE_LENGTH).setRequired(true),
+			option.setName("message").setDescription("What to say").setMaxLength(1500).setRequired(true),
 		)
 		.addBooleanOption((option) =>
 			option.setName("show_name").setDescription("Show your name in the DM, otherwise it comes from the whole staff"),
@@ -33,17 +31,8 @@ export default async function command(interaction: GuildCommandInteraction) {
 	if (!(await StartStaffCommand(interaction, PermissionFlagsBits.Administrator))) return;
 
 	const user = interaction.options.getUser("user", true);
-	const message = interaction.options.getString("message", true).trim();
-	const showName = interaction.options.getBoolean("show_name") ?? false;
-
-	if (user.bot) {
-		await interaction.editReply(Fail("I can't DM a bot."));
-		return;
-	}
-	if (!message) {
-		await interaction.editReply(Fail("The message is empty."));
-		return;
-	}
+	const message = interaction.options.getString("message", true);
+	const showName = interaction.options.getBoolean("show_name");
 
 	const embed = BuildDirectMessage(interaction.guild.name, message, showName ? interaction.user.displayName : null);
 	const delivered = await SendDirectMessage(user, embed);

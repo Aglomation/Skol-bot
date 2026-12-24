@@ -18,6 +18,6 @@ export default async function command(interaction: GuildCommandInteraction) {
 		.filter((role) => role.id !== guild.roles.everyone.id)
 		.map((role) => role.name)
 		.join(", ");
-	await LogAction(interaction, `used \`/roles all\`. Previous roles: ${previousRoles || "none"}`, SendRoutineLog);
+	await LogAction(interaction, `used \`/roles all\`. Previous roles: ${previousRoles}`, SendRoutineLog);
 	await interaction.editReply(BuildStep("city", [], "roles"));
 }

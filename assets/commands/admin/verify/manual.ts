@@ -5,7 +5,7 @@ import { CompleteVerification, RemoveVerifiedRoles } from "../../../../features/
 import { Fail, Ok, Warn } from "../../../../utils/embeds.js";
 import { LogAction } from "../../../../utils/logChannel.js";
 import { UserOption } from "../../../../utils/options.js";
-import { FindByValue, PROFILE_DUPLICATE, UpdateProfile } from "../../../../utils/profileManager.js";
+import { FindByValue, UpdateProfile } from "../../../../utils/profileManager.js";
 import { StartStaffCommand } from "../../../../utils/subcommands.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -22,15 +22,8 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
         .addBooleanOption((option) =>
             option
                 .setName("force")
-                .setDescription("Force verification, clears email from existing user if it's already in use elsewhere")
-                .setRequired(false),
+                .setDescription("Force verification, clears email from existing user if it's already in use elsewhere"),
         );
-
-function FindEmailProblem(email: string): Problem | null {
-    if (email.includes("+")) return "Emails with a + are aliases of another address, use it without the +.";
-    // any email works, alumni don't have a school one
-    return IsEmail(email) ? null : "That isn't an email address.";
-}
 
 async function FreeUpEmail(interaction: GuildCommandInteraction, user: User, email: string, force: boolean): Promise<boolean> {
     const guildId = interaction.guild.id;
@@ -72,19 +65,15 @@ export default async function command(interaction: GuildCommandInteraction) {
     const email = interaction.options.getString("email", true).trim().toLowerCase();
     const force = interaction.options.getBoolean("force") ?? false;
 
-    const problem = FindEmailProblem(email);
-    if (problem) {
-        await interaction.editReply(Fail(problem));
+    // any email works, alumni don't have a school one
+    if (!IsEmail(email)) {
+        await interaction.editReply(Fail("That isn't an email address."));
         return;
     }
 
     if (!(await FreeUpEmail(interaction, user, email, force))) return;
 
     const saved = await UpdateProfile(user.id, guild.id, { email });
-    if (saved === PROFILE_DUPLICATE) {
-        await interaction.editReply(Fail("That email is still used by another account, nothing changed."));
-        return;
-    }
     if (saved !== null) {
         await interaction.editReply(Fail("Couldn't save the email, check the console."));
         return;
@@ -94,7 +83,7 @@ export default async function command(interaction: GuildCommandInteraction) {
     const completed = member ? await CompleteVerification(member, email) : false;
 
     let reply = Warn("Email saved, but they aren't in the server so no roles were given.");
-    if (member && completed) {
+    if (completed) {
         reply = Ok(`**${user.tag}** is verified.`);
     } else if (member) {
         reply = Warn("Email saved, but I couldn't give the roles. Move my role above the verified role and run this again.");

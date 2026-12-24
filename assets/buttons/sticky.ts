@@ -13,8 +13,7 @@ const button: Button = {
 
 		if (!interaction.memberPermissions.has(PermissionFlagsBits.Administrator)) await Respond(interaction, Fail("Only admins can change sticky messages."));
 		else if (!IsTextChannel(channel)) await Respond(interaction, Fail("That channel is gone."));
-		else if (part !== "text" && part !== "look") await Respond(interaction, Fail("Unknown button."));
-		else await EditSticky(interaction, channel, part);
+		else await EditSticky(interaction, channel, part as "text" | "look");
 	},
 };
 

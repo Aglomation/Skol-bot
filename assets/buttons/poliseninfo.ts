@@ -2,13 +2,13 @@ import * as cheerio from "cheerio";
 import type { ButtonInteraction } from "discord.js";
 import { EmbedBuilder, MessageFlags } from "discord.js";
 import type { PolisenEvent } from "../../features/polisen.js";
-import { FindPolisenEvent, GetEventTime, IsEventPath, ParsePolisenTime, POLISEN_ICON, POLISEN_URL } from "../../features/polisen.js";
+import { FindPolisenEvent, GetEventTime, POLISEN_ICON, POLISEN_URL } from "../../features/polisen.js";
 import { Fail } from "../../utils/embeds.js";
 import { SafeError } from "../../utils/errorText.js";
 import { Cut, DiscordTime } from "../../utils/format.js";
 import { Download } from "../../utils/http.js";
 
-type Article = { lastUpdated: string | null; text: string; writer: string };
+type Article = { lastUpdated: string; text: string; writer: string };
 
 const BROWSER_HEADERS = {
 	"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:148.0) Gecko/20100101 Firefox/148.0",
@@ -33,7 +33,7 @@ async function ReadArticle(event: PolisenEvent): Promise<Article> {
 	const TextOf = (selector: string) => content.find(selector).first().text().trim();
 
 	return {
-		lastUpdated: TextOf("span.text") || null,
+		lastUpdated: TextOf("span.text") || "Polisen.se",
 		text: TextOf("div.text-body.editorial-html") || "No additional details provided.",
 		writer: content.find("div.page-meta-data").first().find("dd").first().text().trim() || "Okänd",
 	};
@@ -68,8 +68,8 @@ function BuildArticleEmbed(event: PolisenEvent, { lastUpdated, text, writer }: A
 			{ name: "Skribent", value: writer, inline: true },
 		)
 		.setColor(0x005293)
-		.setFooter({ text: `${lastUpdated ?? "Polisen.se"} ・ Publicerad`, iconURL: POLISEN_ICON })
-		.setTimestamp(ParsePolisenTime(event.datetime));
+		.setFooter({ text: `${lastUpdated} ・ Publicerad`, iconURL: POLISEN_ICON })
+		.setTimestamp(new Date(event.datetime));
 }
 
 const button: Button = {
@@ -81,10 +81,6 @@ const button: Button = {
 		const event = await FindPolisenEvent(Number(interaction.customId.split(":")[1]));
 		if (!event) {
 			await interaction.editReply(Fail("That event is too old, I don't have it saved anymore."));
-			return;
-		}
-		if (!IsEventPath(event.url)) {
-			await interaction.editReply(Fail("This event has no page on **polisen.se**."));
 			return;
 		}
 

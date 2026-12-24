@@ -30,8 +30,7 @@ export default async function command(interaction: GuildCommandInteraction) {
 	if (!(await StartStaffCommand(interaction, PermissionFlagsBits.ManageChannels))) return;
 
 	const seconds = interaction.options.getInteger("seconds", true);
-	const picked = interaction.options.getChannel("channel");
-	const channel = picked ? interaction.guild.channels.cache.get(picked.id) : interaction.channel;
+	const channel = interaction.options.getChannel("channel") ?? interaction.channel;
 
 	if (!channel || !("setRateLimitPerUser" in channel)) {
 		await interaction.editReply(Fail("Slowmode only works in text channels and threads."));

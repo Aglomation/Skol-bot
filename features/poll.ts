@@ -58,8 +58,6 @@ const pollsByMessageId = CreateJsonStore<Record<string, Poll>>("./cache/polls.js
 
 const HashId = (userId: string): string => createHash("sha256").update(userId).digest("hex");
 
-const OptionName = (poll: Poll, index: number): string => poll.options[index] ?? "?";
-
 export const HasVoted = (poll: Poll, userId: string): boolean =>
 	poll.anonymous ? !!poll.voterHashes?.includes(HashId(userId)) : userId in poll.picks;
 
@@ -70,7 +68,7 @@ export const CanSeeVoters = (poll: Poll, isAdmin: boolean): boolean => !poll.ano
 const ShowsResults = (poll: Poll, ended: boolean): boolean => ended || !poll.hideResults;
 
 export function CountVotes(poll: Poll): number[] {
-	if (poll.anonymous) return poll.options.map((_, index) => poll.tally?.[index] ?? 0);
+	if (poll.anonymous) return poll.tally ?? [];
 	const allPicks = Object.values(poll.picks).flat();
 	return poll.options.map((_, index) => allPicks.filter((pick) => pick === index).length);
 }
@@ -115,7 +113,7 @@ function ResultFields(poll: Poll, ended: boolean): APIEmbedField[] {
 	const winningCount = Math.max(...counts);
 
 	return poll.options.map((option, index) => {
-		const count = counts[index] ?? 0;
+		const count = counts[index];
 		const isWinner = ended && count > 0 && count === winningCount;
 		return { name: `${index + 1}. ${option}${isWinner ? " 🏆" : ""}`, value: ResultBar(count, total) };
 	});
@@ -190,8 +188,8 @@ function CastAnonymousVote(poll: Poll, userId: string, index: number): VoteResul
 
 	poll.voterHashes.push(voterHash);
 	poll.tally ??= poll.options.map(() => 0);
-	poll.tally[index] = (poll.tally[index] ?? 0) + 1;
-	return { state: "voted", picked: [OptionName(poll, index)] };
+	poll.tally[index]++;
+	return { state: "voted", picked: [poll.options[index]] };
 }
 
 function TogglePick(poll: Poll, userId: string, index: number): VoteResult {
@@ -203,7 +201,7 @@ function TogglePick(poll: Poll, userId: string, index: number): VoteResult {
 		return { state: "removed" };
 	}
 	poll.picks[userId] = picks;
-	return { state: "voted", picked: picks.map((pick) => OptionName(poll, pick)) };
+	return { state: "voted", picked: picks.map((pick) => poll.options[pick]) };
 }
 
 function NextPicks(current: number[], pressed: number, maxChoices: number): number[] | "full" {
@@ -213,21 +211,18 @@ function NextPicks(current: number[], pressed: number, maxChoices: number): numb
 	return [...current, pressed].sort((a, b) => a - b);
 }
 
-export async function EndPoll(client: Client, messageId: string, now = Date.now()): Promise<boolean> {
+export async function EndPoll(client: Client, messageId: string): Promise<void> {
 	const poll = await GetPoll(messageId);
-	if (!poll) return true;
+	if (!poll) return;
 
-	if (poll.endsAt > now) {
-		poll.endsAt = now;
+	if (poll.endsAt > Date.now()) {
+		poll.endsAt = Date.now();
 		await pollsByMessageId.Save();
 	}
 
 	const failed = (await UpdatePollMessage(client, messageId, poll, true)) === "failed";
-	const givenUp = now - poll.endsAt >= GIVE_UP_EDITING_AFTER_MS;
-	if (failed && !givenUp) return false;
-
-	await ForgetPoll(messageId);
-	return true;
+	const givenUp = Date.now() - poll.endsAt >= GIVE_UP_EDITING_AFTER_MS;
+	if (!failed || givenUp) await ForgetPoll(messageId);
 }
 
 async function UpdatePollMessage(client: Client, messageId: string, poll: Poll, ended: boolean): Promise<"shown" | "gone" | "failed"> {
@@ -243,13 +238,13 @@ async function UpdatePollMessage(client: Client, messageId: string, poll: Poll, 
 	}
 }
 
-export async function RunPollTick(client: Client, now = Date.now()): Promise<void> {
+export async function RunPollTick(client: Client): Promise<void> {
 	for (const [messageId, poll] of Object.entries(await pollsByMessageId.Get())) {
-		if (poll.endsAt <= now) await EndPoll(client, messageId, now);
+		if (poll.endsAt <= Date.now()) await EndPoll(client, messageId);
 	}
 }
 
-export async function GetPollChoices(guildId: string, query: string, filter: (poll: Poll) => boolean = () => true) {
+export async function GetPollChoices(guildId: string, query: string, filter: (poll: Poll) => boolean) {
 	const polls = (await GetPolls(guildId)).filter(([, poll]) => filter(poll)).sort(([, a], [, b]) => a.endsAt - b.endsAt);
 	return FindChoices(polls, query, ([, poll]) => poll.question, ([messageId, poll]) => ToChoice(poll.question, messageId));
 }
@@ -261,7 +256,7 @@ export async function GetUserPolls(guildId: string, userId: string) {
 			question: poll.question,
 			made: poll.ownerId === userId,
 			voted: HasVoted(poll, userId),
-			votedFor: poll.anonymous ? null : (poll.picks[userId] ?? []).map((pick) => OptionName(poll, pick)),
+			votedFor: poll.anonymous ? null : (poll.picks[userId] ?? []).map((pick) => poll.options[pick]),
 		}));
 }
 

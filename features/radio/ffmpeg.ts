@@ -1,13 +1,11 @@
-import type { ChildProcess } from "node:child_process";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { spawn } from "node:child_process";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream";
 
-const FfmpegPath = () => process.env.FFMPEG_PATH || "ffmpeg";
-
-export function StartFfmpeg(input: string | Readable, startAt: number): ChildProcess {
+export function StartFfmpeg(input: string | Readable, startAt: number): ChildProcessWithoutNullStreams {
 	const fromUrl = typeof input === "string";
-	const ffmpeg = spawn(FfmpegPath(), [
+	const ffmpeg = spawn(process.env.FFMPEG_PATH || "ffmpeg", [
 		"-hide_banner",
 		"-loglevel",
 		"error",
@@ -27,9 +25,9 @@ export function StartFfmpeg(input: string | Readable, startAt: number): ChildPro
 	]);
 
 	ffmpeg.on("error", (error) => console.error("Could not start ffmpeg for the radio (is it installed?):", error.message));
-	ffmpeg.stderr?.on("data", (data) => console.error(`[radio ffmpeg] ${String(data).trim()}`));
+	ffmpeg.stderr.on("data", (data) => console.error(`[radio ffmpeg] ${String(data).trim()}`));
 	// killing ffmpeg breaks the pipe, and a stream error nobody handles would crash the bot
-	ffmpeg.stdin?.on("error", () => null);
-	if (!fromUrl) pipeline(input, ffmpeg.stdin as NodeJS.WritableStream, () => null);
+	ffmpeg.stdin.on("error", () => null);
+	if (!fromUrl) pipeline(input, ffmpeg.stdin, () => null);
 	return ffmpeg;
 }

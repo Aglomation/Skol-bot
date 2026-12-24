@@ -26,11 +26,7 @@ export default async function command(interaction: GuildCommandInteraction) {
 
     const optionValue = interaction.options.getInteger("option");
     if (optionValue === null) {
-        const profile = await GetProfileStrict(interaction.user.id, interaction.guild.id).catch(() => undefined);
-        if (profile === undefined) {
-            await interaction.editReply(Fail("Couldn't read your choice, try again in a moment."));
-            return;
-        }
+        const profile = await GetProfileStrict(interaction.user.id, interaction.guild.id);
         await interaction.editReply(Info(`When you leave: **${PRIVACY_LABELS[LeavePreference(profile)]}**\n-# Change it with \`/privacy options option:\``));
         return;
     }

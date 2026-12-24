@@ -5,8 +5,6 @@ import { Fail, Info, Notice } from "../../utils/embeds.js";
 import { IsStaff } from "../../utils/permissions.js";
 import { Respond } from "../../utils/respond.js";
 
-const SIGNUPS: Signup[] = ["join", "maybe", "leave"];
-
 async function StartNow(interaction: GuildButtonInteraction, session: LfgSession): Promise<void> {
 	await interaction.deferUpdate();
 	await StartSession(interaction.client, session);
@@ -25,7 +23,7 @@ async function TellPromoted({ channel }: GuildButtonInteraction, session: LfgSes
 			content: `<@${userId}>`,
 			embeds: [Notice("success", `A spot opened up in **${session.game}**, you're in!`)],
 			allowedMentions: { users: [userId] },
-			reply: { messageReference: session.id, failIfNotExists: false },
+			reply: { messageReference: session.id },
 		})
 		.catch(() => null);
 }
@@ -59,10 +57,8 @@ const button: Button = {
 			return;
 		}
 
-		const signup = SIGNUPS.find((name) => name === action);
-		if (!signup) await Respond(interaction, Fail("Unknown button."));
-		else if (isHost) await Respond(interaction, Fail("You're the host, press **Cancel** to call it off."));
-		else await SignUp(interaction, session, signup);
+		if (isHost) await Respond(interaction, Fail("You're the host, press **Cancel** to call it off."));
+		else await SignUp(interaction, session, action as Signup);
 	},
 };
 

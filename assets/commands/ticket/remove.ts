@@ -16,7 +16,7 @@ export default async function command(interaction: GuildCommandInteraction) {
 	if (!ticket) return;
 
 	const user = interaction.options.getUser("user", true);
-	if (user.id === GetTicketOwner(ticket) || user.id === interaction.client.user?.id) {
+	if (user.id === GetTicketOwner(ticket) || user.id === interaction.client.user.id) {
 		await interaction.editReply(Fail("You can't remove the owner or me."));
 		return;
 	}
@@ -30,5 +30,5 @@ export default async function command(interaction: GuildCommandInteraction) {
 	const problem = await Attempt("remove them from the ticket", overwrite.delete());
 	await interaction.editReply(OkUnless(problem, `Removed <@${user.id}>.`));
 	if (problem) return;
-	await ticket.send({ embeds: [Notice("info", `<@${user.id}> was removed by <@${interaction.user.id}>`)] }).catch(() => null);
+	await ticket.send({ embeds: [Notice("info", `<@${user.id}> was removed by <@${interaction.user.id}>`)] });
 }

@@ -107,8 +107,7 @@ async function AnnounceBirthdays(guild: Guild, members: UserProfile[]): Promise<
 		announced.keys = [];
 	}
 
-	const channelId = await GetServerConfig(guild.id, "birthdayChannel");
-	const birthdayChannel = channelId ? guild.channels.cache.get(channelId) : undefined;
+	const birthdayChannel = guild.channels.cache.get((await GetServerConfig(guild.id, "birthdayChannel")) ?? "");
 	if (!IsTextChannel(birthdayChannel) || BotPermissionProblem(birthdayChannel, [PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks])) return;
 
 	const youngestFirst = members
@@ -145,37 +144,33 @@ async function GiveBirthdayRole(member: GuildMember, role?: Role): Promise<void>
 	if (given && !member.roles.cache.has(given.id)) await member.roles.add(given, "Happy birthday").catch((error) => console.error("Could not give the birthday role:", error));
 }
 
-async function UpdateBirthdayRoles(guild: Guild, birthdayIds: string[]): Promise<void> {
+async function UpdateBirthdayRoles(guild: Guild, birthdayMembers: GuildMember[]): Promise<void> {
 	const role = await GetBirthdayRole(guild);
 	if (!role) return;
 
 	// role.members only has the members that are in the cache
 	await LoadAllMembers(guild).catch((error) => console.error("Could not fetch the members for the birthday role:", error));
 
-	const today = new Set(birthdayIds);
+	const today = new Set(birthdayMembers.map((member) => member.id));
 	for (const member of role.members.values()) {
 		if (!today.has(member.id)) await member.roles.remove(role, "The birthday is over").catch((error) => console.error("Could not take the birthday role:", error));
 	}
-	for (const id of birthdayIds) {
-		const member = guild.members.cache.get(id);
-		if (member) await GiveBirthdayRole(member, role);
-	}
+	for (const member of birthdayMembers) await GiveBirthdayRole(member, role);
 }
 
 export async function CelebrateBirthdays(guild: Guild): Promise<void> {
-	if (!(await GetServerConfig(guild.id, "birthdayChannel")) && !(await GetServerConfig(guild.id, "birthdayRoleId"))) return;
-
 	const today = TodayInSweden();
 	const born = (await FindAllNonNullKeys("birthday", guild.id)).filter((user) => IsBirthdayOn(BirthdayOf(user), today));
-	const inServer = new Set((await FetchMembers(guild, born.map((user) => user.discordId))).map((member) => member.id));
+	const members = await FetchMembers(guild, born.map((user) => user.discordId));
+	const inServer = new Set(members.map((member) => member.id));
 
 	await AnnounceBirthdays(guild, born.filter((user) => inServer.has(user.discordId)));
-	await UpdateBirthdayRoles(guild, [...inServer]);
+	await UpdateBirthdayRoles(guild, members);
 }
 
 export async function CelebrateMember(member: GuildMember): Promise<void> {
 	const profile = await GetProfile(member.id, member.guild.id);
-	if (!profile || profile.birthday === null || !IsBirthdayOn(BirthdayOf(profile), TodayInSweden())) return;
+	if (!profile || !IsBirthdayOn(BirthdayOf(profile), TodayInSweden())) return;
 
 	await AnnounceBirthdays(member.guild, [profile]);
 	await GiveBirthdayRole(member);

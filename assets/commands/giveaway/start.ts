@@ -1,11 +1,10 @@
-import type { SlashCommandSubcommandBuilder } from "discord.js";
+import type { GuildTextBasedChannel, SlashCommandSubcommandBuilder } from "discord.js";
 import { MessageFlags, PermissionFlagsBits } from "discord.js";
 import { BLOCKED_WORD_TEXT, FindBlockedWord } from "../../../features/automod.js";
 import { DURATION_HELP, GIVEAWAY_LENGTH, GiveawayLink, MAX_WINNERS, StartGiveaway } from "../../../features/giveaway.js";
 import { TEXT_CHANNEL_TYPES, TextChannelOption } from "../../../utils/channels.js";
 import { ParseDuration } from "../../../utils/duration.js";
 import { Fail, Ok } from "../../../utils/embeds.js";
-import { CouldNot } from "../../../utils/errorText.js";
 import { LogAction, SendRoutineLog } from "../../../utils/logChannel.js";
 import { CheckVerified, PostProblem } from "../../../utils/permissions.js";
 
@@ -33,21 +32,13 @@ export default async function command(interaction: GuildCommandInteraction) {
 
 	const prize = interaction.options.getString("prize", true).trim();
 	const durationMs = ParseDuration(interaction.options.getString("duration", true), GIVEAWAY_LENGTH);
-	const channel = interaction.options.getChannel("channel", false, TEXT_CHANNEL_TYPES) ?? interaction.channel;
-	if (!prize) {
-		await interaction.editReply(Fail("The prize can't be empty."));
-		return;
-	}
+	const channel = interaction.options.getChannel("channel", false, TEXT_CHANNEL_TYPES) ?? (interaction.channel as GuildTextBasedChannel);
 	if (durationMs === null) {
 		await interaction.editReply(Fail(DURATION_HELP));
 		return;
 	}
 	if (await FindBlockedWord(interaction.guild.id, prize)) {
 		await interaction.editReply(Fail(BLOCKED_WORD_TEXT));
-		return;
-	}
-	if (!channel) {
-		await interaction.editReply(Fail("I can't see this channel."));
 		return;
 	}
 
@@ -58,20 +49,14 @@ export default async function command(interaction: GuildCommandInteraction) {
 		return;
 	}
 
-	try {
-		const role = interaction.options.getRole("role");
-		const isEveryone = role?.id === interaction.guild.id;
-		const giveaway = await StartGiveaway(channel, {
-			ownerId: interaction.user.id,
-			prize,
-			winnerCount: interaction.options.getInteger("winners") ?? 1,
-			endsAt: Date.now() + durationMs,
-			roleId: role && !isEveryone ? role.id : null,
-		});
+	const giveaway = await StartGiveaway(channel, {
+		ownerId: interaction.user.id,
+		prize,
+		winnerCount: interaction.options.getInteger("winners") ?? 1,
+		endsAt: Date.now() + durationMs,
+		roleId: interaction.options.getRole("role")?.id ?? null,
+	});
 
-		await interaction.editReply(Ok(`Giveaway posted: ${GiveawayLink(giveaway)}`));
-		await LogAction(interaction, `started a giveaway for **${prize}** in <#${channel.id}>. ${GiveawayLink(giveaway)}`, SendRoutineLog);
-	} catch (error) {
-		await interaction.editReply(Fail(CouldNot("start the giveaway", error)));
-	}
+	await interaction.editReply(Ok(`Giveaway posted: ${GiveawayLink(giveaway)}`));
+	await LogAction(interaction, `started a giveaway for **${prize}** in <#${channel.id}>. ${GiveawayLink(giveaway)}`, SendRoutineLog);
 }

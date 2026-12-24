@@ -1,4 +1,4 @@
-import type { AutocompleteInteraction } from "discord.js";
+import type { AutocompleteInteraction, VoiceBasedChannel } from "discord.js";
 import { MessageFlags, PermissionFlagsBits } from "discord.js";
 import { GetMemberCity } from "../../../features/breaks.js";
 import type { RadioSource } from "../../../features/radio/catalog.js";
@@ -32,7 +32,7 @@ const LOCAL_P4: Record<string, string> = {
 	ore: "sr:221", // P4 Örebro
 };
 
-const Matches = (text: string, typed: string) => typed.toLowerCase().split(/\s+/).filter(Boolean).every((word) => text.toLowerCase().includes(word));
+const Matches = (text: string, typed: string) => typed.toLowerCase().split(/\s+/).every((word) => text.toLowerCase().includes(word));
 
 const POPULAR_STATIONS = ["RIX FM", "Mix Megapol", "NRJ", "Bandit Rock", "Power Hit Radio", "Lugna Favoriter", "Rockklassiker", "Nostalgi"];
 
@@ -43,11 +43,9 @@ export async function StationChoices(typed: string, { guild, member }: Autocompl
 	const srChannels = await GetSrChannels();
 	const networkStations = await GetNetworkStations();
 	const city = GetMemberCity(member);
-	const suggested = [...MAIN_SR_CHANNELS, ...(city && LOCAL_P4[city] ? [LOCAL_P4[city]] : [])];
+	const suggested = [...MAIN_SR_CHANNELS, city && LOCAL_P4[city]];
 
-	const pickedSr = typed
-		? srChannels.filter((channel) => Matches(channel.name, typed))
-		: suggested.map((id) => srChannels.find((channel) => channel.id === id)).filter((channel) => !!channel);
+	const pickedSr = srChannels.filter((channel) => (typed ? Matches(channel.name, typed) : suggested.includes(channel.id)));
 	const pickedNetwork = typed
 		? networkStations.filter((station) => Matches(`${station.name} ${station.country}`, typed))
 		: POPULAR_STATIONS.map((name) => networkStations.find((station) => station.country === "SE" && ComparableName(station.name) === ComparableName(name))).filter((station) => !!station);
@@ -56,7 +54,7 @@ export async function StationChoices(typed: string, { guild, member }: Autocompl
 	const pickedWeb = hasRoom ? (await SearchWebStations(typed)).filter((station) => !knownNames.has(ComparableName(station.name))) : [];
 
 	const choices: Choice[] = [
-		...favorites.filter((favorite) => !typed || Matches(favorite.name, typed)).map((favorite) => ToChoice(`⭐ ${favorite.name}`, favorite.id)),
+		...favorites.filter((favorite) => Matches(favorite.name, typed)).map((favorite) => ToChoice(`⭐ ${favorite.name}`, favorite.id)),
 		...pickedSr.map((channel) => ToChoice(`📻 ${channel.name} · Sveriges Radio`, channel.id)),
 		...[...pickedNetwork, ...pickedWeb].map((station) => ToChoice(`🌐 ${station.name} (${station.country})`, station.id)),
 	];
@@ -99,17 +97,15 @@ export async function PlayForMember(interaction: GuildCommandInteraction, source
 		return;
 	}
 
-	const permissions = channel.permissionsFor(channel.guild.members.me ?? channel.client.user);
-	if (!channel.joinable || !permissions?.has(PermissionFlagsBits.Speak)) {
+	if (!channel.joinable || !channel.permissionsFor(channel.client.user)?.has(PermissionFlagsBits.Speak)) {
 		await interaction.editReply(Fail(`I can't join or speak in <#${channel.id}>.`));
 		return;
 	}
 
 	const session = GetSession(channel.guild.id);
 	if (session && session.channelId !== channel.id) {
-		const otherChannel = channel.guild.channels.cache.get(session.channelId);
-		const busy = otherChannel?.isVoiceBased() && CountListeners(otherChannel) > 0;
-		if (busy && !(await IsStaff(member))) {
+		const otherChannel = channel.guild.channels.cache.get(session.channelId) as VoiceBasedChannel | undefined;
+		if (CountListeners(otherChannel) > 0 && !(await IsStaff(member))) {
 			await interaction.editReply(Fail(`The radio is already playing in <#${session.channelId}>.`));
 			return;
 		}

@@ -109,5 +109,5 @@ function BuildPolicyEmbeds(language: PolicyLanguage): EmbedBuilder[] {
 
 export async function SendPrivacyPolicy(interaction: RepliableInteraction, language: PolicyLanguage): Promise<void> {
 	const messages = GroupBySize(BuildPolicyEmbeds(language), (embed) => embedLength(embed.data), MAX_LENGTH_OF_ALL_EMBEDS);
-	await RespondWithMany(interaction, messages.map((embeds) => ({ content: "", embeds, components: [] })));
+	await RespondWithMany(interaction, messages.map((embeds) => ({ embeds })));
 }

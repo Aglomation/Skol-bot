@@ -29,8 +29,8 @@ export function CreatePersonalList<T extends PersonalItem>(name: string, nameOf:
 	const Of = async (guildId: string, userId: string): Promise<T[]> =>
 		(await All()).filter((item) => item.guildId === guildId && item.userId === userId).sort((a, b) => a.dueAt - b.dueAt);
 
-	const Put = async (...items: T[]): Promise<void> => {
-		(await All()).push(...items);
+	const Put = async (item: T): Promise<void> => {
+		(await All()).push(item);
 		await store.Save();
 	};
 

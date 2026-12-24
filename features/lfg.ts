@@ -8,7 +8,7 @@ import { Row } from "../utils/components.js";
 import { DAY_MS, HOUR_MS, MINUTE_MS, ParseDuration } from "../utils/duration.js";
 import { COLORS } from "../utils/embeds.js";
 import { IsDiscordError } from "../utils/errorText.js";
-import { DiscordTime, Mentions, TimeAndLeft } from "../utils/format.js";
+import { Cut, DiscordTime, Mentions, TimeAndLeft } from "../utils/format.js";
 import { CreateJsonStore } from "../utils/jsonStore.js";
 import { ParseSwedenTime } from "../utils/swedenTime.js";
 
@@ -18,8 +18,7 @@ export const REMIND_BEFORE_MS = 10 * MINUTE_MS;
 const END_AFTER_MS = 3 * HOUR_MS;
 
 const KEEP_CLOSED_MS = 7 * DAY_MS;
-const MAX_LISTED = 40;
-const MAX_PINGED = 60;
+const MAX_FIELD_LENGTH = 1024;
 
 const DEFAULT_GAMES = [
 	"Minecraft",
@@ -54,7 +53,6 @@ export type LfgSession = {
 	remindedAt: number | null;
 	startedAt: number | null;
 	closedAt: number | null;
-	createdAt: number;
 };
 
 const store = CreateJsonStore<{ sessions: LfgSession[] }>("./cache/lfg.json", () => ({ sessions: [] }));
@@ -80,9 +78,9 @@ async function ForgetSession(session: LfgSession): Promise<void> {
 	await SaveSessions();
 }
 
-async function CloseSession(session: LfgSession, status: "ended" | "cancelled", now = Date.now()): Promise<void> {
+async function CloseSession(session: LfgSession, status: "ended" | "cancelled"): Promise<void> {
 	session.status = status;
-	session.closedAt = now;
+	session.closedAt = Date.now();
 	await SaveSessions();
 }
 
@@ -134,12 +132,7 @@ export function ApplySignup(session: LfgSession, userId: string, choice: Signup)
 	return { outcome, promoted };
 }
 
-function List(ids: string[]): string {
-	if (ids.length === 0) return "Nobody yet";
-
-	const shown = Mentions(ids.slice(0, MAX_LISTED), "\n");
-	return ids.length > MAX_LISTED ? `${shown}\n+${ids.length - MAX_LISTED} more` : shown;
-}
+const List = (ids: string[]): string => Cut(Mentions(ids, "\n"), MAX_FIELD_LENGTH) || "Nobody yet";
 
 export function BuildEmbed(session: LfgSession): EmbedBuilder {
 	const isFull = IsFull(session);
@@ -200,12 +193,11 @@ async function GetChannel(client: Client, session: LfgSession): Promise<GuildTex
 
 // mentions in an embed don't notify anyone, so they are in the content
 async function Say(channel: GuildTextBasedChannel, session: LfgSession, text: string, ids: string[]): Promise<void> {
-	const pinged = ids.slice(0, MAX_PINGED);
 	await channel
 		.send({
-			content: Mentions(pinged, " "),
+			content: Mentions(ids, " "),
 			embeds: [new EmbedBuilder().setColor(COLORS.info).setDescription(text)],
-			allowedMentions: { users: pinged },
+			allowedMentions: { users: ids },
 			reply: { messageReference: session.id, failIfNotExists: false },
 		})
 		.catch((error) => console.error("Could not send the LFG message:", error));
@@ -275,13 +267,11 @@ export async function RunLfgTick(client: Client, now = Date.now()): Promise<void
 			continue;
 		}
 
-		if (!client.guilds.cache.has(session.guildId)) continue;
-
 		const channel = await GetChannel(client, session);
 		if (channel === undefined) continue;
 		const missedWhileOffline = session.status === "open" && now >= session.startsAt + END_AFTER_MS;
 		if (!channel || missedWhileOffline) {
-			await CloseSession(session, "ended", now);
+			await CloseSession(session, "ended");
 			continue;
 		}
 
@@ -301,13 +291,13 @@ export async function RunLfgTick(client: Client, now = Date.now()): Promise<void
 		}
 
 		if (session.status === "started" && now >= (session.startedAt ?? session.startsAt) + END_AFTER_MS) {
-			await CloseSession(session, "ended", now);
+			await CloseSession(session, "ended");
 			await RefreshMessage(client, session);
 		}
 	}
 }
 
-export function ParseWhen(input: string, now = Date.now()): number | null {
+export function ParseWhen(input: string, now: number): number | null {
 	const text = input.trim().toLowerCase();
 	if (text === "now" || text === "nu") return now;
 
@@ -315,5 +305,5 @@ export function ParseWhen(input: string, now = Date.now()): number | null {
 	if (!relative) return ParseSwedenTime(text, null, now);
 
 	const duration = ParseDuration(relative[1]);
-	return duration !== null && Number.isFinite(duration) ? now + duration : null;
+	return duration === null ? null : now + duration;
 }

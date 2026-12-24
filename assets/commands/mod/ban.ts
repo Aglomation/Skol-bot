@@ -3,7 +3,6 @@ import { PermissionFlagsBits } from "discord.js";
 import { Succeeded } from "../../../utils/async.js";
 import { ParseDuration } from "../../../utils/duration.js";
 import { COLORS, Fail, Ok, Warn } from "../../../utils/embeds.js";
-import { CouldNot } from "../../../utils/errorText.js";
 import { LogAction } from "../../../utils/logChannel.js";
 import { HistoryRow, ModDm, SendDirectMessage } from "../../../utils/modDm.js";
 import { GetActiveBan, UntilFromDuration } from "../../../utils/moderationManager.js";
@@ -88,39 +87,35 @@ async function CreateBan(request: ModRequest, until: number | null) {
 		return;
 	}
 
-	try {
-		const dm = await SendDirectMessage(
-			user,
-			ModDm(COLORS.error, `🔨 Banned from ${guild.name}`, [
-				{ name: "Reason", value: reason },
-				{ name: "Ends", value: DescribeEnd(until) },
-				...(until ? [{ name: "Rejoin", value: `When it ends: ${SERVER_INVITE}` }] : []),
-			]),
-			[HistoryRow(guild.id)],
-		);
+	const dm = await SendDirectMessage(
+		user,
+		ModDm(COLORS.error, `🔨 Banned from ${guild.name}`, [
+			{ name: "Reason", value: reason },
+			{ name: "Ends", value: DescribeEnd(until) },
+			...(until ? [{ name: "Rejoin", value: `When it ends: ${SERVER_INVITE}` }] : []),
+		]),
+		[HistoryRow(guild.id)],
+	);
 
-		const channelsToPurge = FindChannelsToPurge(member, purgeMs);
+	const channelsToPurge = FindChannelsToPurge(member);
 
-		// saved before the kick, so they can't rejoin in between
-		const caseNumber = await RecordCase(request, "softban", { dm, until });
-		if (caseNumber === null) {
-			await interaction.editReply(Fail("Couldn't save the ban, so I didn't kick them. They may have gotten the DM, try again."));
-			return;
-		}
-
-		const kicked = await KickBanned(request);
-		await FinishModRequest(request, caseNumber, {
-			done: "banned",
-			until,
-			partlyFailed: !kicked,
-			notes: [
-				member ? null : `Not in the server, they'll be kicked if they join.${purgeMs ? " No messages were deleted." : ""}`,
-				kicked ? null : "Ban saved, but I couldn't kick them, do it by hand.",
-			],
-		});
-
-		await PurgeAndLog(request, channelsToPurge, purgeMs, "ban");
-	} catch (error) {
-		await interaction.editReply(Fail(CouldNot("ban them", error)));
+	// saved before the kick, so they can't rejoin in between
+	const caseNumber = await RecordCase(request, "softban", { dm, until });
+	if (caseNumber === null) {
+		await interaction.editReply(Fail("Couldn't save the ban, so I didn't kick them. They may have gotten the DM, try again."));
+		return;
 	}
+
+	const kicked = await KickBanned(request);
+	await FinishModRequest(request, caseNumber, {
+		done: "banned",
+		until,
+		partlyFailed: !kicked,
+		notes: [
+			member ? null : `Not in the server, they'll be kicked if they join.${purgeMs ? " No messages were deleted." : ""}`,
+			kicked ? null : "Ban saved, but I couldn't kick them, do it by hand.",
+		],
+	});
+
+	await PurgeAndLog(request, channelsToPurge, purgeMs, "ban");
 }

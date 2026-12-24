@@ -8,7 +8,6 @@ import { SeenByAllReaders } from "../utils/permissions.js";
 import type { UsedInvite } from "./invites.js";
 
 const FIELD_LENGTH = 1024;
-const DESCRIPTION_LENGTH = 4000;
 const VALUE_LENGTH = 100;
 
 type ServerEvent = {
@@ -29,13 +28,11 @@ async function LogServerEvent(client: Client, guildId: string, event: ServerEven
 	const embed = new EmbedBuilder()
 		.setTitle(event.title)
 		.setColor(event.color)
+		.setDescription(event.text ?? `<@${event.user?.id}>`)
 		.setTimestamp();
 	if (event.user) {
 		embed.setAuthor({ name: event.user.username, iconURL: event.user.displayAvatarURL() }).setFooter({ text: `ID: ${event.user.id}` });
 	}
-
-	const description = event.text ?? (event.user ? `<@${event.user.id}>` : null);
-	if (description) embed.setDescription(description);
 	if (event.fields) embed.addFields(event.fields);
 	if (event.thumbnail) embed.setThumbnail(event.thumbnail);
 
@@ -50,7 +47,7 @@ const BeforeAndAfter = (before: string | null, after: string | null): APIEmbedFi
 const RoleList = (member: GuildMember | PartialGuildMember): string[] =>
 	member.roles.cache.filter((role) => role.id !== member.guild.id).map((role) => `<@&${role.id}>`);
 
-export async function LogJoin(member: GuildMember, invite: UsedInvite | null = null): Promise<void> {
+export async function LogJoin(member: GuildMember, invite: UsedInvite | null): Promise<void> {
 	const invitedBy = invite ? `\nInvited by <@${invite.inviterId}> (\`${invite.code}\`)` : "";
 	await LogServerEvent(member.client, member.guild.id, {
 		title: "Member joined",
@@ -61,18 +58,16 @@ export async function LogJoin(member: GuildMember, invite: UsedInvite | null = n
 }
 
 export async function LogLeave(member: GuildMember | PartialGuildMember): Promise<void> {
-	const roles = member.partial ? [] : RoleList(member);
+	const roles = RoleList(member);
 	await LogServerEvent(member.client, member.guild.id, {
 		title: "Member left",
 		color: COLORS.warning,
 		user: member.user,
-		text: `<@${member.id}>${roles.length > 0 ? `\nHad ${Cut(roles.join(" "), 2000)}` : ""}`,
+		text: `<@${member.id}>${roles.length > 0 ? `\nHad ${roles.join(" ")}` : ""}`,
 	});
 }
 
 export async function LogMemberChanges(before: GuildMember | PartialGuildMember, after: GuildMember): Promise<void> {
-	if (before.partial) return;
-
 	const log = (event: Omit<ServerEvent, "user" | "color">) =>
 		LogServerEvent(after.client, after.guild.id, { ...event, color: COLORS.info, user: after.user });
 
@@ -101,7 +96,6 @@ export async function LogUserChanges(before: User | PartialUser, after: User): P
 	if (before.avatar !== after.avatar) events.push({ title: "Avatar changed", thumbnail: after.displayAvatarURL({ size: 256 }) });
 	if (before.username !== after.username) events.push({ title: "Username changed", fields: BeforeAndAfter(before.username, after.username) });
 	if (before.globalName !== after.globalName) events.push({ title: "Display name changed", fields: BeforeAndAfter(before.globalName, after.globalName) });
-	if (events.length === 0) return;
 
 	for (const guild of after.client.guilds.cache.values()) {
 		if (!guild.members.cache.has(after.id)) continue;
@@ -134,7 +128,7 @@ export async function LogDeleted(message: Message | PartialMessage): Promise<voi
 
 export async function LogBulkDeleted(messages: (Message | PartialMessage)[]): Promise<void> {
 	const [first] = messages;
-	if (!first?.guildId) return;
+	if (!first.guildId) return;
 	const shown = await CanShowContent(first.client, first.guildId, first.channelId);
 
 	const lines = messages
@@ -167,8 +161,8 @@ export async function LogEdited(before: Message | PartialMessage, after: Message
 }
 
 export async function LogVoice(before: VoiceState, after: VoiceState): Promise<void> {
-	const member = after.member ?? before.member;
-	if (!member || member.user.bot || before.channelId === after.channelId) return;
+	const member = after.member;
+	if (!member || member.user.bot) return;
 
 	// not mentions, a temporary channel is gone by the time someone reads this
 	const from = before.channel && `**${before.channel.name}**`;
@@ -270,7 +264,7 @@ function AuditSubject(entry: GuildAuditLogsEntry, guild: Guild): string {
 	// a mention of something deleted only says "unknown"
 	const mentions: Partial<Record<string, string>> = { User: "@", Channel: "#", Thread: "#", Role: "@&" };
 	const prefix = entry.actionType === "Delete" ? undefined : mentions[entry.targetType];
-	const subject = [prefix && entry.targetId ? `<${prefix}${entry.targetId}>` : "", name ? `**${name}**` : ""].filter(Boolean).join(" ");
+	const subject = [prefix ? `<${prefix}${entry.targetId}>` : "", name ? `**${name}**` : ""].filter(Boolean).join(" ");
 
 	if (extra.channel && extra.messageId) return `${subject}'s [message](${MessageLink(guild.id, extra.channel.id, extra.messageId)}) in <#${extra.channel.id}>`;
 	if (extra.id) return `${subject} for ${guild.roles.cache.has(extra.id) ? `<@&${extra.id}>` : `<@${extra.id}>`}`;
@@ -291,7 +285,7 @@ export async function LogAuditEntry(entry: GuildAuditLogsEntry, guild: Guild): P
 	await LogServerEvent(guild.client, guild.id, {
 		title,
 		color,
-		text: Cut(lines.filter(Boolean).join("\n"), DESCRIPTION_LENGTH),
+		text: lines.filter(Boolean).join("\n"),
 		important: IMPORTANT_ACTIONS.has(entry.action),
 	});
 }

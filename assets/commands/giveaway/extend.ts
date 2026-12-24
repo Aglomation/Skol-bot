@@ -1,7 +1,7 @@
 import type { SlashCommandSubcommandBuilder } from "discord.js";
 import { DURATION_HELP, ExtendGiveaway, GIVEAWAY_LENGTH } from "../../../features/giveaway.js";
 import { FormatDuration, ParseDuration } from "../../../utils/duration.js";
-import { Fail, Ok, Warn } from "../../../utils/embeds.js";
+import { Fail, Ok } from "../../../utils/embeds.js";
 import { DiscordTime } from "../../../utils/format.js";
 import { LogAction, SendRoutineLog } from "../../../utils/logChannel.js";
 import { GiveawayOption, StartGiveawayCommand } from "./shared.js";
@@ -24,13 +24,8 @@ export default async function command(interaction: GuildCommandInteraction) {
 		await interaction.editReply(Fail(DURATION_HELP));
 		return;
 	}
-	if (giveaway.endsAt + durationMs - Date.now() > GIVEAWAY_LENGTH.max) {
-		await interaction.editReply(Fail("A giveaway can run for 60 days at most."));
-		return;
-	}
 
-	const edited = await ExtendGiveaway(interaction.client, giveaway, durationMs);
-	const extended = `Extended by **${FormatDuration(durationMs)}**\n-# Now ends ${DiscordTime(giveaway.endsAt, "R")}.`;
-	await interaction.editReply(edited ? Ok(extended) : Warn(`${extended}\n-# I couldn't update the giveaway message.`));
+	await ExtendGiveaway(interaction.client, giveaway, durationMs);
+	await interaction.editReply(Ok(`Extended by **${FormatDuration(durationMs)}**\n-# Now ends ${DiscordTime(giveaway.endsAt, "R")}.`));
 	await LogAction(interaction, `extended the giveaway for **${giveaway.prize}** by ${FormatDuration(durationMs)}.`, SendRoutineLog);
 }

@@ -1,27 +1,20 @@
 import type { GuildMember } from "discord.js";
-import { Wait } from "../utils/async.js";
 import { Attempt, SafeError } from "../utils/errorText.js";
 import { SendLog } from "../utils/logChannel.js";
 import type { NumberedAction } from "../utils/moderationManager.js";
 import { GetActiveBan, GetActiveMute, TimeoutLength } from "../utils/moderationManager.js";
 import { GetProfileStrict } from "../utils/profileManager.js";
 
-const DATABASE_ATTEMPTS = 3;
-
 const Log = (member: GuildMember, text: string) => SendLog(member.client, member.guild.id, text);
 
 async function LoadProfile(member: GuildMember): Promise<UserProfile | null> {
-	for (let attempt = 1; attempt <= DATABASE_ATTEMPTS; attempt++) {
-		try {
-			return await GetProfileStrict(member.id, member.guild.id);
-		} catch (error) {
-			console.error(`Could not check the ban list for ${member.id} (attempt ${attempt}):`, SafeError(error));
-			if (attempt < DATABASE_ATTEMPTS) await Wait(attempt * 1000);
-		}
+	try {
+		return await GetProfileStrict(member.id, member.guild.id);
+	} catch (error) {
+		console.error(`Could not check the ban list for ${member.id}:`, SafeError(error));
+		await Log(member, `I couldn't check the ban list for <@${member.id}> because the database didn't answer, please check them by hand.`);
+		return null;
 	}
-
-	await Log(member, `I couldn't check the ban list for <@${member.id}> because the database didn't answer, please check them by hand.`);
-	return null;
 }
 
 export async function KickBanned(member: GuildMember, caughtWhen: string): Promise<boolean> {

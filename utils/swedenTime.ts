@@ -18,16 +18,15 @@ const FORMAT = new Intl.DateTimeFormat("en-US", {
 });
 
 export function GetSwedenParts(timestamp: number): SwedenParts {
-	const parts = FORMAT.formatToParts(new Date(timestamp));
-	const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+	const parts = Object.fromEntries(FORMAT.formatToParts(timestamp).map(({ type, value }) => [type, value]));
 
 	return {
-		year: Number(get("year")),
-		month: Number(get("month")),
-		day: Number(get("day")),
-		hour: Number(get("hour")) % 24,
-		minute: Number(get("minute")),
-		weekday: WEEKDAYS.indexOf(get("weekday")),
+		year: Number(parts.year),
+		month: Number(parts.month),
+		day: Number(parts.day),
+		hour: Number(parts.hour),
+		minute: Number(parts.minute),
+		weekday: WEEKDAYS.indexOf(parts.weekday),
 	};
 }
 
@@ -102,7 +101,6 @@ export function ParseSwedenTime(text: string, defaultTime: ClockTime | null, now
 	const timeMatch = rest.match(/(?:^| )(?:kl\.? ?)?(\d{1,2})[:.](\d{2})$/);
 	if (timeMatch) {
 		time = { hour: Number(timeMatch[1]), minute: Number(timeMatch[2]) };
-		if (time.hour > 23 || time.minute > 59) return null;
 		rest = rest.slice(0, timeMatch.index).trim();
 	}
 

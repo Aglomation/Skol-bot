@@ -23,7 +23,7 @@ export default async function command(interaction: GuildCommandInteraction) {
 
 	const profile = await GetProfile(user.id, guild.id);
 	if (!GetActiveMute(profile) && !member?.isCommunicationDisabled()) {
-		await interaction.editReply(Warn(member ? "They aren't muted." : "They aren't in the server and have no active mute."));
+		await interaction.editReply(Warn("They aren't muted."));
 		return;
 	}
 

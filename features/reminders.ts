@@ -51,15 +51,12 @@ async function Deliver(client: Client, reminder: Reminder): Promise<boolean> {
 
 export async function RunReminderTick(client: Client): Promise<void> {
 	const now = Date.now();
-	const retries: Reminder[] = [];
 
 	// taken off the list before they are sent, so a slow send can't make the next tick send them twice
 	for (const reminder of await Reminders.TakeOut(({ dueAt }) => dueAt <= now)) {
 		if (await Deliver(client, reminder)) continue;
 
 		const failedTries = (reminder.failedTries ?? 0) + 1;
-		if (failedTries < MAX_SEND_TRIES) retries.push({ ...reminder, failedTries, dueAt: Date.now() + RETRY_AFTER_MS });
-		else console.warn(`Could not deliver reminder ${reminder.id} after ${failedTries} tries, the DM and the channel both failed.`);
+		if (failedTries < MAX_SEND_TRIES) await Reminders.Put({ ...reminder, failedTries, dueAt: Date.now() + RETRY_AFTER_MS });
 	}
-	if (retries.length > 0) await Reminders.Put(...retries);
 }

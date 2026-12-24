@@ -17,8 +17,6 @@ export type Setting = {
 	description: string;
 	type: "channel" | "role" | "number" | "boolean";
 	channelTypes?: SettingChannelType[];
-	min?: number;
-	max?: number;
 	fallback?: number | boolean;
 };
 
@@ -43,7 +41,7 @@ export const SETTINGS: Setting[] = [
 	{ name: "admin_role", key: "adminRoleId", label: "Admin role", description: "The admin role", type: "role" },
 	{ name: "birthday_role", key: "birthdayRoleId", label: "Birthday role", description: "Given to members on their birthday, taken back the day after", type: "role" },
 	{ name: "starboard", key: "starboardChannel", label: "Starboard channel", description: "Where messages with enough starboard reactions are posted", type: "channel" },
-	{ name: "starboard_threshold", key: "starboardThreshold", label: "Starboard threshold", description: `How many people have to react (default ${DEFAULT_THRESHOLD})`, type: "number", min: 1, max: 100, fallback: DEFAULT_THRESHOLD },
+	{ name: "starboard_threshold", key: "starboardThreshold", label: "Starboard threshold", description: `How many people have to react (default ${DEFAULT_THRESHOLD})`, type: "number", fallback: DEFAULT_THRESHOLD },
 ];
 
 const OnOff = (value: unknown): string => (value ? "On" : "Off");

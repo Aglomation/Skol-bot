@@ -16,7 +16,7 @@ export function CreateJsonStore<T>(file: string, createEmpty: () => T, upgrade: 
 		try {
 			return upgrade(JSON.parse(await readFile(file, "utf-8")) as T);
 		} catch (error) {
-			if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+			if ((error as NodeJS.ErrnoException).code === "ENOENT") {
 				// after an update this means the cache volume wasn't kept
 				console.log(`${file} doesn't exist yet, starting empty.`);
 			} else {

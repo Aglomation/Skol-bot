@@ -10,21 +10,16 @@ const pings = RateLimit(10 * MINUTE_MS);
 
 const MAX_ROLE_MEMBERS = 30;
 
-// "&<role id>" or "<user id>"
-const TARGET = /^(&?)(\d{15,25})$/;
-
 const button: Button = {
 	data: { customId: PING_BUTTON_ID },
 
 	async execute(interaction: GuildButtonInteraction) {
 		await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-		const target = interaction.customId.split(":")[1] ?? "";
-		const [, isRole, id] = target.match(TARGET) ?? [];
-		if (!id) {
-			await interaction.editReply(Fail("This button is broken, ask an admin to post it again."));
-			return;
-		}
+		// "&<role id>" or "<user id>"
+		const target = interaction.customId.split(":")[1];
+		const isRole = target.startsWith("&");
+		const id = target.replace("&", "");
 		if (isRole && (interaction.guild.roles.cache.get(id)?.members.size ?? Infinity) > MAX_ROLE_MEMBERS) {
 			await interaction.editReply(Fail("I can't ping that role, contact an administrator."));
 			return;
@@ -42,17 +37,11 @@ const button: Button = {
 
 		// noted before the send, so a double click can't ping twice
 		pings.Use(key);
-		try {
-			await channel.send({
-				content: `<@${target}>`,
-				embeds: [Notice("info", `🔔 <@${interaction.user.id}> needs help.`)],
-				allowedMentions: isRole ? { roles: [id] } : { users: [id] },
-			});
-		} catch (error) {
-			pings.Forget(key);
-			throw error;
-		}
-
+		await channel.send({
+			content: `<@${target}>`,
+			embeds: [Notice("info", `🔔 <@${interaction.user.id}> needs help.`)],
+			allowedMentions: isRole ? { roles: [id] } : { users: [id] },
+		});
 		await interaction.editReply(Ok("Staff pinged."));
 	},
 };

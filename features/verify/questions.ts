@@ -25,7 +25,7 @@ export function BuildStep(step: VerifyStep, earlierAnswers: string[], mode: Mode
 	const rows: ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>[] = [Row(menu)];
 
 	if (step === "pronouns") {
-		menu.setMinValues(1).setMaxValues(options.length);
+		menu.setMaxValues(options.length);
 		rows.push(
 			Row(
 				new ButtonBuilder()

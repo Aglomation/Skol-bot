@@ -8,13 +8,8 @@ import { Respond } from "../utils/respond.js";
 const COLLECTOR_BUTTONS = [CONFIRM_BUTTON_ID, "modprev", "modnext"];
 
 async function Run<T extends RepliableInteraction>(interaction: T, name: string, handler: { execute(interaction: NoInfer<T>): Promise<void> } | undefined): Promise<void> {
-	if (!handler) {
-		console.warn(`[Warning] Nothing handles ${name}.`);
-		await Respond(interaction, Fail("That no longer exists, Discord will remove it soon.")).catch(() => null);
-		return;
-	}
-
 	try {
+		if (!handler) throw new Error("Nothing handles it.");
 		await handler.execute(interaction);
 	} catch (error) {
 		console.error(`[Error] Running ${name}:`, SafeError(error));
@@ -42,7 +37,6 @@ async function RunAutocomplete(interaction: AutocompleteInteraction): Promise<vo
 
 export default {
 	name: Events.InteractionCreate,
-	once: false,
 	async execute(interaction: Interaction, client: Client) {
 		if (interaction.isAutocomplete()) {
 			await RunAutocomplete(interaction);

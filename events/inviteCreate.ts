@@ -4,7 +4,6 @@ import { TrackInvite } from "../features/invites.js";
 
 export default {
 	name: Events.InviteCreate,
-	once: false,
 	execute(invite: Invite) {
 		TrackInvite(invite);
 	},

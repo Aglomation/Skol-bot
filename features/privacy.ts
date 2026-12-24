@@ -56,33 +56,21 @@ const MIN_FETCHED_SHARE = 0.95;
 
 // catches the members that left while the bot was offline, and emails kept for a ban that has ended
 export async function CleanUpLeftMembers(guild: Guild): Promise<void> {
-	let memberIds: Set<string>;
-	try {
-		const members = await guild.members.fetch();
-		if (members.size < guild.memberCount * MIN_FETCHED_SHARE) return;
-		memberIds = new Set(members.keys());
-	} catch (error) {
-		console.error("Could not fetch the members for the privacy cleanup:", SafeError(error));
-		return;
-	}
+	const members = await guild.members.fetch();
+	if (members.size < guild.memberCount * MIN_FETCHED_SHARE) return;
 
 	const profiles = await FindAllNonNullKeys("discordId", guild.id);
 	const withProfile = new Set(profiles.map((profile) => profile.discordId));
 	const cached = await Promise.all([InviteUserIds(guild.id), GiveawayUserIds(guild.id), Reminders.UserIds(guild.id), Deadlines.UserIds(guild.id)]);
 	for (const userId of new Set(cached.flat())) {
-		if (memberIds.has(userId) || withProfile.has(userId)) continue;
+		if (members.has(userId) || withProfile.has(userId)) continue;
 		await DeleteFeatureData(guild.client, guild.id, userId).catch((error) =>
 			console.error("Could not delete the data of someone who left in the privacy cleanup:", SafeError(error)),
 		);
 	}
 
 	for (const profile of profiles) {
-		if (memberIds.has(profile.discordId) || GetActiveBan(profile)) continue;
-
-		const preference = LeavePreference(profile);
-		if (preference === PRIVACY_PREFERENCE.KEEP_ALL) continue;
-		const alreadyDeletedAll = preference === PRIVACY_PREFERENCE.DELETE_ALL && !(profile.email || profile.verifycode || profile.birthday !== null);
-		if (alreadyDeletedAll) continue;
+		if (members.has(profile.discordId) || GetActiveBan(profile)) continue;
 
 		await ApplyLeavePreference(guild.client, guild.id, profile.discordId, profile).catch((error) =>
 			console.error("Could not apply the leave preference in the privacy cleanup:", SafeError(error)),

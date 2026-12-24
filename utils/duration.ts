@@ -19,14 +19,14 @@ const UNIT_MS: Record<string, number> = {
 };
 
 /** "1d 2h 30m" or "inf" */
-export function ParseDuration(input: string, { min = 0, max = Infinity }: { min?: number; max?: number } = {}): number | null {
+export function ParseDuration(input: string, { min = 1, max = Infinity }: { min?: number; max?: number } = {}): number | null {
 	const cleaned = input.toLowerCase().replace(/[()\s]/g, "");
 	if (!/^(?:inf|\d+(?:ms|s|m|h|d|w|mo|y))+$/.test(cleaned)) return null;
 	if (cleaned.includes("inf")) return max === Infinity ? Infinity : null;
 
 	const parts = [...cleaned.matchAll(/(\d+)(ms|mo|[smhdwy])/g)];
 	const total = Sum(parts.map(([, count, unit]) => Number(count) * UNIT_MS[unit]));
-	return total > 0 && total >= min && total <= Math.min(max, LONGEST_MS) ? total : null;
+	return total >= min && total <= Math.min(max, LONGEST_MS) ? total : null;
 }
 
 const DURATION_UNITS = [
@@ -36,13 +36,10 @@ const DURATION_UNITS = [
 	{ short: "h", one: "hour", many: "hours", ms: UNIT_MS.h },
 	{ short: "m", one: "minute", many: "minutes", ms: UNIT_MS.m },
 	{ short: "s", one: "second", many: "seconds", ms: UNIT_MS.s },
-	{ short: "ms", one: "millisecond", many: "milliseconds", ms: UNIT_MS.ms },
 ];
 
 export function FormatDuration(ms: number, style: "long" | "short" = "long"): string {
-	if (ms === Infinity) return style === "long" ? "forever" : "inf";
-
-	let left = Number.isFinite(ms) ? Math.max(0, Math.floor(ms)) : 0;
+	let left = ms;
 	const parts: string[] = [];
 	for (const unit of DURATION_UNITS) {
 		const count = Math.floor(left / unit.ms);
@@ -53,9 +50,7 @@ export function FormatDuration(ms: number, style: "long" | "short" = "long"): st
 		else parts.push(`${count} ${count === 1 ? unit.one : unit.many}`);
 	}
 
-	if (parts.length === 0) return style === "long" ? "0 seconds" : "0s";
-	if (style === "short") return parts.join(" ");
-	return JoinWithAnd(parts);
+	return style === "short" ? parts.join(" ") : JoinWithAnd(parts);
 }
 
 export function RoughDuration(ms: number): string {

@@ -24,9 +24,9 @@ const ToKnown = (invite: Invite): Known => ({
 	expiresAt: invite.expiresTimestamp,
 });
 
-function CouldBeUsedUp(invite: Known): boolean {
-	const recently = Date.now() - JUST_GONE_MS;
-	return invite.uses === invite.maxUses - 1 && (!invite.deletedAt || invite.deletedAt > recently) && (!invite.expiresAt || invite.expiresAt > recently);
+function CouldBeUsedUp({ uses, maxUses, deletedAt, expiresAt }: Known): boolean {
+	const goneAt = deletedAt ?? expiresAt ?? Infinity;
+	return uses === maxUses - 1 && goneAt > Date.now() - JUST_GONE_MS;
 }
 
 async function FetchInvites(guild: Guild): Promise<Map<string, Known> | null> {
@@ -86,9 +86,7 @@ async function SaveInviter(member: GuildMember): Promise<UsedInvite | null> {
 	return used;
 }
 
-export async function RecordInvite(member: GuildMember): Promise<UsedInvite | null> {
-	return member.user.bot ? null : SaveInOrder(member.guild.id, () => SaveInviter(member));
-}
+export const RecordInvite = (member: GuildMember): Promise<UsedInvite | null> => SaveInOrder(member.guild.id, () => SaveInviter(member));
 
 type SearchedMember = { member: { user: { id: string; bot?: boolean }; joined_at: string }; inviter_id?: string | null };
 type SearchPage = { members?: SearchedMember[]; retry_after?: number };
@@ -131,18 +129,16 @@ export async function ImportOldInvites(guild: Guild): Promise<void> {
 	const here = new Set(members.map(({ member }) => member.user.id));
 	data.guilds[guild.id] ??= {};
 	const invites = data.guilds[guild.id];
-	let added = 0;
 	for (const { member, inviter_id } of members) {
 		const { id, bot } = member.user;
 		// an inviter who left has had their data deleted
 		if (bot || invites[id] || !inviter_id || inviter_id === id || !here.has(inviter_id)) continue;
 		invites[id] = inviter_id;
-		added++;
 	}
 
 	data.imported.push(guild.id);
 	await store.Save();
-	console.log(`Imported who invited ${added} of ${members.length} members in ${guild.name}.`);
+	console.log(`Imported who invited the members of ${guild.name}.`);
 }
 
 export async function InviteUserIds(guildId: string): Promise<string[]> {
@@ -161,10 +157,7 @@ export async function GetInvites(guildId: string, userId: string): Promise<{ inv
 export const InviteLeaderboard = async (guildId: string): Promise<[userId: string, count: number][]> => Tally(Object.values(await InvitesOf(guildId)));
 
 export async function RemoveUserInvites(guildId: string, userId: string): Promise<void> {
-	const { guilds } = await store.Get();
-	const invites = guilds[guildId];
-	if (!invites) return;
-
+	const invites = await InvitesOf(guildId);
 	const theirs = Object.keys(invites).filter((member) => member === userId || invites[member] === userId);
 	if (theirs.length === 0) return;
 	for (const member of theirs) delete invites[member];

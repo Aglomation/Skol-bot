@@ -7,38 +7,11 @@ export const TICKET_BUTTON_ID = "ticket";
 
 export const TICKET_PERMISSIONS = ["ViewChannel", "SendMessages", "ReadMessageHistory", "AttachFiles", "EmbedLinks"] as const;
 
-type TicketTopic = { ownerId: string | null; displayName: string | null; claimerId: string | null };
+// "ticket:<owner id> | displayName:<name>"
+export const GetTicketOwner = (channel: TextChannel): string | null => channel.topic?.match(/^ticket:(\d+)/)?.[1] ?? null;
 
-const TOPIC_ID = /^\d{15,25}$/;
-
-// "ticket:<owner id> | displayName:<name>", older tickets also have "claimed:<staff id>"
-export function ParseTicketTopic(topic: string | null | undefined): TicketTopic {
-	const data: TicketTopic = { ownerId: null, displayName: null, claimerId: null };
-	if (!topic) return data;
-
-	for (const part of topic.split("|").map((item) => item.trim())) {
-		if (part.startsWith("ticket:")) {
-			const id = part.slice("ticket:".length).trim();
-			if (TOPIC_ID.test(id)) data.ownerId = id;
-		} else if (part.startsWith("displayName:")) {
-			data.displayName = part.slice("displayName:".length).trim() || null;
-		} else if (part.startsWith("claimed:")) {
-			const id = part.slice("claimed:".length).trim();
-			if (TOPIC_ID.test(id)) data.claimerId = id;
-		}
-	}
-
-	return data;
-}
-
-export function GetTicketOwner(channel: GuildBasedChannel): string | null {
-	if (channel.type !== ChannelType.GuildText) return null;
-
-	return ParseTicketTopic(channel.topic).ownerId;
-}
-
-export function IsTicketChannel(channel: GuildBasedChannel, categoryId: string): channel is TextChannel {
-	return channel.type === ChannelType.GuildText && channel.parentId === categoryId && GetTicketOwner(channel) !== null;
+export function IsTicketChannel(channel: GuildBasedChannel | undefined, categoryId: string | null | undefined): channel is TextChannel {
+	return channel?.type === ChannelType.GuildText && channel.parentId === categoryId && GetTicketOwner(channel) !== null;
 }
 
 export function Slug(name: string): string {
@@ -47,15 +20,11 @@ export function Slug(name: string): string {
 		.normalize("NFKD")
 		.replace(/[\u0300-\u036f]/g, "")
 		.replace(/[^a-z0-9]+/g, "-")
-		.replace(/^-+|-+$/g, "")
-		.slice(0, 80) || "user";
+		.replace(/^-+|-+$/g, "");
 }
 
 export function IsTicketClosed(channel: TextChannel): boolean {
-	const ownerId = GetTicketOwner(channel);
-	if (!ownerId) return false;
-
-	return channel.permissionOverwrites.cache.get(ownerId)?.deny.has(PermissionFlagsBits.SendMessages) ?? false;
+	return channel.permissionOverwrites.cache.get(GetTicketOwner(channel) ?? "")?.deny.has(PermissionFlagsBits.SendMessages) ?? false;
 }
 
 export type TicketRules = {
@@ -66,7 +35,7 @@ export type TicketRules = {
 export async function GetTicketForMember(member: GuildMember, channelId: string, { staffOnly = false, allowClosed = false }: TicketRules = {}): Promise<TextChannel | Problem> {
 	const categoryId = await GetServerConfig(member.guild.id, "ticketCategory");
 	const channel = member.guild.channels.cache.get(channelId);
-	if (!categoryId || !channel || !IsTicketChannel(channel, categoryId)) return "This isn't a ticket.";
+	if (!IsTicketChannel(channel, categoryId)) return "This isn't a ticket.";
 	if (IsTicketClosed(channel) && !allowClosed) return "This ticket is closed.";
 
 	const isOwner = GetTicketOwner(channel) === member.id;

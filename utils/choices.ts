@@ -20,7 +20,7 @@ type Finder = (typed: string, interaction: AutocompleteInteraction<"cached">) =>
 
 export const Suggest =
 	(finders: Record<string, Finder>) =>
-	async (interaction: AutocompleteInteraction): Promise<void> => {
+	async (interaction: AutocompleteInteraction<"cached">): Promise<void> => {
 		const { name, value } = interaction.options.getFocused(true);
-		await interaction.respond(interaction.inCachedGuild() && Object.hasOwn(finders, name) ? await finders[name](value, interaction) : []);
+		await interaction.respond(await finders[name](value, interaction));
 	};

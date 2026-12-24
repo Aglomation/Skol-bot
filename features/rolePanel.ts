@@ -2,7 +2,6 @@ import type { ActionRowBuilder, Role } from "discord.js";
 import { ButtonBuilder, ButtonStyle, PermissionFlagsBits } from "discord.js";
 import { ButtonRows } from "../utils/components.js";
 import { GetFullServerConfig } from "../utils/configManager.js";
-import { Cut } from "../utils/format.js";
 
 export const ROLE_BUTTON_ID = "rolepick";
 const ONE_ONLY = "one";
@@ -48,7 +47,7 @@ export function RolePanelRows(roles: PanelRole[], oneOnly: boolean): ActionRowBu
 	const buttons = roles.map(({ role, emoji = role.unicodeEmoji }) => {
 		const button = new ButtonBuilder()
 			.setCustomId([ROLE_BUTTON_ID, role.id, ...(oneOnly ? [ONE_ONLY] : [])].join(":"))
-			.setLabel(Cut(role.name, 80))
+			.setLabel(role.name)
 			.setStyle(ButtonStyle.Secondary);
 		if (emoji) button.setEmoji(emoji);
 		return button;
@@ -57,7 +56,7 @@ export function RolePanelRows(roles: PanelRole[], oneOnly: boolean): ActionRowBu
 	return ButtonRows(buttons);
 }
 
-export function ReadRoleButton(customId: string): { roleId: string; oneOnly: boolean } | null {
-	const [prefix, roleId, mode] = customId.split(":");
-	return prefix === ROLE_BUTTON_ID && roleId ? { roleId, oneOnly: mode === ONE_ONLY } : null;
+export function ReadRoleButton(customId: string): { roleId: string; oneOnly: boolean } {
+	const [, roleId, mode] = customId.split(":");
+	return { roleId, oneOnly: mode === ONE_ONLY };
 }

@@ -7,11 +7,10 @@ type TaskStatus = {
 const tasks = new Map<string, TaskStatus>();
 
 export function RegisterTask(name: string): void {
-	if (!tasks.has(name)) tasks.set(name, { lastRun: null, lastError: null, lastErrorAt: null });
+	tasks.set(name, { lastRun: null, lastError: null, lastErrorAt: null });
 }
 
 export function RecordTaskRun(name: string, error?: unknown): void {
-	RegisterTask(name);
 	const status = tasks.get(name) as TaskStatus;
 
 	if (error === undefined) {
@@ -24,5 +23,5 @@ export function RecordTaskRun(name: string, error?: unknown): void {
 }
 
 export function GetTasks(): [string, TaskStatus][] {
-	return [...tasks.entries()];
+	return [...tasks];
 }

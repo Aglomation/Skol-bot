@@ -2,7 +2,7 @@ import type { Guild, GuildMember, Role } from "discord.js";
 import { ButtonBuilder, ButtonStyle, EmbedBuilder } from "discord.js";
 import { Chunk } from "../utils/arrays.js";
 import { ButtonRows, Row } from "../utils/components.js";
-import { Cut, HexColor } from "../utils/format.js";
+import { HexColor } from "../utils/format.js";
 import { ChangeRoles } from "../utils/memberUtils.js";
 
 type ColorOption = {
@@ -11,7 +11,6 @@ type ColorOption = {
 	hex: number;
 };
 
-type ColorResult = "ok" | "gone" | "missing-permission" | "failed";
 type ColorRoles = { separator: Role; options: ColorOption[] };
 
 export const COLOR_BUTTON_ID = "color";
@@ -29,10 +28,9 @@ export const EmbedColor = (hex: number) => (hex === 0xffffff ? 0xfffffe : hex);
 
 const HexText = (hex: number) => (hex === 0 ? "Ingen färg" : HexColor(hex));
 
-export function GetColorRoles(guild: Guild): ColorRoles | null {
+export function GetColorRoles(guild: Guild): ColorRoles {
 	const roles = [...guild.roles.cache.values()].sort((a, b) => b.position - a.position);
 	const start = roles.findIndex((role) => COLOR_HEADER.test(role.name.trim()));
-	if (start === -1) return null;
 
 	const options: ColorOption[] = [];
 	for (const role of roles.slice(start + 1)) {
@@ -43,38 +41,28 @@ export function GetColorRoles(guild: Guild): ColorRoles | null {
 		const label = name.match(LABEL)?.[1].trim();
 
 		// anyone can pick these, so a role with permissions never counts
-		if (!label || role.managed || role.permissions.bitfield !== 0n) continue;
+		if (!label || role.permissions.bitfield !== 0n) continue;
 		options.push({ roleId: role.id, label, hex: color });
 	}
 
-	return options.length > 0 ? { separator: roles[start], options } : null;
+	return { separator: roles[start], options };
 }
 
-export async function SetColor(member: GuildMember, colors: ColorRoles, choice: ColorOption | null): Promise<ColorResult> {
-	const roles = member.guild.roles.cache;
-	const target = choice ? roles.get(choice.roleId) : undefined;
-	if (choice && !target) return "gone";
+// false if one of the roles is above the bot's own
+export async function SetColor(member: GuildMember, colors: ColorRoles, choice: ColorOption | null): Promise<boolean> {
+	const add = choice ? [choice.roleId, colors.separator.id] : [];
+	const remove = colors.options.map(({ roleId }) => roleId).filter((id) => id !== choice?.roleId);
+	if (!choice) remove.push(colors.separator.id);
 
-	const add = target ? [target, colors.separator] : [];
-	const remove = colors.options
-		.map((option) => roles.get(option.roleId))
-		.filter((role): role is Role => !!role && role.id !== target?.id);
-	if (!target) remove.push(colors.separator);
+	const changes = [...add.filter((id) => !member.roles.cache.has(id)), ...remove.filter((id) => member.roles.cache.has(id))];
+	if (changes.some((id) => !member.guild.roles.cache.get(id)?.editable)) return false;
 
-	const changes = [...add.filter((role) => !member.roles.cache.has(role.id)), ...remove.filter((role) => member.roles.cache.has(role.id))];
-	if (changes.some((role) => !role.editable)) return "missing-permission";
-
-	try {
-		await ChangeRoles(member, { add: add.map((role) => role.id), remove: remove.map((role) => role.id) });
-		return "ok";
-	} catch (error) {
-		console.error("Could not give the color role:", error);
-		return "failed";
-	}
+	await ChangeRoles(member, { add, remove });
+	return true;
 }
 
 const ColorButton = (key: string, label: string, style = ButtonStyle.Secondary) =>
-	new ButtonBuilder().setCustomId(`${COLOR_BUTTON_ID}:${key}`).setLabel(Cut(label, 80)).setStyle(style);
+	new ButtonBuilder().setCustomId(`${COLOR_BUTTON_ID}:${key}`).setLabel(label).setStyle(style);
 
 export function BuildColorMessages(options: ColorOption[]) {
 	const messages = Chunk(options, MAX_EMBEDS_PER_MESSAGE).map((group) => ({

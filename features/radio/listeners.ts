@@ -6,9 +6,6 @@ type RadioListener = {
 	finished: string[];
 };
 
-const MAX_FAVORITES = 25;
-const MAX_PROGRESS = 50;
-const MAX_FINISHED = 300;
 const MIN_SAVED_SECONDS = 30;
 const FINISHED_LEFT_SECONDS = 60;
 
@@ -43,7 +40,7 @@ export async function ToggleFavorite(guildId: string, userId: string, source: { 
 			listener.favorites.splice(index, 1);
 		} else {
 			added = true;
-			listener.favorites = [{ id: source.id, name: source.name }, ...listener.favorites].slice(0, MAX_FAVORITES);
+			listener.favorites.unshift({ id: source.id, name: source.name });
 		}
 	});
 	return added;
@@ -54,9 +51,9 @@ export async function SaveProgress(guildId: string, userId: string, episodeId: s
 		delete listener.progress[episodeId];
 
 		if (seconds >= durationSeconds - FINISHED_LEFT_SECONDS) {
-			listener.finished = [episodeId, ...listener.finished.filter((id) => id !== episodeId)].slice(0, MAX_FINISHED);
+			if (!listener.finished.includes(episodeId)) listener.finished.push(episodeId);
 		} else if (seconds >= MIN_SAVED_SECONDS) {
-			listener.progress = Object.fromEntries([[episodeId, Math.floor(seconds)], ...Object.entries(listener.progress)].slice(0, MAX_PROGRESS));
+			listener.progress[episodeId] = Math.floor(seconds);
 		}
 	});
 }

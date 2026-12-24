@@ -6,14 +6,14 @@ import { GetSchools } from "../../features/schools.js";
 import { YEARS } from "../../features/verify/options.js";
 import { Sum } from "../../utils/arrays.js";
 import { GetServerConfig } from "../../utils/configManager.js";
-import { COLORS, Fail, Warn } from "../../utils/embeds.js";
+import { COLORS } from "../../utils/embeds.js";
 import { Plural } from "../../utils/format.js";
 import { LoadAllMembers } from "../../utils/memberUtils.js";
 
 const YEARS_AT_SCHOOL = 3;
 
-// "25" but not "other", that one is for teachers
-const STUDENT_YEARS = YEARS.filter((year) => year.roleId && /^\d+$/.test(year.key));
+// "other" is for teachers
+const STUDENT_YEARS = YEARS.filter((year) => year.key !== "other");
 const CURRENT_YEARS = STUDENT_YEARS.filter((year) => !year.alumni);
 
 type CityStats = {
@@ -70,7 +70,7 @@ function FormatSummary(cities: CityStats[], mode: OrderMode): string {
 	if (!mode.byPercentage && !mode.singleYear) return `Servermedlemmar: **${members}**`;
 
 	const students = Sum(cities.map((city) => (mode.singleYear ? city.students / YEARS_AT_SCHOOL : city.students)));
-	const participation = students > 0 ? (members / students) * 100 : 0;
+	const participation = (members / students) * 100;
 	const studentsShown = mode.singleYear ? `≈${Math.round(students)}` : students;
 
 	return `Servermedlemmar: **${members}** · Elever totalt: **${studentsShown}** · Deltagande: **≈${Math.round(participation)}%**`;
@@ -78,11 +78,6 @@ function FormatSummary(cities: CityStats[], mode: OrderMode): string {
 
 async function ShowGrowth(interaction: GuildCommandInteraction, days: number) {
 	const snapshots = await GetSnapshots(interaction.guild.id, days);
-	if (snapshots.length < 2) {
-		await interaction.editReply(Warn("Not enough history yet, it saves once a day."));
-		return;
-	}
-
 	const embed = new EmbedBuilder()
 		.setTitle(`📈 Verifierade per stad, ${days} dagar`)
 		.setDescription(`\`\`\`\n${FormatGrowth(snapshots).join("\n")}\n\`\`\``)
@@ -94,18 +89,8 @@ async function ShowGrowth(interaction: GuildCommandInteraction, days: number) {
 
 async function ShowLeaderboard(interaction: GuildCommandInteraction, order: string) {
 	const guild = interaction.guild;
-	const verifiedRoleId = await GetServerConfig(guild.id, "verifiedRoleId");
-	if (!verifiedRoleId) {
-		await interaction.editReply(Fail("The verified role isn't set up."));
-		return;
-	}
-
+	const verifiedRoleId = (await GetServerConfig(guild.id, "verifiedRoleId")) as string;
 	const schools = await GetSchools();
-	if (Object.keys(schools).length === 0) {
-		await interaction.editReply(Fail("The school list hasn't loaded yet, try again in a minute."));
-		return;
-	}
-
 	await LoadAllMembers(guild).catch((error) => console.error("Could not fetch the members for /citystats:", error));
 
 	const mode = ResolveOrder(order);
@@ -116,7 +101,7 @@ async function ShowLeaderboard(interaction: GuildCommandInteraction, order: stri
 	const embed = new EmbedBuilder()
 		.setTitle(`Deltagare per stad · ${mode.label}`)
 		.setDescription(FormatSummary(cities, mode))
-		.addFields(cities.map((city, index) => ({ name: `${MedalOrPosition(index + 1)} ${city.name}`, value: FormatCityLine(city, mode), inline: false })))
+		.addFields(cities.map((city, index) => ({ name: `${MedalOrPosition(index + 1)} ${city.name}`, value: FormatCityLine(city, mode) })))
 		.setColor(COLORS.info)
 		.setTimestamp()
 		.setFooter({ text: `Data: Skolverket API ${mode.singleYear ? "& Guessing " : ""}🥵` });

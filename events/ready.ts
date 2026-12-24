@@ -7,9 +7,8 @@ import { SafeError } from "../utils/errorText.js";
 
 export default {
 	name: Events.ClientReady,
-	once: true,
-	async execute(client: Client) {
-		console.log(`Logged in as ${client.user?.tag}!`);
+	async execute(client: Client<true>) {
+		console.log(`Logged in as ${client.user.tag}!`);
 		await LoadInvites(client);
 		for (const guild of client.guilds.cache.values()) {
 			// not awaited, discord's member search can take a while to get ready

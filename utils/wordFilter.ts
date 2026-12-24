@@ -100,7 +100,7 @@ function Pattern(entry: string): RegExp {
 }
 
 /** Lowercase entries like "kill|hang yourself*": | is either one, * lets the word go on there, ~ in front also finds it spaced out */
-export function CreateWordFilter(entries: string[], allowed: string[] = []): (text: string) => string | null {
+export function CreateWordFilter(entries: string[], allowed: string[]): (text: string) => string | null {
 	const patterns = entries.map(Pattern);
 	const exceptions = new RegExp(allowed.map((words) => `${StartBoundary(words)}${Exactly(words)}${EndBoundary(words)}`).join("|") || "(?!)", "gu");
 

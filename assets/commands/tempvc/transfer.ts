@@ -23,7 +23,7 @@ export default async function command(interaction: GuildCommandInteraction) {
 		return;
 	}
 
-	const owner = GetTempOwner(channel.id);
+	const owner = await GetTempOwner(channel.id);
 	if (owner && owner !== interaction.user.id) {
 		await interaction.editReply(Fail("Only the owner can give the channel away."));
 		return;

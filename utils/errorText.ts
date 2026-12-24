@@ -1,8 +1,8 @@
 import { DiscordAPIError, HTTPError } from "discord.js";
 
-export const IsDiscordError = (error: unknown, ...codes: number[]): boolean => error instanceof DiscordAPIError && typeof error.code === "number" && codes.includes(error.code);
+export const IsDiscordError = (error: unknown, ...codes: number[]): boolean => error instanceof DiscordAPIError && codes.includes(Number(error.code));
 
-const KNOWN: Record<number, string> = {
+const KNOWN: Record<string, string> = {
 	10003: "That channel doesn't exist anymore.",
 	10008: "That message doesn't exist anymore.",
 	50001: "I can't see that channel.",
@@ -36,9 +36,7 @@ export function SafeError(error: unknown): unknown {
 function ExplainError(error: unknown): string {
 	if (IsDatabaseError(error)) return "Something went wrong with the database.";
 
-	if (typeof error === "object" && error !== null && "code" in error && typeof error.code === "number" && KNOWN[error.code]) {
-		return KNOWN[error.code];
-	}
+	if (error instanceof DiscordAPIError && KNOWN[error.code]) return KNOWN[error.code];
 	return error instanceof Error ? error.message : String(error);
 }
 

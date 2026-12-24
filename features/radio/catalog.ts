@@ -1,10 +1,10 @@
 import { Wait } from "../../utils/async.js";
 import { MAX_CHOICES } from "../../utils/choices.js";
 import { DAY_MS, MINUTE_MS } from "../../utils/duration.js";
-import { SafeError } from "../../utils/errorText.js";
 import { ExpiringMap } from "../../utils/expiringMap.js";
 import { Download } from "../../utils/http.js";
 import { CreateJsonStore } from "../../utils/jsonStore.js";
+import type { NowPlaying } from "./session.js";
 import { FindNetworkStation } from "./stations.js";
 
 export type RadioSource =
@@ -33,45 +33,40 @@ const DOCUMENTARY_PROGRAMS = [909, 4112, 2519, 3103]; // P1, P2, P3 and P4 Dokum
 const SR_API = "https://api.sr.se/api/v2";
 const RADIO_BROWSER = "https://all.api.radio-browser.info/json";
 
-const REFRESH_AFTER_MS = DAY_MS;
 const MAX_DESCRIPTION_LENGTH = 300;
 const EPISODE_PAGE_SIZE = 500;
 // autocomplete has to answer within 3 seconds, a slower search goes on and is cached for the next keystroke
 const SEARCH_WAIT_MS = 600;
-const SEARCH_TIMEOUT_MS = 5000;
 
 type Catalog = { fetchedAt: number; channels: SrChannel[]; episodes: EpisodeSource[] };
 const catalogStore = CreateJsonStore<Catalog>("./cache/radioCatalog.json", () => ({ fetchedAt: 0, channels: [], episodes: [] }));
 
 // SR writes dates as "/Date(1797170880000)/"
-const SrDate = (text: string | undefined): number => Number(/\d+/.exec(text ?? "")?.[0] ?? 0);
+const SrDate = (text: string): number => Number(text.replace(/\D/g, ""));
 
-type SrApiChannel = { id: number; name: string; image?: string; liveaudio?: { url?: string } };
+type SrApiChannel = { id: number; name: string; image: string; liveaudio: { url: string } };
 type SrApiEpisode = {
 	id: number;
 	title: string;
 	description?: string;
 	url: string;
-	imageurl?: string;
-	publishdateutc?: string;
+	imageurl: string;
+	publishdateutc: string;
 	program: { name: string };
-	listenpodfile?: { url?: string; duration?: number; availablefromutc?: string };
-	downloadpodfile?: { url?: string; duration?: number; availablefromutc?: string };
+	listenpodfile?: { url: string; duration: number; availablefromutc: string };
 };
 
 async function FetchSrChannels(): Promise<SrChannel[]> {
 	const response = await Download<{ channels: SrApiChannel[] }>(`${SR_API}/channels`, { params: { format: "json", pagination: false } });
 
-	return response.data.channels
-		.filter((channel) => channel.liveaudio?.url)
-		.map((channel) => ({
-			kind: "sr",
-			id: `sr:${channel.id}`,
-			name: channel.name,
-			image: channel.image ?? null,
-			streamUrl: channel.liveaudio?.url as string,
-			channelId: channel.id,
-		}));
+	return response.data.channels.map((channel) => ({
+		kind: "sr",
+		id: `sr:${channel.id}`,
+		name: channel.name,
+		image: channel.image,
+		streamUrl: channel.liveaudio.url,
+		channelId: channel.id,
+	}));
 }
 
 async function FetchEpisodes(programId: number): Promise<EpisodeSource[]> {
@@ -84,21 +79,21 @@ async function FetchEpisodes(programId: number): Promise<EpisodeSource[]> {
 		});
 
 		for (const episode of response.data.episodes) {
-			const file = episode.listenpodfile?.url ? episode.listenpodfile : episode.downloadpodfile;
-			if (!file?.url || !file.duration) continue;
+			const file = episode.listenpodfile;
+			if (!file) continue;
 
 			episodes.push({
 				kind: "episode",
 				id: `ep:${episode.id}`,
 				name: episode.title,
-				image: episode.imageurl ?? null,
+				image: episode.imageurl,
 				streamUrl: file.url,
 				program: episode.program.name,
 				description: (episode.description ?? "").slice(0, MAX_DESCRIPTION_LENGTH),
 				pageUrl: episode.url,
 				durationSeconds: file.duration,
 				// a rerun has the date it airs again, its file has been out since the first time
-				publishedAt: Math.min(SrDate(episode.publishdateutc) || Infinity, SrDate(file.availablefromutc) || Infinity) || 0,
+				publishedAt: Math.min(SrDate(episode.publishdateutc), SrDate(file.availablefromutc)),
 			});
 		}
 
@@ -106,22 +101,18 @@ async function FetchEpisodes(programId: number): Promise<EpisodeSource[]> {
 	}
 }
 
-export async function RefreshRadioCatalog(force = false): Promise<void> {
+export async function RefreshRadioCatalog(): Promise<void> {
 	const catalog = await catalogStore.Get();
-	if (!force && Date.now() - catalog.fetchedAt < REFRESH_AFTER_MS) return;
+	if (Date.now() - catalog.fetchedAt < DAY_MS) return;
 
-	try {
-		const channels = await FetchSrChannels();
-		const episodes: EpisodeSource[] = [];
-		for (const programId of DOCUMENTARY_PROGRAMS) episodes.push(...(await FetchEpisodes(programId)));
+	const channels = await FetchSrChannels();
+	const episodes: EpisodeSource[] = [];
+	for (const programId of DOCUMENTARY_PROGRAMS) episodes.push(...(await FetchEpisodes(programId)));
 
-		catalog.channels = channels;
-		catalog.episodes = episodes.sort((a, b) => b.publishedAt - a.publishedAt);
-		catalog.fetchedAt = Date.now();
-		await catalogStore.Save();
-	} catch (error) {
-		console.error("Could not read the channels and episodes of Sveriges Radio:", SafeError(error));
-	}
+	catalog.channels = channels;
+	catalog.episodes = episodes.sort((a, b) => b.publishedAt - a.publishedAt);
+	catalog.fetchedAt = Date.now();
+	await catalogStore.Save();
 }
 
 export async function GetSrChannels(): Promise<SrChannel[]> {
@@ -145,7 +136,6 @@ const ToWebSource = (station: RadioBrowserStation): WebSource => ({
 });
 
 const searchCache = ExpiringMap<WebSource[]>(10 * MINUTE_MS);
-const runningSearches = new Map<string, Promise<WebSource[] | null>>();
 
 // while "rock" has no answer yet, the one for "roc" (or "ro") is filtered down to it
 function FromShorterSearch(key: string): WebSource[] {
@@ -156,40 +146,28 @@ function FromShorterSearch(key: string): WebSource[] {
 	return [];
 }
 
-export async function SearchWebStations(query: string, waitMs = SEARCH_WAIT_MS): Promise<WebSource[]> {
+export async function SearchWebStations(query: string): Promise<WebSource[]> {
 	const key = query.trim().toLowerCase();
 	const cached = searchCache.Get(key);
 	if (cached) return cached;
 
-	const search = runningSearches.get(key) ?? FetchWebStations(key);
-	const answer = await Promise.race([search, Wait(waitMs)]);
+	const answer = await Promise.race([AskRadioBrowser(key).catch(() => null), Wait(SEARCH_WAIT_MS)]);
 	return answer ?? FromShorterSearch(key);
 }
 
-function FetchWebStations(key: string): Promise<WebSource[] | null> {
-	const search = AskRadioBrowser(key).finally(() => runningSearches.delete(key));
-	runningSearches.set(key, search);
-	return search;
-}
+async function AskRadioBrowser(key: string): Promise<WebSource[]> {
+	const response = await Download<RadioBrowserStation[]>(`${RADIO_BROWSER}/stations/search`, {
+		params: { ...(key ? { name: key } : { countrycode: "SE" }), order: "votes", reverse: true, limit: MAX_CHOICES, hidebroken: true },
+	});
 
-async function AskRadioBrowser(key: string): Promise<WebSource[] | null> {
-	try {
-		const response = await Download<RadioBrowserStation[]>(`${RADIO_BROWSER}/stations/search`, {
-			params: { ...(key ? { name: key } : { countrycode: "SE" }), order: "votes", reverse: true, limit: MAX_CHOICES, hidebroken: true },
-			timeout: SEARCH_TIMEOUT_MS,
-		});
-
-		// SR's channels come from SR itself, and many stations are listed once per format (AAC, MP3)
-		const names = new Set<string>();
-		const stations = response.data
-			.filter((station) => !/(^|\.)sr\.se\//.test(station.url_resolved))
-			.filter((station) => !names.has(station.name.trim().toLowerCase()) && names.add(station.name.trim().toLowerCase()))
-			.map(ToWebSource);
-		searchCache.Save(key, stations);
-		return stations;
-	} catch {
-		return null;
-	}
+	// SR's channels come from SR itself, and many stations are listed once per format (AAC, MP3)
+	const names = new Set<string>();
+	const stations = response.data
+		.filter((station) => !/(^|\.)sr\.se\//.test(station.url_resolved))
+		.filter((station) => !names.has(station.name.trim().toLowerCase()) && names.add(station.name.trim().toLowerCase()))
+		.map(ToWebSource);
+	searchCache.Save(key, stations);
+	return stations;
 }
 
 export async function FindSource(id: string): Promise<RadioSource | null> {
@@ -198,42 +176,31 @@ export async function FindSource(id: string): Promise<RadioSource | null> {
 	if (id.startsWith("ep:")) return (await GetEpisodes()).find((episode) => episode.id === id) ?? null;
 
 	if (id.startsWith("web:")) {
-		try {
-			const response = await Download<RadioBrowserStation[]>(`${RADIO_BROWSER}/stations/byuuid/${encodeURIComponent(id.slice(4))}`);
-			return response.data[0] ? ToWebSource(response.data[0]) : null;
-		} catch {
-			return null;
-		}
+		const response = await Download<RadioBrowserStation[]>(`${RADIO_BROWSER}/stations/byuuid/${encodeURIComponent(id.slice(4))}`);
+		return response.data[0] ? ToWebSource(response.data[0]) : null;
 	}
 
 	return null;
 }
 
-type SrNowPlaying = { song: string | null; program: string | null; image: string | null; next: string | null; nextAt: number | null };
+type SrSong = { title: string; artist: string };
+type SrScheduled = { title: string; starttimeutc: string; socialimage?: string };
 
-type SrSong = { title?: string; artist?: string };
-type SrScheduled = { title?: string; starttimeutc?: string; socialimage?: string; program?: { name?: string } };
-
-export async function GetSrNowPlaying(channelId: number): Promise<SrNowPlaying | null> {
+export async function GetSrNowPlaying(channelId: number): Promise<NowPlaying> {
 	const options = { params: { channelid: channelId, format: "json" }, timeout: 8000 };
-	try {
-		const [playlist, schedule] = await Promise.all([
-			Download<{ playlist?: { song?: SrSong } }>(`${SR_API}/playlists/rightnow`, options),
-			Download<{ channel?: { currentscheduledepisode?: SrScheduled; nextscheduledepisode?: SrScheduled } }>(`${SR_API}/scheduledepisodes/rightnow`, options),
-		]);
+	const [playlist, schedule] = await Promise.all([
+		Download<{ playlist: { song?: SrSong } }>(`${SR_API}/playlists/rightnow`, options),
+		Download<{ channel: { currentscheduledepisode?: SrScheduled; nextscheduledepisode?: SrScheduled } }>(`${SR_API}/scheduledepisodes/rightnow`, options),
+	]);
 
-		const song = playlist.data.playlist?.song;
-		const current = schedule.data.channel?.currentscheduledepisode;
-		const next = schedule.data.channel?.nextscheduledepisode;
+	const { song } = playlist.data.playlist;
+	const { currentscheduledepisode: current, nextscheduledepisode: next } = schedule.data.channel;
 
-		return {
-			song: song?.title ? (song.artist ? `${song.artist} - ${song.title}` : song.title) : null,
-			program: current?.title ?? current?.program?.name ?? null,
-			image: current?.socialimage ?? null,
-			next: next?.title ?? null,
-			nextAt: next?.starttimeutc ? SrDate(next.starttimeutc) : null,
-		};
-	} catch {
-		return null;
-	}
+	return {
+		title: song ? `${song.artist} - ${song.title}` : null,
+		program: current?.title ?? null,
+		image: current?.socialimage ?? null,
+		next: next?.title ?? null,
+		nextAt: next ? SrDate(next.starttimeutc) : null,
+	};
 }

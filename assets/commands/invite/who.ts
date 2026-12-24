@@ -11,8 +11,7 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 		.addUserOption((option) =>
 			option
 				.setName("user")
-				.setDescription("Leave empty for yourself")
-				.setRequired(false),
+				.setDescription("Leave empty for yourself"),
 		);
 
 export default async function command(interaction: GuildCommandInteraction) {

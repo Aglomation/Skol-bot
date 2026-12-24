@@ -29,9 +29,7 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 
 async function ReadSession(interaction: GuildCommandInteraction): Promise<LfgSession | Problem> {
 	const game = interaction.options.getString("game", true).trim();
-	if (!game) return "Write which game you want to play.";
-
-	const note = interaction.options.getString("note")?.trim() || null;
+	const note = interaction.options.getString("note");
 	if (await FindBlockedWord(interaction.guild.id, game, note)) return BLOCKED_WORD_TEXT;
 
 	const now = Date.now();
@@ -48,7 +46,7 @@ async function ReadSession(interaction: GuildCommandInteraction): Promise<LfgSes
 		hostId: interaction.user.id,
 		game,
 		note,
-		startsAt: Math.max(startsAt, now),
+		startsAt,
 		maxPlayers: interaction.options.getInteger("players"),
 		going: [interaction.user.id],
 		maybe: [],
@@ -57,7 +55,6 @@ async function ReadSession(interaction: GuildCommandInteraction): Promise<LfgSes
 		remindedAt: startsAt - now <= REMIND_BEFORE_MS ? now : null,
 		startedAt: startsNow ? now : null,
 		closedAt: null,
-		createdAt: now,
 	};
 }
 

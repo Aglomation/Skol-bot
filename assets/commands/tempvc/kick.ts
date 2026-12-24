@@ -21,13 +21,12 @@ export default async function command(interaction: GuildCommandInteraction) {
 	const channel = await StartTempCommand(interaction);
 	if (!channel) return;
 
-	const block = interaction.options.getBoolean("block") ?? false;
+	const block = interaction.options.getBoolean("block");
 	const member = await GetOtherMember(interaction);
 	if (!member) return;
 	const user = member.user;
 
-	const owner = GetTempOwner(channel.id);
-
+	const owner = await GetTempOwner(channel.id);
 	if (user.id === owner) {
 		await interaction.editReply(Fail("You can't remove the owner."));
 		return;

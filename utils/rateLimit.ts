@@ -8,12 +8,7 @@ export function RateLimit(windowMs: number, limit = 1) {
 		return recent.length < limit ? null : recent[recent.length - limit] + windowMs;
 	};
 
-	const Use = (key: string): void => {
-		for (const old of uses.keys()) {
-			if (Recent(old).length === 0) uses.delete(old);
-		}
-		uses.set(key, [...Recent(key), Date.now()]);
-	};
+	const Use = (key: string): void => void uses.set(key, [...Recent(key), Date.now()]);
 
 	const Try = (key: string): boolean => {
 		if (FreeAt(key) !== null) return false;

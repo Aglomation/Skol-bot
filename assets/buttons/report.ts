@@ -10,9 +10,7 @@ const HandleAlone = OneAtATime();
 
 async function TellReporter({ client, guild }: GuildButtonInteraction, reporterId: string): Promise<boolean> {
 	const embed = Notice("success", "The staff looked at the message you reported, thanks for telling us.", `Your report in ${guild.name}`).setFooter({ text: QUESTIONS_FOOTER });
-
-	const reporter = await client.users.fetch(reporterId).catch(() => null);
-	return !!reporter && (await SendDirectMessage(reporter, embed));
+	return SendDirectMessage(await client.users.fetch(reporterId), embed);
 }
 
 async function HandleReport(interaction: GuildButtonInteraction): Promise<Problem | null> {
@@ -24,7 +22,6 @@ async function HandleReport(interaction: GuildButtonInteraction): Promise<Proble
 	// interaction.message can be from before someone else pressed
 	const { embeds: [card], components } = await interaction.fetchReply();
 	if (components.length === 0) return "This report is already done.";
-	if (!card) return "Someone removed the text of this report, so I can't change it.";
 
 	if (action === "done") {
 		const done = WithHandledBy(card, member.id).setTitle("✅ Report done").setColor(COLORS.success);

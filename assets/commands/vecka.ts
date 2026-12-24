@@ -73,8 +73,8 @@ function GetHolidays(year: number): Holiday[] {
 const GetHolidayOn = (date: DateParts): string | null =>
 	GetHolidays(date.year).find((holiday) => UtcMidnight(holiday.date) === UtcMidnight(date))?.name ?? null;
 
-const GetNextDayOff = (after: DateParts): Holiday | null =>
-	[...GetHolidays(after.year), ...GetHolidays(after.year + 1)].find(({ date }) => UtcMidnight(date) > UtcMidnight(after) && Weekday(date) <= 5) ?? null;
+const GetNextDayOff = (after: DateParts): Holiday =>
+	[...GetHolidays(after.year), ...GetHolidays(after.year + 1)].find(({ date }) => UtcMidnight(date) > UtcMidnight(after) && Weekday(date) <= 5) as Holiday;
 
 const TimeOn = (date: DateParts, hour: number, style: TimeStyle) => DiscordTime(SwedenToUtc(date, hour) ?? 0, style);
 // at noon it is the same day in most of the world
@@ -102,7 +102,7 @@ const command: Command = {
 
 		const lines = [`${Day(start)} to ${Day(end)}`];
 		if (holiday) lines.push(`${input ? "That day is" : "Today is"} **${holiday}**`);
-		if (next) lines.push(`Next day off: **${next.name}**, ${Day(next.date)} (${TimeOn(next.date, 0, "R")})`);
+		lines.push(`Next day off: **${next.name}**, ${Day(next.date)} (${TimeOn(next.date, 0, "R")})`);
 
 		const embed = new EmbedBuilder()
 			.setTitle(`📅 Week ${GetIsoWeek(date)}`)

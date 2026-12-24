@@ -14,7 +14,7 @@ export default async function command(interaction: GuildCommandInteraction) {
 	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
 	const source = await FindSource(interaction.options.getString("station", true));
-	if (!source || source.kind === "episode") {
+	if (!source) {
 		await interaction.editReply(Fail("I can't find that station, pick one from the list."));
 		return;
 	}

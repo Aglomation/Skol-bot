@@ -27,10 +27,6 @@ export function InOrder() {
 	return <T>(key: string, run: () => Promise<T>): Promise<T> => {
 		const next = (last.get(key) ?? Promise.resolve()).then(run, run);
 		last.set(key, next);
-		const Forget = () => {
-			if (last.get(key) === next) last.delete(key);
-		};
-		next.then(Forget, Forget);
 		return next;
 	};
 }

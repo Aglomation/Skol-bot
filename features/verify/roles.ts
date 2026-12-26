@@ -65,20 +65,24 @@ export async function GiveVerifiedRoles(member: GuildMember, email: string, answ
 	}
 }
 
+// the verify channel is hidden as soon as they get the role, so a reply there is never seen
+export async function SendVerifiedDm(member: GuildMember, answers: Answers | null, answered: boolean): Promise<void> {
+	let embed = Notice("success", "Välkommen in! Vill du ha en färg på ditt namn? Skriv `/roles color` i servern.", "Du är verifierad");
+	if (!answers) {
+		embed = Notice("warning", "Du är verifierad. Välj stad, klass och år med `/roles all`.\n-# Dina svar från förut finns inte kvar.", "Välj dina roller");
+	} else if (!answered) {
+		embed = Notice("warning", "Du är verifierad, men jag kunde inte ge dig alla roller.\n-# Testa `/roles all`, funkar det inte så skapa en ticket.", "Välj dina roller");
+	}
+	await SendDirectMessage(member.user, embed);
+}
+
 export async function CompleteVerification(member: GuildMember, email: string): Promise<boolean> {
 	const answers = pendingAnswers.Get(MemberKey(member));
 	const { verified, answered } = await GiveVerifiedRoles(member, email, answers ?? {});
 	if (!verified) return false;
 	pendingAnswers.Forget(MemberKey(member));
 
-	if (answers && answered) {
-		await SendDirectMessage(member.user, Notice("success", "Välkommen in! Vill du ha en färg på ditt namn? Skriv `/roles color` i servern.", "Du är verifierad"));
-	} else {
-		const text = answers
-			? "Du är verifierad, men jag kunde inte ge dig alla roller.\n-# Testa `/roles all`, funkar det inte så skapa en ticket."
-			: "Du är verifierad. Välj stad, klass och år med `/roles all`.\n-# Dina svar från förut finns inte kvar.";
-		await SendDirectMessage(member.user, Notice("warning", text, "Välj dina roller"));
-	}
+	await SendVerifiedDm(member, answers, answered);
 	return true;
 }
 

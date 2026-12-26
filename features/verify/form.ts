@@ -9,7 +9,7 @@ import { FindByValue, GetProfile, PROFILE_DUPLICATE, UpdateProfile } from "../..
 import { IsSchoolEmail, MaskEmail } from "../emails.js";
 import { YEARS } from "./options.js";
 import type { Answers } from "./roles.js";
-import { CompleteVerification, GiveVerifiedRoles, ROLES_FAILED_TEXT, SaveAnswers } from "./roles.js";
+import { CompleteVerification, GiveVerifiedRoles, ROLES_FAILED_TEXT, SaveAnswers, SendVerifiedDm } from "./roles.js";
 
 const FORM_URL = "https://docs.google.com/forms/d/e/1FAIpQLSdiCU7923760A1fP07hDDfgcrvUxUUQFd_yWAdXggellFVW9w/viewform?usp=pp_url&entry.952629899=";
 
@@ -42,6 +42,7 @@ function BuildFormMessage(code: string, alumni: boolean) {
 async function RestoreRoles(member: GuildMember, email: string, answers: Answers) {
 	const { verified, answered } = await GiveVerifiedRoles(member, email, answers);
 	if (!verified) return Fail(ROLES_FAILED_TEXT);
+	await SendVerifiedDm(member, answers, answered);
 
 	const text = `Kopplad till **${email}**.`;
 	return answered ? Ok(text, "Verifierad") : Warn(`${text}\n-# Kunde inte ge dig alla roller, testa \`/roles all\` eller skapa en ticket.`, "Verifierad");

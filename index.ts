@@ -4,10 +4,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Collection as DiscordCollection } from "discord.js";
 import { Client, Collection, GatewayIntentBits, Partials, REST, Routes } from "discord.js";
 import { sql } from "drizzle-orm";
+import { AddMissingColumns } from "./db/addMissingColumns.js";
 import { db } from "./db/client.js";
 import { serverConfigTable } from "./db/schema.js";
 import { MarkStopped } from "./features/startup.js";
-import { SafeError } from "./utils/errorText.js";
+import { Attempt, SafeError } from "./utils/errorText.js";
 import { FlushStores } from "./utils/jsonStore.js";
 import { RecordTaskRun, RegisterTask } from "./utils/taskStatus.js";
 
@@ -145,6 +146,7 @@ async function StartRepeatingTasks() {
 async function startBot() {
 	const [servers] = await db.select({ count: sql<number>`count(*)` }).from(serverConfigTable);
 	console.log(`Database connected, ${servers.count} configured server(s).`);
+	await Attempt("add the missing database columns", AddMissingColumns());
 
 	await LoadEvents();
 	await LoadCommands();

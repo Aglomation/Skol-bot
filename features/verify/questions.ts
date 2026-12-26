@@ -21,7 +21,7 @@ export function BuildStep(step: VerifyStep, earlierAnswers: string[], mode: Mode
 	const menu = new StringSelectMenuBuilder()
 		.setCustomId([`${mode}select`, step, ...earlierAnswers].join(":"))
 		.setPlaceholder(placeholder)
-		.addOptions(options.map((option) => ({ label: option.label, value: option.key })));
+		.addOptions(options.map(({ key, label, alumni }) => ({ label: alumni ? `${label} (har slutat)` : label, value: key })));
 	const rows: ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>[] = [Row(menu)];
 
 	if (step === "pronouns") {

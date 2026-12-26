@@ -41,8 +41,10 @@ export const YEARS: VerifyOption[] = [
 	{ key: "26", emoji: "👶", label: "År 26", roleId: "1497140069843079226" },
 	{ key: "25", emoji: "🧑", label: "År 25", roleId: "1497140069843079225" },
 	{ key: "24", emoji: "🧓", label: "År 24", roleId: "1497140069843079224" },
-	{ key: "23", emoji: "🪦", label: "År 23 (har slutat)", roleId: "1497140069843079223", alumni: true },
-	{ key: "22", emoji: "🪦", label: "År 22 (har slutat)", roleId: "1498635283321852006", alumni: true },
+	{ key: "23", emoji: "🪦", label: "År 23", roleId: "1497140069843079223", alumni: true },
+	{ key: "22", emoji: "🪦", label: "År 22", roleId: "1498635283321852006", alumni: true },
+	{ key: "21", emoji: "🪦", label: "År 21", roleId: "1586500709879124121", alumni: true },
+	{ key: "20", emoji: "🪦", label: "År 20", roleId: "1586500732352331816", alumni: true },
 	{ key: "other", emoji: "🦖", label: "Annat (lärare)", roleId: "1497140069843079221" },
 ];
 

@@ -71,7 +71,9 @@ export async function CompleteVerification(member: GuildMember, email: string): 
 	if (!verified) return false;
 	pendingAnswers.Forget(MemberKey(member));
 
-	if (!answers || !answered) {
+	if (answers && answered) {
+		await SendDirectMessage(member.user, Notice("success", "Välkommen in! Vill du ha en färg på ditt namn? Skriv `/roles color` i servern.", "Du är verifierad"));
+	} else {
 		const text = answers
 			? "Du är verifierad, men jag kunde inte ge dig alla roller.\n-# Testa `/roles all`, funkar det inte så skapa en ticket."
 			: "Du är verifierad. Välj stad, klass och år med `/roles all`.\n-# Dina svar från förut finns inte kvar.";

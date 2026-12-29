@@ -3,7 +3,7 @@ import { ButtonBuilder, ButtonStyle, ContainerBuilder, MessageFlags, SectionBuil
 import { Chunk } from "../utils/arrays.js";
 import { InOrder } from "../utils/async.js";
 import { CirclePng } from "../utils/circlePng.js";
-import { Row } from "../utils/components.js";
+import { PageButtons, Row } from "../utils/components.js";
 import { ChangeRoles } from "../utils/memberUtils.js";
 
 type ColorOption = {
@@ -15,10 +15,11 @@ type ColorOption = {
 type ColorRoles = { separator: Role; options: ColorOption[] };
 
 export const COLOR_BUTTON_ID = "color";
+export const COLOR_PAGE_BUTTON_ID = "colorpage";
 export const NO_COLOR = "none";
 
 // discord allows 40 parts in a message, a color is 3 of them
-const COLORS_PER_MESSAGE = 12;
+const COLORS_PER_PAGE = 10;
 
 // the color roles are named like "{Röd}" and sit between "--- Colors ---" and the next "--- ... ---" in the role list
 const COLOR_HEADER = /^-{3,}\s*(colou?rs?|färg(er)?)\s*-{3,}$/i;
@@ -80,18 +81,22 @@ const LoadDots = ({ application }: Client<true>, options: ColorOption[]): Promis
 		return dots;
 	});
 
-export async function BuildColorMessages(client: Client<true>, options: ColorOption[]) {
-	const dots = await LoadDots(client, options);
+export async function BuildColorPage(guild: Guild, page: number) {
+	const pages = Chunk(GetColorRoles(guild).options, COLORS_PER_PAGE);
+	const options = pages[page - 1];
+	const dots = await LoadDots(guild.client, options);
 	const lines = options.map(({ roleId, label }, index) =>
 		new SectionBuilder()
 			.addTextDisplayComponents(new TextDisplayBuilder().setContent(`${dots[index]} **${label}**`))
 			.setButtonAccessory(ColorButton(roleId, "Välj")),
 	);
 
-	const lists = Chunk(lines, COLORS_PER_MESSAGE).map((group) => new ContainerBuilder().addSectionComponents(group));
-	const removeRow = Row(ColorButton(NO_COLOR, "Ta bort färg", ButtonStyle.Danger));
-	return lists.map((list, index) => ({
+	return {
 		flags: MessageFlags.IsComponentsV2 as const,
-		components: index === lists.length - 1 ? [list, removeRow] : [list],
-	}));
+		components: [
+			new ContainerBuilder().addSectionComponents(lines),
+			PageButtons(COLOR_PAGE_BUTTON_ID, page, pages.length),
+			Row(ColorButton(NO_COLOR, "Ta bort färg", ButtonStyle.Danger)),
+		],
+	};
 }

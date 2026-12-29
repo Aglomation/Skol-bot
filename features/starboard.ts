@@ -1,10 +1,11 @@
-import type { Attachment, Client, GuildTextBasedChannel, Message, MessageReaction, PartialMessage, PartialMessageReaction, PartialUser, User } from "discord.js";
-import { ButtonBuilder, ButtonStyle, EmbedBuilder, MessageReferenceType, RESTJSONErrorCodes, StickerFormatType } from "discord.js";
+import type { Attachment, Client, Message, MessageReaction, PartialMessage, PartialMessageReaction, PartialUser, User } from "discord.js";
+import { AttachmentBuilder, AttachmentFlags, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageReferenceType, RESTJSONErrorCodes, StickerFormatType } from "discord.js";
 import { Succeeded, Wait } from "../utils/async.js";
 import { Row } from "../utils/components.js";
 import { GetFullServerConfig } from "../utils/configManager.js";
 import { IsDiscordError, SafeError } from "../utils/errorText.js";
 import { Cut, DiscordTime, MessageLink, Plural } from "../utils/format.js";
+import { MaxFileSize } from "../utils/guilds.js";
 import { CreateJsonStore } from "../utils/jsonStore.js";
 import { SendRoutineLog } from "../utils/logChannel.js";
 import { EmbedAuthor } from "../utils/memberUtils.js";
@@ -58,9 +59,13 @@ export function StarEmoji(points: number, threshold: number): string {
 	return "⭐";
 }
 
+// discord marks spoilers with a flag, discord.js only knows the older SPOILER_ in the file name
+const IsSpoiler = (file: Attachment): boolean => file.spoiler || file.flags.has(AttachmentFlags.IsSpoiler);
+const IsImage = (file: Attachment): boolean => !!file.contentType?.startsWith("image/");
+
 // spoiler images are left out, an embed would show them uncovered
 export function FindImages(message: Message): string[] {
-	const files = message.attachments.filter((file) => !!file.contentType?.startsWith("image/") && !file.spoiler).map((file) => file.url);
+	const files = message.attachments.filter((file) => IsImage(file) && !IsSpoiler(file)).map((file) => file.url);
 	if (files.length > 0) return files.slice(0, DISCORD_GALLERY_SIZE);
 
 	// lottie stickers are animations an embed can't show
@@ -72,11 +77,17 @@ export function FindImages(message: Message): string[] {
 	return url ? [url] : [];
 }
 
+// uploaded next to the embed, that is the only place they can be blurred
+const SpoilerImages = (message: Message<true>): AttachmentBuilder[] =>
+	message.attachments
+		.filter((file) => IsImage(file) && IsSpoiler(file) && file.size <= MaxFileSize(message.guild))
+		.map(({ url, name }) => new AttachmentBuilder(url, { name }).setSpoiler(true));
+
 function FileLink(file: Attachment): string {
 	const kind = file.contentType?.split("/")[0];
 	const icon = kind === "video" ? "🎞️" : kind === "audio" ? "🎵" : kind === "image" ? "🖼️" : "📄";
 	const link = `${icon} [${Cut(file.name, 50).replace(/[[\]]/g, "")}](${file.url})`;
-	return file.spoiler ? `||${link}||` : link;
+	return IsSpoiler(file) ? `||${link}||` : link;
 }
 
 // cutting a text can take the end of a spoiler with it, which would show it
@@ -163,9 +174,9 @@ export async function UpdateStarboard(client: Client, guildId: string, channelId
 	}
 
 	const source = client.channels.cache.get(channelId);
-	if (!source?.isTextBased()) return;
+	if (!source?.isTextBased() || source.isDMBased()) return;
 	// a staff channel or ticket would leak to the board otherwise
-	if (!entry && !IsPublicChannel(source as GuildTextBasedChannel, config?.verifiedRoleId ?? null)) return;
+	if (!entry && !IsPublicChannel(source, config?.verifiedRoleId ?? null)) return;
 
 	const message = await source.messages.fetch(messageId).catch(() => null);
 	if (!message) return;
@@ -193,7 +204,7 @@ export async function UpdateStarboard(client: Client, guildId: string, channelId
 		return;
 	}
 
-	const sent = await board.send(post);
+	const sent = await board.send({ ...post, files: SpoilerImages(message) });
 	// the original was deleted while it was being posted
 	if (!(await source.messages.fetch(messageId).catch(() => null))) {
 		await sent.delete().catch(() => null);

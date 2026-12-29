@@ -1,5 +1,15 @@
 import type { Client, Guild } from "discord.js";
+import { GuildPremiumTier } from "discord.js";
 import { SafeError } from "./errorText.js";
+
+const UPLOAD_LIMIT_MB: Record<GuildPremiumTier, number> = {
+	[GuildPremiumTier.None]: 10,
+	[GuildPremiumTier.Tier1]: 10,
+	[GuildPremiumTier.Tier2]: 50,
+	[GuildPremiumTier.Tier3]: 100,
+};
+
+export const MaxFileSize = (guild: Guild): number => UPLOAD_LIMIT_MB[guild.premiumTier] * 1024 * 1024;
 
 export async function ForEachGuild(client: Client, run: (guild: Guild) => Promise<unknown>): Promise<void> {
 	const failed: string[] = [];

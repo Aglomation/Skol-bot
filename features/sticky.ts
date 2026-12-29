@@ -5,6 +5,7 @@ import { AttachmentBuilder, EmbedBuilder } from "discord.js";
 import { InOrder } from "../utils/async.js";
 import { COLORS } from "../utils/embeds.js";
 import { SafeError } from "../utils/errorText.js";
+import { MaxFileSize, MaxFileSizeMb } from "../utils/guilds.js";
 import { Download } from "../utils/http.js";
 import { CreateJsonStore } from "../utils/jsonStore.js";
 
@@ -31,7 +32,6 @@ export const MAX_STICKY_TITLE = 256;
 export const MAX_STICKY_TEXT = 4000;
 // an embed holds 6000 characters in all
 export const MAX_STICKY_FOOTER = 500;
-export const MAX_IMAGE_MB = 5;
 const REPOST_DELAY_MS = 5000;
 const IMAGE_FOLDER = "./cache/stickies";
 const IMAGE_TYPES: Record<string, string> = { "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp" };
@@ -50,18 +50,18 @@ export async function GetGuildStickies(guildId: string): Promise<[string, Sticky
 
 export const IsDiscordLink = (url: URL): boolean => DISCORD_CDN.includes(url.hostname);
 
-export async function SaveStickyImage(channelId: string, slot: ImageSlot, link: string, name: string): Promise<StickyImage | Problem> {
+export async function SaveStickyImage(channel: GuildTextBasedChannel, slot: ImageSlot, link: string, name: string): Promise<StickyImage | Problem> {
 	try {
-		const response = await Download<ArrayBuffer>(link, { responseType: "arraybuffer", maxContentLength: MAX_IMAGE_MB * 1024 * 1024 });
+		const response = await Download<ArrayBuffer>(link, { responseType: "arraybuffer", maxContentLength: MaxFileSize(channel.guild) });
 		const extension = IMAGE_TYPES[String(response.headers["content-type"])];
 		if (!extension) return `The ${slot} has to be a png, jpg, gif or webp picture.`;
 
 		await mkdir(IMAGE_FOLDER, { recursive: true });
-		const file = `${channelId}-${slot}-${Date.now()}${extension}`;
+		const file = `${channel.id}-${slot}-${Date.now()}${extension}`;
 		await writeFile(join(IMAGE_FOLDER, file), Buffer.from(response.data));
 		return { file, name };
 	} catch (error) {
-		if (error instanceof Error && error.message.includes("maxContentLength")) return `The ${slot} is too big, the most is ${MAX_IMAGE_MB} MB.`;
+		if (error instanceof Error && error.message.includes("maxContentLength")) return `The ${slot} is too big, the most is ${MaxFileSizeMb(channel.guild)} MB.`;
 		console.error(`Could not download the sticky ${slot}:`, SafeError(error));
 		return `Couldn't download the ${slot}, try again.`;
 	}

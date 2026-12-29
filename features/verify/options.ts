@@ -48,6 +48,9 @@ export const YEARS: VerifyOption[] = [
 	{ key: "other", emoji: "🦖", label: "Annat (lärare)", roleId: "1497140069843079221" },
 ];
 
+// "other" is for teachers
+export const STUDENT_YEARS = YEARS.filter((year) => year.key !== "other");
+
 const PRONOUNS: VerifyOption[] = [
 	{ key: "any", label: "Any", roleId: "1497140069843079219" },
 	{ key: "hehim", label: "He/Him", roleId: "1497140069843079218" },

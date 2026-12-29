@@ -1,6 +1,7 @@
-import type { SlashCommandSubcommandBuilder } from "discord.js";
+import type { GuildMember, SlashCommandSubcommandBuilder } from "discord.js";
 import { EmbedBuilder, MessageFlags } from "discord.js";
 import { AgeToday, CelebrateMember, FormatBirthday, FromBirthday, HIDDEN_YEAR } from "../../../features/birthdays.js";
+import { STUDENT_YEARS } from "../../../features/verify/options.js";
 import { COLORS, Fail } from "../../../utils/embeds.js";
 import { IsTeacher } from "../../../utils/permissions.js";
 import { PROFILE_FAILED, UpdateProfile } from "../../../utils/profileManager.js";
@@ -32,7 +33,16 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 		);
 
 const MIN_STUDENT_AGE = 13;
-const MAX_STUDENT_AGE = 30;
+const MAX_STARTING_AGE = 22;
+const MAX_AGE_WITHOUT_YEAR = 30;
+
+function MaxAge(member: GuildMember, thisYear: number): number {
+	const year = STUDENT_YEARS.find(({ roleId }) => roleId && member.roles.cache.has(roleId));
+	if (!year) return MAX_AGE_WITHOUT_YEAR;
+
+	const startYear = 2000 + Number(year.key);
+	return MAX_STARTING_AGE + thisYear - startYear;
+}
 
 function BuildConfirmation(interaction: GuildCommandInteraction, birthday: number, hideYear: boolean, ageNow: number) {
 	return new EmbedBuilder()
@@ -54,8 +64,9 @@ export default async function set(interaction: GuildCommandInteraction) {
 		return;
 	}
 
-	const age = AgeToday(birthday, TodayInSweden());
-	if ((age > MAX_STUDENT_AGE || age < MIN_STUDENT_AGE) && !(await IsTeacher(interaction.member))) {
+	const today = TodayInSweden();
+	const age = AgeToday(birthday, today);
+	if ((age > MaxAge(interaction.member, today.year) || age < MIN_STUDENT_AGE) && !(await IsTeacher(interaction.member))) {
 		await interaction.editReply(Fail("That year doesn't look right. If it really is your birthday, open a ticket."));
 		return;
 	}

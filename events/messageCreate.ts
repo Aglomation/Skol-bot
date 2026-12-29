@@ -1,9 +1,10 @@
 import type { Message } from "discord.js";
-import { AttachmentBuilder, Events, PermissionFlagsBits } from "discord.js";
+import { Events, PermissionFlagsBits } from "discord.js";
 import { RunAutomod } from "../features/automod.js";
 import { OnChannelMessage } from "../features/sticky.js";
 import { HandleFormAnswer } from "../features/verify/form.js";
 import { Succeeded } from "../utils/async.js";
+import { CopyOf } from "../utils/attachments.js";
 import { GetServerConfig } from "../utils/configManager.js";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../utils/duration.js";
 import { DeleteAndLog, SendLog, SendToChannel } from "../utils/logChannel.js";
@@ -22,7 +23,7 @@ async function ForwardDirectMessage(message: Message): Promise<void> {
 
 	const from = `DM received from ${author.username} (${author.id}):`;
 	const fileCount = attachments.size > 0 ? `\n(${attachments.size} attachment(s))` : "";
-	const files = attachments.map(({ url, name }) => new AttachmentBuilder(url, { name }));
+	const files = attachments.map(CopyOf);
 	let sent = await SendToChannel(client, PRIVATE_LOG_CHANNEL_ID, `${from}\n${message.content}${fileCount}`, files);
 
 	// a file that is too big fails the whole message, the links go first because the end is cut when it gets too long

@@ -12,5 +12,5 @@ export default async function command(interaction: GuildCommandInteraction) {
 
 	if (!(await CheckVerified(interaction))) return;
 
-	await RespondWithMany(interaction, BuildColorMessages(GetColorRoles(interaction.guild).options));
+	await RespondWithMany(interaction, await BuildColorMessages(interaction.client, GetColorRoles(interaction.guild).options));
 }

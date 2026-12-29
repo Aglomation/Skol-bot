@@ -1,5 +1,5 @@
 import type { Guild, GuildMember, Role, SlashCommandSubcommandBuilder } from "discord.js";
-import { codeBlock, EmbedBuilder, LabelBuilder, MessageFlags, ModalBuilder, PermissionFlagsBits, StringSelectMenuBuilder, TextInputStyle } from "discord.js";
+import { codeBlock, EmbedBuilder, LabelBuilder, MessageFlags, ModalBuilder, PermissionFlagsBits, RadioGroupBuilder, TextInputStyle } from "discord.js";
 import type { PanelRole } from "../../../../features/rolePanel.js";
 import { MAX_PANEL_ROLES, RolePanelRows, SelfRoleProblem } from "../../../../features/rolePanel.js";
 import { GetUsableChannel } from "../../../../utils/channels.js";
@@ -17,7 +17,7 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand.setName("roles").setDescription("Posts buttons people press to get or remove roles, a form opens");
 
 function RolesModal(): ModalBuilder {
-	const picks = new StringSelectMenuBuilder().setCustomId("picks").addOptions(
+	const picks = new RadioGroupBuilder().setCustomId("picks").addOptions(
 		{ label: "As many as they want", value: "many", default: true },
 		{ label: "Only one", value: "one", description: "Picking a role removes the others on this message" },
 	);
@@ -36,7 +36,7 @@ function RolesModal(): ModalBuilder {
 				.setLabel("Roles")
 				.setDescription(`One per line, up to ${MAX_PANEL_ROLES}. Start with an emoji to put it on the button`)
 				.setTextInputComponent(TextInput("roles", TextInputStyle.Paragraph, { maxLength: 3000, placeholder: "🎮 Gamer\n🎨 Artist\n:server_emoji: Music", required: true })),
-			new LabelBuilder().setLabel("Roles per person").setStringSelectMenuComponent(picks),
+			new LabelBuilder().setLabel("Roles per person").setRadioGroupComponent(picks),
 		);
 }
 
@@ -114,7 +114,7 @@ export default async function command(interaction: GuildCommandInteraction) {
 		return;
 	}
 
-	const oneOnly = submitted.fields.getStringSelectValues("picks")[0] === "one";
+	const oneOnly = submitted.fields.getRadioGroup("picks") === "one";
 	const embed = new EmbedBuilder()
 		.setTitle(submitted.fields.getTextInputValue("title") || DEFAULT_TITLE)
 		.setDescription(

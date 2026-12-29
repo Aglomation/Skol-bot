@@ -9,7 +9,8 @@ const UPLOAD_LIMIT_MB: Record<GuildPremiumTier, number> = {
 	[GuildPremiumTier.Tier3]: 100,
 };
 
-export const MaxFileSize = (guild: Guild): number => UPLOAD_LIMIT_MB[guild.premiumTier] * 1024 * 1024;
+export const MaxFileSizeMb = (guild: Guild): number => UPLOAD_LIMIT_MB[guild.premiumTier];
+export const MaxFileSize = (guild: Guild): number => MaxFileSizeMb(guild) * 1024 * 1024;
 
 export async function ForEachGuild(client: Client, run: (guild: Guild) => Promise<unknown>): Promise<void> {
 	const failed: string[] = [];

@@ -3,7 +3,7 @@ import { EmbedBuilder, InteractionContextType, MessageFlags, SlashCommandBuilder
 import { FormatGrowth, GetSnapshots } from "../../features/memberHistory.js";
 import type { Schools } from "../../features/schools.js";
 import { GetSchools } from "../../features/schools.js";
-import { YEARS } from "../../features/verify/options.js";
+import { STUDENT_YEARS } from "../../features/verify/options.js";
 import { Sum } from "../../utils/arrays.js";
 import { GetServerConfig } from "../../utils/configManager.js";
 import { COLORS } from "../../utils/embeds.js";
@@ -12,8 +12,6 @@ import { LoadAllMembers } from "../../utils/memberUtils.js";
 
 const YEARS_AT_SCHOOL = 3;
 
-// "other" is for teachers
-const STUDENT_YEARS = YEARS.filter((year) => year.key !== "other");
 const CURRENT_YEARS = STUDENT_YEARS.filter((year) => !year.alumni);
 
 type CityStats = {

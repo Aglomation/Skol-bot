@@ -1,23 +1,39 @@
 import type { Attachment, Client, Message, MessageReaction, PartialMessage, PartialMessageReaction, PartialUser, User } from "discord.js";
-import { AttachmentBuilder, AttachmentFlags, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageReferenceType, RESTJSONErrorCodes, StickerFormatType } from "discord.js";
+import {
+	ButtonBuilder,
+	ButtonStyle,
+	ContainerBuilder,
+	escapeMarkdown,
+	MediaGalleryBuilder,
+	MessageFlags,
+	MessageReferenceType,
+	RESTJSONErrorCodes,
+	SectionBuilder,
+	StickerFormatType,
+	TextDisplayBuilder,
+	ThumbnailBuilder,
+} from "discord.js";
 import { Succeeded, Wait } from "../utils/async.js";
+import { IsSpoiler } from "../utils/attachments.js";
 import { Row } from "../utils/components.js";
 import { GetFullServerConfig } from "../utils/configManager.js";
 import { IsDiscordError, SafeError } from "../utils/errorText.js";
-import { Cut, DiscordTime, MessageLink, Plural } from "../utils/format.js";
-import { MaxFileSize } from "../utils/guilds.js";
+import { Cut, DiscordTime, JoinInChunks, MessageLink, Plural } from "../utils/format.js";
 import { CreateJsonStore } from "../utils/jsonStore.js";
 import { SendRoutineLog } from "../utils/logChannel.js";
-import { EmbedAuthor } from "../utils/memberUtils.js";
 import { IsPublicChannel } from "../utils/permissions.js";
 import { FetchReactionUsers } from "../utils/reactions.js";
 
 const STAR = "⭐";
 export const DEFAULT_THRESHOLD = 5;
 const OTHER_REACTIONS_SHOWN = 3;
-const DISCORD_GALLERY_SIZE = 4;
+// a post holds 4000 characters in all
+const MAX_TEXT_LENGTH = 2200;
+const MAX_FILES_LENGTH = 1000;
 const COLOR_AT_THRESHOLD = [0xff, 0xf3, 0xc4];
 const COLOR_AT_4X_THRESHOLD = [0xff, 0xac, 0x33];
+// discord.js has no setting for the size yet
+const SMALL_THUMBNAIL = { size: 4 };
 const REACTION_BURST_WAIT_MS = 1500;
 
 type StarEntry = {
@@ -59,29 +75,22 @@ export function StarEmoji(points: number, threshold: number): string {
 	return "⭐";
 }
 
-// discord marks spoilers with a flag, discord.js only knows the older SPOILER_ in the file name
-const IsSpoiler = (file: Attachment): boolean => file.spoiler || file.flags.has(AttachmentFlags.IsSpoiler);
 const IsImage = (file: Attachment): boolean => !!file.contentType?.startsWith("image/");
 
-// spoiler images are left out, an embed would show them uncovered
-export function FindImages(message: Message): string[] {
-	const files = message.attachments.filter((file) => IsImage(file) && !IsSpoiler(file)).map((file) => file.url);
-	if (files.length > 0) return files.slice(0, DISCORD_GALLERY_SIZE);
+type Picture = { url: string; spoiler: boolean };
 
-	// lottie stickers are animations an embed can't show
+export function FindPictures(message: Message): Picture[] {
+	const files = message.attachments.filter(IsImage).map((file) => ({ url: file.url, spoiler: IsSpoiler(file) }));
+	if (files.length > 0) return files;
+
+	// lottie stickers are animations a gallery can't show
 	const sticker = message.stickers.find((candidate) => candidate.format !== StickerFormatType.Lottie);
-	if (sticker) return [sticker.url];
+	if (sticker) return [{ url: sticker.url, spoiler: false }];
 
 	const embed = message.embeds.find((candidate) => candidate.image?.url || candidate.thumbnail?.url);
 	const url = embed?.image?.url ?? embed?.thumbnail?.url;
-	return url ? [url] : [];
+	return url ? [{ url, spoiler: message.content.includes("||") }] : [];
 }
-
-// uploaded next to the embed, that is the only place they can be blurred
-const SpoilerImages = (message: Message<true>): AttachmentBuilder[] =>
-	message.attachments
-		.filter((file) => IsImage(file) && IsSpoiler(file) && file.size <= MaxFileSize(message.guild))
-		.map(({ url, name }) => new AttachmentBuilder(url, { name }).setSpoiler(true));
 
 function FileLink(file: Attachment): string {
 	const kind = file.contentType?.split("/")[0];
@@ -93,35 +102,46 @@ function FileLink(file: Attachment): string {
 // cutting a text can take the end of a spoiler with it, which would show it
 const ClosedSpoilers = (text: string) => ((text.match(/\|\|/g)?.length ?? 0) % 2 === 0 ? text : `${text}||`);
 
+const Text = (content: string) => new TextDisplayBuilder().setContent(content);
+
+async function ReplyLine(message: Message): Promise<string | null> {
+	const replied = await message.fetchReference().catch(() => null);
+	if (!replied) return null;
+
+	const name = escapeMarkdown((replied.member ?? replied.author).displayName);
+	const text = replied.content.replace(/\s+/g, " ") || "*A picture or file*";
+	return `-# ↩️ Replying to ${name}: ${ClosedSpoilers(Cut(text, 200))}`;
+}
+
 async function BuildPost(message: Message, points: number, threshold: number, extras: string) {
 	const forwarded = message.reference?.type === MessageReferenceType.Forward;
 	const text = forwarded ? message.messageSnapshots.first()?.content : message.content;
-	const embed = new EmbedBuilder()
-		.setColor(StarColor(points, threshold))
-		.setAuthor(EmbedAuthor(message.member ?? message.author))
-		.setDescription(text || null)
-		.setTimestamp(message.createdAt);
+	const author = message.member ?? message.author;
 
-	// embeds with the same link are put together as one gallery
-	const images = FindImages(message);
-	const gallery = images.slice(1).map((url) => new EmbedBuilder().setURL(message.url).setImage(url));
-	if (images[0]) embed.setURL(message.url).setImage(images[0]);
+	const section = new SectionBuilder()
+		.addTextDisplayComponents(Text(`**${escapeMarkdown(author.displayName)}**`))
+		.setThumbnailAccessory(new ThumbnailBuilder({ media: { url: author.displayAvatarURL() }, ...SMALL_THUMBNAIL }));
+	if (text) section.addTextDisplayComponents(Text(ClosedSpoilers(Cut(text, MAX_TEXT_LENGTH))));
 
-	if (message.reference?.messageId && !forwarded) {
-		const replied = await message.fetchReference().catch(() => null);
-		if (replied) {
-			embed.addFields({ name: `↩️ Replying to ${(replied.member ?? replied.author).displayName}`, value: ClosedSpoilers(Cut(replied.content || "*A picture or file*", 200)) });
-		}
+	const container = new ContainerBuilder().setAccentColor(StarColor(points, threshold));
+	const reply = message.reference?.messageId && !forwarded ? await ReplyLine(message) : null;
+	if (reply) container.addTextDisplayComponents(Text(reply));
+	container.addSectionComponents(section);
+
+	const pictures = FindPictures(message);
+	if (pictures.length > 0) {
+		container.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(pictures.map(({ url, spoiler }) => ({ media: { url }, spoiler }))));
 	}
 
-	const others = message.attachments.filter((file) => !images.includes(file.url));
-	if (others.size > 0) embed.addFields({ name: "📎 Files", value: Cut(others.map(FileLink).join("\n"), 1024) });
+	const links = message.attachments.filter((file) => !IsImage(file)).map(FileLink);
+	if (links.length > 0) container.addTextDisplayComponents(Text(JoinInChunks(links, MAX_FILES_LENGTH, "\n")[0]));
+	container.addTextDisplayComponents(Text(`-# ${DiscordTime(message.createdTimestamp)}`));
 
+	const stats = [`${StarEmoji(points, threshold)} **__${points}__**`, extras, `<#${message.channelId}>`, DiscordTime(message.createdTimestamp, "R")];
 	const jump = new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel("Jump to message").setURL(message.url);
 	return {
-		content: [`${StarEmoji(points, threshold)} **__${points}__**`, extras, `<#${message.channelId}>`, DiscordTime(message.createdTimestamp, "R")].filter(Boolean).join(" · "),
-		embeds: [embed, ...gallery],
-		components: [Row(jump)],
+		flags: MessageFlags.IsComponentsV2 as const,
+		components: [Text(stats.filter(Boolean).join(" · ")), container, Row(jump)],
 	};
 }
 
@@ -194,7 +214,8 @@ export async function UpdateStarboard(client: Client, guildId: string, channelId
 	const post = await BuildPost(message, counted.points, threshold, counted.extras);
 	if (entry?.postId) {
 		try {
-			await board.messages.edit(entry.postId, post);
+			// older posts are embeds, discord refuses the new kind unless those are emptied
+			await board.messages.edit(entry.postId, { ...post, content: null, embeds: [], attachments: [] });
 		} catch (error) {
 			if (!IsDiscordError(error, RESTJSONErrorCodes.UnknownMessage)) throw error;
 			entry.postId = null;
@@ -204,7 +225,7 @@ export async function UpdateStarboard(client: Client, guildId: string, channelId
 		return;
 	}
 
-	const sent = await board.send({ ...post, files: SpoilerImages(message) });
+	const sent = await board.send(post);
 	// the original was deleted while it was being posted
 	if (!(await source.messages.fetch(messageId).catch(() => null))) {
 		await sent.delete().catch(() => null);

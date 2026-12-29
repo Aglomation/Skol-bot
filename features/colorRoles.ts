@@ -1,8 +1,9 @@
-import type { Guild, GuildMember, Role } from "discord.js";
-import { ButtonBuilder, ButtonStyle, EmbedBuilder } from "discord.js";
+import type { Client, Guild, GuildMember, Role } from "discord.js";
+import { ButtonBuilder, ButtonStyle, ContainerBuilder, MessageFlags, SectionBuilder, TextDisplayBuilder } from "discord.js";
 import { Chunk } from "../utils/arrays.js";
-import { ButtonRows, Row } from "../utils/components.js";
-import { HexColor } from "../utils/format.js";
+import { InOrder } from "../utils/async.js";
+import { CirclePng } from "../utils/circlePng.js";
+import { Row } from "../utils/components.js";
 import { ChangeRoles } from "../utils/memberUtils.js";
 
 type ColorOption = {
@@ -16,7 +17,8 @@ type ColorRoles = { separator: Role; options: ColorOption[] };
 export const COLOR_BUTTON_ID = "color";
 export const NO_COLOR = "none";
 
-const MAX_EMBEDS_PER_MESSAGE = 10;
+// discord allows 40 parts in a message, a color is 3 of them
+const COLORS_PER_MESSAGE = 12;
 
 // the color roles are named like "{Röd}" and sit between "--- Colors ---" and the next "--- ... ---" in the role list
 const COLOR_HEADER = /^-{3,}\s*(colou?rs?|färg(er)?)\s*-{3,}$/i;
@@ -25,8 +27,6 @@ const LABEL = /\{(.+?)\}/;
 
 // pure white is shown as a different color by discord
 export const EmbedColor = (hex: number) => (hex === 0xffffff ? 0xfffffe : hex);
-
-const HexText = (hex: number) => (hex === 0 ? "Ingen färg" : HexColor(hex));
 
 export function GetColorRoles(guild: Guild): ColorRoles {
 	const roles = [...guild.roles.cache.values()].sort((a, b) => b.position - a.position);
@@ -64,11 +64,34 @@ export async function SetColor(member: GuildMember, colors: ColorRoles, choice: 
 const ColorButton = (key: string, label: string, style = ButtonStyle.Secondary) =>
 	new ButtonBuilder().setCustomId(`${COLOR_BUTTON_ID}:${key}`).setLabel(label).setStyle(style);
 
-export function BuildColorMessages(options: ColorOption[]) {
-	const messages = Chunk(options, MAX_EMBEDS_PER_MESSAGE).map((group) => ({
-		embeds: group.map(({ hex, label }) => new EmbedBuilder().setColor(EmbedColor(hex)).setDescription(`**${label}** \`${HexText(hex)}\``)),
-		components: ButtonRows(group.map(({ roleId, label }) => ColorButton(roleId, label))),
+const LoadInOrder = InOrder();
+
+// the bot's own emojis, made the first time a color is shown
+const LoadDots = ({ application }: Client<true>, options: ColorOption[]): Promise<string[]> =>
+	LoadInOrder("dots", async () => {
+		const saved = await application.emojis.fetch();
+		const dots: string[] = [];
+		for (const { hex } of options) {
+			const name = `color_${hex.toString(16).padStart(6, "0")}`;
+			const dot = saved.find((emoji) => emoji.name === name) ?? (await application.emojis.create({ attachment: CirclePng(hex), name }));
+			saved.set(dot.id, dot);
+			dots.push(dot.toString());
+		}
+		return dots;
+	});
+
+export async function BuildColorMessages(client: Client<true>, options: ColorOption[]) {
+	const dots = await LoadDots(client, options);
+	const lines = options.map(({ roleId, label }, index) =>
+		new SectionBuilder()
+			.addTextDisplayComponents(new TextDisplayBuilder().setContent(`${dots[index]} **${label}**`))
+			.setButtonAccessory(ColorButton(roleId, "Välj")),
+	);
+
+	const lists = Chunk(lines, COLORS_PER_MESSAGE).map((group) => new ContainerBuilder().addSectionComponents(group));
+	const removeRow = Row(ColorButton(NO_COLOR, "Ta bort färg", ButtonStyle.Danger));
+	return lists.map((list, index) => ({
+		flags: MessageFlags.IsComponentsV2 as const,
+		components: index === lists.length - 1 ? [list, removeRow] : [list],
 	}));
-	messages.at(-1)?.components.push(Row(ColorButton(NO_COLOR, "Ta bort färg", ButtonStyle.Danger)));
-	return messages;
 }

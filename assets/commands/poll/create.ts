@@ -1,5 +1,5 @@
 import type { GuildTextBasedChannel, ModalSubmitInteraction, SlashCommandSubcommandBuilder } from "discord.js";
-import { LabelBuilder, MessageFlags, ModalBuilder, PermissionFlagsBits, StringSelectMenuBuilder, TextInputStyle } from "discord.js";
+import { CheckboxGroupBuilder, LabelBuilder, MessageFlags, ModalBuilder, PermissionFlagsBits, StringSelectMenuBuilder, TextInputStyle } from "discord.js";
 import { BLOCKED_WORD_TEXT, FindBlockedWord } from "../../../features/automod.js";
 import type { Poll } from "../../../features/poll.js";
 import { BuildPollMessage, DEFAULT_DURATION_MS, MAX_DURATION_MS, MAX_OPTIONS, MAX_QUESTION_LENGTH, ParseOptions, SavePoll } from "../../../features/poll.js";
@@ -17,11 +17,9 @@ function PollModal(): ModalBuilder {
 	const choices = new StringSelectMenuBuilder()
 		.setCustomId("choices")
 		.addOptions(Array.from({ length: MAX_OPTIONS }, (_, i) => ({ label: String(i + 1), value: String(i + 1), default: i === 0 })));
-	const settings = new StringSelectMenuBuilder()
+	const settings = new CheckboxGroupBuilder()
 		.setCustomId("settings")
 		.setRequired(false)
-		.setMinValues(0)
-		.setMaxValues(2)
 		.addOptions(
 			{ label: "Anonymous", value: "anonymous", description: "Nobody sees who picked what. One final pick each" },
 			{ label: "Hide the results until it ends", value: "hide", description: "Only the number of voters shows until then" },
@@ -42,7 +40,7 @@ function PollModal(): ModalBuilder {
 				.setDescription(`Like 30m, 2h or 3d. Default ${FormatDuration(DEFAULT_DURATION_MS)}, max ${FormatDuration(MAX_DURATION_MS)}`)
 				.setTextInputComponent(TextInput("duration", TextInputStyle.Short, { maxLength: 20, placeholder: "1d" })),
 			new LabelBuilder().setLabel("Picks per person").setStringSelectMenuComponent(choices),
-			new LabelBuilder().setLabel("Settings").setStringSelectMenuComponent(settings),
+			new LabelBuilder().setLabel("Settings").setCheckboxGroupComponent(settings),
 		);
 }
 
@@ -55,7 +53,7 @@ function ReadPoll(submitted: ModalSubmitInteraction): Omit<Poll, "guildId" | "ch
 	const durationMs = typedDuration ? ParseDuration(typedDuration, { min: MINUTE_MS, max: MAX_DURATION_MS }) : DEFAULT_DURATION_MS;
 	if (durationMs === null) return `Use a duration between 1 minute and ${FormatDuration(MAX_DURATION_MS)}, like \`30m\`, \`2h\` or \`3d\`.`;
 
-	const settings = submitted.fields.getStringSelectValues("settings");
+	const settings = submitted.fields.getCheckboxGroup("settings");
 	const anonymous = settings.includes("anonymous");
 	const maxChoices = Number(submitted.fields.getStringSelectValues("choices")[0]);
 	return {

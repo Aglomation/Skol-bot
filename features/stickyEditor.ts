@@ -12,6 +12,7 @@ import { Row } from "../utils/components.js";
 import { COLORS, Fail } from "../utils/embeds.js";
 import { CouldNot } from "../utils/errorText.js";
 import { HexColor } from "../utils/format.js";
+import { MaxFileSizeMb } from "../utils/guilds.js";
 import { SendLog } from "../utils/logChannel.js";
 import { AskWithModal, TextInput } from "../utils/modals.js";
 import { Respond } from "../utils/respond.js";
@@ -21,7 +22,6 @@ import {
 	DEFAULT_FOOTER,
 	GetSticky,
 	IsDiscordLink,
-	MAX_IMAGE_MB,
 	MAX_STICKY_FOOTER,
 	MAX_STICKY_TEXT,
 	MAX_STICKY_TITLE,
@@ -85,7 +85,7 @@ function TextModal(sticky: Sticky | null): ModalBuilder {
 		);
 }
 
-function PictureLabels(slot: ImageSlot, current: StickyImage | null | undefined, where: string): LabelBuilder[] {
+function PictureLabels(slot: ImageSlot, current: StickyImage | null | undefined, where: string, maxMb: number): LabelBuilder[] {
 	const upload = new FileUploadBuilder().setCustomId(`${slot}File`).setMinValues(0).setMaxValues(1).setRequired(false);
 	return [
 		new LabelBuilder()
@@ -94,12 +94,12 @@ function PictureLabels(slot: ImageSlot, current: StickyImage | null | undefined,
 			.setTextInputComponent(TextInput(`${slot}Link`, TextInputStyle.Short, { maxLength: 2000, value: PictureText(current), placeholder: "https://..." })),
 		new LabelBuilder()
 			.setLabel(slot === "image" ? "Or upload the big image" : "Or upload the thumbnail")
-			.setDescription(`png, jpg, gif or webp, at most ${MAX_IMAGE_MB} MB. Replaces the link`)
+			.setDescription(`png, jpg, gif or webp, at most ${maxMb} MB. Replaces the link`)
 			.setFileUploadComponent(upload),
 	];
 }
 
-function LookModal(sticky: Sticky): ModalBuilder {
+function LookModal(sticky: Sticky, maxMb: number): ModalBuilder {
 	return new ModalBuilder()
 		.setTitle("Sticky look")
 		.addLabelComponents(
@@ -107,8 +107,8 @@ function LookModal(sticky: Sticky): ModalBuilder {
 				.setLabel("Color")
 				.setDescription("Like #FF73B3, or blue, pink, green... Empty is the default")
 				.setTextInputComponent(TextInput("color", TextInputStyle.Short, { maxLength: 20, value: sticky.color == null ? "" : HexColor(sticky.color), placeholder: HexColor(STICKY_COLOR) })),
-			...PictureLabels("image", sticky.image, "shown under the text"),
-			...PictureLabels("thumbnail", sticky.thumbnail, "small in the top right corner"),
+			...PictureLabels("image", sticky.image, "shown under the text", maxMb),
+			...PictureLabels("thumbnail", sticky.thumbnail, "small in the top right corner", maxMb),
 		);
 }
 
@@ -137,9 +137,9 @@ function ReadText(submitted: ModalSubmitInteraction): StickyChanges | Problem {
 	};
 }
 
-async function ReadPicture(submitted: ModalSubmitInteraction, slot: ImageSlot, current: StickyImage | null | undefined, channelId: string) {
+async function ReadPicture(submitted: ModalSubmitInteraction, slot: ImageSlot, current: StickyImage | null | undefined, channel: GuildTextBasedChannel) {
 	const upload = submitted.fields.getUploadedFiles(`${slot}File`)?.first();
-	if (upload) return SaveStickyImage(channelId, slot, upload.url, upload.name);
+	if (upload) return SaveStickyImage(channel, slot, upload.url, upload.name);
 
 	const link = submitted.fields.getTextInputValue(`${slot}Link`).trim();
 	if (!link) return null;
@@ -148,17 +148,17 @@ async function ReadPicture(submitted: ModalSubmitInteraction, slot: ImageSlot, c
 	const url = URL.canParse(link) ? new URL(link) : null;
 	if (!url?.protocol.startsWith("http")) return `The ${slot} link has to start with https://`;
 	// these stop working after about a day
-	if (IsDiscordLink(url)) return SaveStickyImage(channelId, slot, url.href, url.pathname.split("/").at(-1) || slot);
+	if (IsDiscordLink(url)) return SaveStickyImage(channel, slot, url.href, url.pathname.split("/").at(-1) || slot);
 	return { url: url.href };
 }
 
-async function ReadLook(submitted: ModalSubmitInteraction, sticky: Sticky, channelId: string): Promise<StickyChanges | Problem> {
+async function ReadLook(submitted: ModalSubmitInteraction, sticky: Sticky, channel: GuildTextBasedChannel): Promise<StickyChanges | Problem> {
 	const color = ParseColor(submitted.fields.getTextInputValue("color"));
 	if (color === undefined) return "Write the color like `#FF73B3` or a name like `blue`.";
 
-	const image = await ReadPicture(submitted, "image", sticky.image, channelId);
+	const image = await ReadPicture(submitted, "image", sticky.image, channel);
 	if (typeof image === "string") return image;
-	const thumbnail = await ReadPicture(submitted, "thumbnail", sticky.thumbnail, channelId);
+	const thumbnail = await ReadPicture(submitted, "thumbnail", sticky.thumbnail, channel);
 	if (typeof thumbnail === "string") return thumbnail;
 
 	return { color, image, thumbnail };
@@ -171,7 +171,7 @@ export async function EditSticky(interaction: ChatInputCommandInteraction | Butt
 		return;
 	}
 
-	const submitted = await AskWithModal(interaction, part === "look" && sticky ? LookModal(sticky) : TextModal(sticky));
+	const submitted = await AskWithModal(interaction, part === "look" && sticky ? LookModal(sticky, MaxFileSizeMb(channel.guild)) : TextModal(sticky));
 	if (!submitted) return;
 
 	const fromEditor = submitted.isFromMessage();
@@ -185,7 +185,7 @@ export async function EditSticky(interaction: ChatInputCommandInteraction | Butt
 	try {
 		// it may have been removed while the form was open
 		const current = await GetSticky(channel.id);
-		const changes = part === "text" ? ReadText(submitted) : current ? await ReadLook(submitted, current, channel.id) : "The sticky message was removed.";
+		const changes = part === "text" ? ReadText(submitted) : current ? await ReadLook(submitted, current, channel) : "The sticky message was removed.";
 		if (typeof changes === "string") {
 			await ShowProblem(changes);
 			return;

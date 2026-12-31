@@ -21,13 +21,13 @@ export const PRIVACY_LABELS: Record<number, string> = {
 export const LeavePreference = (profile: UserProfile | null): number => profile?.privacyOption || PRIVACY_PREFERENCE.DELETE_OPTIONAL;
 
 // errors aren't caught here, so nobody is told their data is gone when it isn't
-export async function DeleteMemberData(client: Client, guildId: string, userId: string): Promise<boolean> {
+export async function DeleteMemberData(client: Client<true>, guildId: string, userId: string): Promise<boolean> {
 	const keptHistory = await DeletePersonalData(userId, guildId);
 	await DeleteFeatureData(client, guildId, userId);
 	return keptHistory;
 }
 
-async function DeleteFeatureData(client: Client, guildId: string, userId: string): Promise<void> {
+async function DeleteFeatureData(client: Client<true>, guildId: string, userId: string): Promise<void> {
 	await RemoveUserFromLfg(client, guildId, userId);
 	await RemoveUserFromGiveaways(guildId, userId);
 	await Reminders.RemoveUser(guildId, userId);
@@ -38,7 +38,7 @@ async function DeleteFeatureData(client: Client, guildId: string, userId: string
 	await DeleteListener(guildId, userId);
 }
 
-export async function ApplyLeavePreference(client: Client, guildId: string, userId: string, profile: UserProfile | null): Promise<void> {
+export async function ApplyLeavePreference(client: Client<true>, guildId: string, userId: string, profile: UserProfile | null): Promise<void> {
 	switch (LeavePreference(profile)) {
 		case PRIVACY_PREFERENCE.DELETE_ALL:
 			await DeleteMemberData(client, guildId, userId);

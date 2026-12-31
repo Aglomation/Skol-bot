@@ -41,7 +41,7 @@ Don't make a new file for something one file uses. A `features/` file that only 
 
 **A repeating task**: a file in `assets/repeating/` with `data: { time, clockTime, immediate }`, only the ones it needs. `time` is milliseconds between runs, `clockTime` is a daily time like `"03:30"` and `immediate` also runs it when the bot starts. Something that runs in every server uses `ForEachGuild`. A failing task is logged and recorded, it never stops the bot (`/admin status` shows how each one went).
 
-**A server setting**: add it to `SETTINGS` in `assets/commands/config/settings.ts` and to the table in `db/schema.ts`.
+**A server setting**: add it to `SETTINGS` in `features/serverSettings.ts` and to the table in `db/schema.ts`.
 
 ## How the code is written
 

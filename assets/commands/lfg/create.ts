@@ -1,13 +1,16 @@
 import type { SlashCommandSubcommandBuilder } from "discord.js";
 import { BLOCKED_WORD_TEXT, FindBlockedWord } from "../../../features/automod.js";
+import { FindGameLogo } from "../../../features/gameLogos.js";
 import type { LfgSession } from "../../../features/lfg.js";
-import { AddSession, BuildEmbed, BuildRows, ParseWhen, REMIND_BEFORE_MS } from "../../../features/lfg.js";
+import { AddSession, BuildSessionMessage, ParseWhen, REMIND_BEFORE_MS } from "../../../features/lfg.js";
 import { DAY_MS, MINUTE_MS } from "../../../utils/duration.js";
 import { Fail } from "../../../utils/embeds.js";
 import { CheckVerified, PostProblem } from "../../../utils/permissions.js";
 import { Respond } from "../../../utils/respond.js";
 
 const MAX_AHEAD_MS = 60 * DAY_MS;
+// the name is shown in links and bold text, these could break out of them
+const FORMATTING = /[[\]<>*_~`|\\]/g;
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand
@@ -28,7 +31,9 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 		.addStringOption((option) => option.setName("note").setDescription("Anything people should know").setMaxLength(200));
 
 async function ReadSession(interaction: GuildCommandInteraction): Promise<LfgSession | Problem> {
-	const game = interaction.options.getString("game", true).trim();
+	const game = interaction.options.getString("game", true).replace(FORMATTING, "").trim();
+	if (!game) return "Write the name of the game.";
+
 	const note = interaction.options.getString("note");
 	if (await FindBlockedWord(interaction.guild.id, game, note)) return BLOCKED_WORD_TEXT;
 
@@ -45,6 +50,7 @@ async function ReadSession(interaction: GuildCommandInteraction): Promise<LfgSes
 		channelId: interaction.channelId,
 		hostId: interaction.user.id,
 		game,
+		logoUrl: FindGameLogo(game),
 		note,
 		startsAt,
 		maxPlayers: interaction.options.getInteger("players"),
@@ -69,10 +75,7 @@ export default async function command(interaction: GuildCommandInteraction) {
 		return;
 	}
 
-	await interaction.reply({
-		embeds: [BuildEmbed(session)],
-		components: BuildRows(session),
-	});
+	await interaction.reply(BuildSessionMessage(session));
 
 	session.id = (await interaction.fetchReply()).id;
 	await AddSession(session);

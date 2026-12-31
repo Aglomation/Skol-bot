@@ -1,10 +1,10 @@
 import type { Client, Guild, GuildMember, Role } from "discord.js";
-import { ButtonBuilder, ButtonStyle, ContainerBuilder, MessageFlags, SectionBuilder, TextDisplayBuilder } from "discord.js";
+import { ButtonBuilder, ButtonStyle, ContainerBuilder } from "discord.js";
 import { Chunk } from "../utils/arrays.js";
-import { InOrder } from "../utils/async.js";
-import { CirclePng } from "../utils/circlePng.js";
-import { PageButtons, Row } from "../utils/components.js";
+import { BotEmoji } from "../utils/botEmojis.js";
+import { LayoutMessage, PageButtons, Row, TextWithButton } from "../utils/components.js";
 import { ChangeRoles } from "../utils/memberUtils.js";
+import { DrawPng, PNG_SIZE } from "../utils/png.js";
 
 type ColorOption = {
 	roleId: string;
@@ -65,38 +65,23 @@ export async function SetColor(member: GuildMember, colors: ColorRoles, choice: 
 const ColorButton = (key: string, label: string, style = ButtonStyle.Secondary) =>
 	new ButtonBuilder().setCustomId(`${COLOR_BUTTON_ID}:${key}`).setLabel(label).setStyle(style);
 
-const LoadInOrder = InOrder();
+const DotOpacity = (x: number, y: number): number => {
+	const center = (PNG_SIZE - 1) / 2;
+	return center - Math.hypot(x - center, y - center);
+};
 
-// the bot's own emojis, made the first time a color is shown
-const LoadDots = ({ application }: Client<true>, options: ColorOption[]): Promise<string[]> =>
-	LoadInOrder("dots", async () => {
-		const saved = await application.emojis.fetch();
-		const dots: string[] = [];
-		for (const { hex } of options) {
-			const name = `color_${hex.toString(16).padStart(6, "0")}`;
-			const dot = saved.find((emoji) => emoji.name === name) ?? (await application.emojis.create({ attachment: CirclePng(hex), name }));
-			saved.set(dot.id, dot);
-			dots.push(dot.toString());
-		}
-		return dots;
-	});
+const ColorDot = (client: Client<true>, hex: number): Promise<string> =>
+	BotEmoji(client, `color_${hex.toString(16).padStart(6, "0")}`, () => DrawPng(hex, DotOpacity));
 
 export async function BuildColorPage(guild: Guild, page: number) {
 	const pages = Chunk(GetColorRoles(guild).options, COLORS_PER_PAGE);
-	const options = pages[page - 1];
-	const dots = await LoadDots(guild.client, options);
-	const lines = options.map(({ roleId, label }, index) =>
-		new SectionBuilder()
-			.addTextDisplayComponents(new TextDisplayBuilder().setContent(`${dots[index]} **${label}**`))
-			.setButtonAccessory(ColorButton(roleId, "Välj")),
+	const lines = await Promise.all(
+		pages[page - 1].map(async ({ roleId, label, hex }) => TextWithButton(`${await ColorDot(guild.client, hex)} **${label}**`, ColorButton(roleId, "Välj"))),
 	);
 
-	return {
-		flags: MessageFlags.IsComponentsV2 as const,
-		components: [
-			new ContainerBuilder().addSectionComponents(lines),
-			PageButtons(COLOR_PAGE_BUTTON_ID, page, pages.length),
-			Row(ColorButton(NO_COLOR, "Ta bort färg", ButtonStyle.Danger)),
-		],
-	};
+	return LayoutMessage(
+		new ContainerBuilder().addSectionComponents(lines),
+		PageButtons(COLOR_PAGE_BUTTON_ID, page, pages.length),
+		Row(ColorButton(NO_COLOR, "Ta bort färg", ButtonStyle.Danger)),
+	);
 }

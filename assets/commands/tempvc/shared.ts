@@ -1,6 +1,6 @@
 import type { AutocompleteInteraction, GuildMember, SlashCommandSubcommandBuilder, VoiceChannel } from "discord.js";
-import { MessageFlags, PermissionFlagsBits } from "discord.js";
-import { GetTempVoiceSettings, IsInTempCategory } from "../../../features/tempVoice.js";
+import { MessageFlags } from "discord.js";
+import { GetTempVoiceSettings, IsInTempCategory, ManagesTempChannel } from "../../../features/tempVoice.js";
 import type { Choice } from "../../../utils/choices.js";
 import { FindChoices, ToChoice } from "../../../utils/choices.js";
 import { Fail, Warn } from "../../../utils/embeds.js";
@@ -13,9 +13,6 @@ export const WithChannelOption = (subcommand: SlashCommandSubcommandBuilder): Sl
 			.setAutocomplete(true),
 	);
 
-/** Owners and operators have the permission in their own channel, moderators have it everywhere */
-const Manages = (member: GuildMember, channel: VoiceChannel): boolean => channel.permissionsFor(member).has(PermissionFlagsBits.MoveMembers);
-
 export async function StartTempCommand(interaction: GuildCommandInteraction): Promise<VoiceChannel | null> {
 	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
@@ -23,7 +20,7 @@ export async function StartTempCommand(interaction: GuildCommandInteraction): Pr
 	const settings = await GetTempVoiceSettings(guild.id);
 	const pickedId = interaction.options.getString("channel");
 	const channel = pickedId ? guild.channels.cache.get(pickedId) : member.voice.channel;
-	if (settings && channel && IsInTempCategory(channel, settings) && Manages(member, channel)) return channel;
+	if (settings && channel && IsInTempCategory(channel, settings) && ManagesTempChannel(member, channel)) return channel;
 
 	await interaction.editReply(pickedId ? Fail("That isn't a temporary channel you own.") : Warn("Join your temporary channel first, or pick one with `channel`."));
 	return null;
@@ -33,7 +30,7 @@ export async function ChannelChoices(typed: string, { guild, member }: Autocompl
 	const settings = await GetTempVoiceSettings(guild.id);
 	if (!settings) return [];
 
-	const channels = [...guild.channels.cache.values()].filter((channel) => IsInTempCategory(channel, settings) && Manages(member, channel));
+	const channels = [...guild.channels.cache.values()].filter((channel) => IsInTempCategory(channel, settings) && ManagesTempChannel(member, channel));
 	return FindChoices(channels, typed, ({ name }) => name, ({ name, id }) => ToChoice(name, id));
 }
 

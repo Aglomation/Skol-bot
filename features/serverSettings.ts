@@ -1,6 +1,6 @@
 import { ChannelType } from "discord.js";
-import { DEFAULT_THRESHOLD } from "../../../features/starboard.js";
-import type { ServerConfigKey } from "../../../utils/configManager.js";
+import { DEFAULT_THRESHOLD } from "./starboard.js";
+import type { ServerConfigKey } from "../utils/configManager.js";
 
 export type SettingKey = Exclude<ServerConfigKey, "id" | "isDevServer">;
 
@@ -20,6 +20,7 @@ export type Setting = {
 	fallback?: number | boolean;
 };
 
+export const MAX_NUMBER = 100;
 export const TEXT_CHANNELS: SettingChannelType[] = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
 
 export const SETTINGS: Setting[] = [
@@ -52,7 +53,14 @@ export function Mention(setting: Setting, value: string | number | boolean): str
 	return setting.type === "role" ? `<@&${value}>` : `<#${value}>`;
 }
 
-export function NotSet(setting: Setting): string {
+function NotSet(setting: Setting): string {
 	if (setting.fallback === undefined) return "Not set";
 	return `Not set (${typeof setting.fallback === "boolean" ? OnOff(setting.fallback) : setting.fallback})`;
+}
+
+export const ShowSetting = (setting: Setting, value: string | number | boolean | null | undefined): string => (value == null ? NotSet(setting) : Mention(setting, value));
+
+export function RoleProblem(role: { id: string; managed?: boolean }, guildId: string): Problem | null {
+	if (role.managed) return "That role belongs to a bot or integration, pick another one.";
+	return role.id === guildId ? "It can't be @everyone, pick another role." : null;
 }

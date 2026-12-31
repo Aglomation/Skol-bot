@@ -1,11 +1,11 @@
 import type { SlashCommandSubcommandBuilder } from "discord.js";
 import { EmbedBuilder, PermissionFlagsBits } from "discord.js";
+import type { Setting, SettingKey } from "../../../features/serverSettings.js";
+import { MAX_NUMBER, Mention, RoleProblem, SETTINGS, TEXT_CHANNELS } from "../../../features/serverSettings.js";
 import type { ServerSettings } from "../../../utils/configManager.js";
 import { UpdateServerConfig } from "../../../utils/configManager.js";
 import { COLORS, Fail, Warn } from "../../../utils/embeds.js";
 import { StartStaffCommand } from "../../../utils/subcommands.js";
-import type { Setting, SettingKey } from "./settings.js";
-import { Mention, SETTINGS, TEXT_CHANNELS } from "./settings.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) => {
 	subcommand
@@ -18,7 +18,7 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) => {
 			continue;
 		}
 		if (setting.type === "number") {
-			subcommand.addIntegerOption((option) => option.setName(setting.name).setDescription(setting.description).setMinValue(1).setMaxValue(100));
+			subcommand.addIntegerOption((option) => option.setName(setting.name).setDescription(setting.description).setMinValue(1).setMaxValue(MAX_NUMBER));
 			continue;
 		}
 		if (setting.type === "role") {
@@ -55,8 +55,9 @@ export default async function command(interaction: GuildCommandInteraction) {
 		if (value === null) continue;
 
 		const role = setting.type === "role" ? interaction.options.getRole(setting.name) : null;
-		if (role?.managed || role?.id === interaction.guild.id) {
-			await interaction.editReply(Warn(`**${setting.label}** can't be ${role.managed ? "a role that belongs to a bot or integration" : "@everyone"}, pick another role.`));
+		const problem = role && RoleProblem(role, interaction.guild.id);
+		if (problem) {
+			await interaction.editReply(Warn(`**${setting.label}:** ${problem}`));
 			return;
 		}
 		changes[setting.key] = value;

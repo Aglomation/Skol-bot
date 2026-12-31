@@ -48,7 +48,7 @@ export default {
 			const [handlerId] = interaction.customId.split(":");
 			if (COLLECTOR_BUTTONS.includes(handlerId)) return;
 			if (interaction.isButton()) await Run(interaction, `the button ${handlerId}`, client.buttons.get(handlerId));
-			else if (interaction.isStringSelectMenu()) await Run(interaction, `the select menu ${handlerId}`, client.selectMenus.get(handlerId));
+			else if (interaction.isAnySelectMenu()) await Run(interaction, `the select menu ${handlerId}`, client.selectMenus.get(handlerId));
 		}
 	},
 };

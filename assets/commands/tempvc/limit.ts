@@ -1,6 +1,6 @@
 import type { SlashCommandSubcommandBuilder } from "discord.js";
+import { LimitChannel, MAX_VOICE_USERS } from "../../../features/tempVoice.js";
 import { OkUnless } from "../../../utils/embeds.js";
-import { Attempt } from "../../../utils/errorText.js";
 import { StartTempCommand, WithChannelOption } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -13,7 +13,7 @@ export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 					.setName("users")
 					.setDescription("The user limit, 0 is unlimited")
 					.setMinValue(0)
-					.setMaxValue(99)
+					.setMaxValue(MAX_VOICE_USERS)
 					.setRequired(true),
 			),
 	);
@@ -23,6 +23,6 @@ export default async function command(interaction: GuildCommandInteraction) {
 	if (!channel) return;
 
 	const users = interaction.options.getInteger("users", true);
-	const problem = await Attempt("change the limit", channel.setUserLimit(users));
+	const problem = await LimitChannel(channel, users);
 	await interaction.editReply(OkUnless(problem, `Limit set to **${users === 0 ? "unlimited" : users}** in <#${channel.id}>.`));
 }

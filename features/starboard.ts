@@ -5,17 +5,13 @@ import {
 	ContainerBuilder,
 	escapeMarkdown,
 	MediaGalleryBuilder,
-	MessageFlags,
 	MessageReferenceType,
 	RESTJSONErrorCodes,
-	SectionBuilder,
 	StickerFormatType,
-	TextDisplayBuilder,
-	ThumbnailBuilder,
 } from "discord.js";
 import { Succeeded, Wait } from "../utils/async.js";
 import { IsSpoiler } from "../utils/attachments.js";
-import { Row } from "../utils/components.js";
+import { LayoutMessage, Row, Text, TextWithPicture } from "../utils/components.js";
 import { GetFullServerConfig } from "../utils/configManager.js";
 import { IsDiscordError, SafeError } from "../utils/errorText.js";
 import { Cut, DiscordTime, JoinInChunks, MessageLink, Plural } from "../utils/format.js";
@@ -32,8 +28,6 @@ const MAX_TEXT_LENGTH = 2200;
 const MAX_FILES_LENGTH = 1000;
 const COLOR_AT_THRESHOLD = [0xff, 0xf3, 0xc4];
 const COLOR_AT_4X_THRESHOLD = [0xff, 0xac, 0x33];
-// discord.js has no setting for the size yet
-const SMALL_THUMBNAIL = { size: 4 };
 const REACTION_BURST_WAIT_MS = 1500;
 
 type StarEntry = {
@@ -102,8 +96,6 @@ function FileLink(file: Attachment): string {
 // cutting a text can take the end of a spoiler with it, which would show it
 const ClosedSpoilers = (text: string) => ((text.match(/\|\|/g)?.length ?? 0) % 2 === 0 ? text : `${text}||`);
 
-const Text = (content: string) => new TextDisplayBuilder().setContent(content);
-
 async function ReplyLine(message: Message): Promise<string | null> {
 	const replied = await message.fetchReference().catch(() => null);
 	if (!replied) return null;
@@ -118,15 +110,13 @@ async function BuildPost(message: Message, points: number, threshold: number, ex
 	const text = forwarded ? message.messageSnapshots.first()?.content : message.content;
 	const author = message.member ?? message.author;
 
-	const section = new SectionBuilder()
-		.addTextDisplayComponents(Text(`**${escapeMarkdown(author.displayName)}**`))
-		.setThumbnailAccessory(new ThumbnailBuilder({ media: { url: author.displayAvatarURL() }, ...SMALL_THUMBNAIL }));
-	if (text) section.addTextDisplayComponents(Text(ClosedSpoilers(Cut(text, MAX_TEXT_LENGTH))));
+	const texts = [`**${escapeMarkdown(author.displayName)}**`];
+	if (text) texts.push(ClosedSpoilers(Cut(text, MAX_TEXT_LENGTH)));
 
 	const container = new ContainerBuilder().setAccentColor(StarColor(points, threshold));
 	const reply = message.reference?.messageId && !forwarded ? await ReplyLine(message) : null;
 	if (reply) container.addTextDisplayComponents(Text(reply));
-	container.addSectionComponents(section);
+	container.addSectionComponents(TextWithPicture(author.displayAvatarURL(), ...texts));
 
 	const pictures = FindPictures(message);
 	if (pictures.length > 0) {
@@ -139,10 +129,7 @@ async function BuildPost(message: Message, points: number, threshold: number, ex
 
 	const stats = [`${StarEmoji(points, threshold)} **__${points}__**`, extras, `<#${message.channelId}>`, DiscordTime(message.createdTimestamp, "R")];
 	const jump = new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel("Jump to message").setURL(message.url);
-	return {
-		flags: MessageFlags.IsComponentsV2 as const,
-		components: [Text(stats.filter(Boolean).join(" · ")), container, Row(jump)],
-	};
+	return LayoutMessage(Text(stats.filter(Boolean).join(" · ")), container, Row(jump));
 }
 
 async function DeletePost(client: Client, entry: StarEntry): Promise<boolean> {
@@ -214,8 +201,7 @@ export async function UpdateStarboard(client: Client, guildId: string, channelId
 	const post = await BuildPost(message, counted.points, threshold, counted.extras);
 	if (entry?.postId) {
 		try {
-			// older posts are embeds, discord refuses the new kind unless those are emptied
-			await board.messages.edit(entry.postId, { ...post, content: null, embeds: [], attachments: [] });
+			await board.messages.edit(entry.postId, { ...post, attachments: [] });
 		} catch (error) {
 			if (!IsDiscordError(error, RESTJSONErrorCodes.UnknownMessage)) throw error;
 			entry.postId = null;

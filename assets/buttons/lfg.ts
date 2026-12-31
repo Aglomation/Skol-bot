@@ -1,6 +1,6 @@
 import { MessageFlags } from "discord.js";
 import type { LfgSession, Signup } from "../../features/lfg.js";
-import { ApplySignup, BuildEmbed, BuildRows, CancelSession, GetSession, IsActive, LFG_BUTTON_ID, SaveSessions, StartSession } from "../../features/lfg.js";
+import { ApplySignup, BuildSessionMessage, CancelSession, GetSession, IsActive, LFG_BUTTON_ID, SaveSessions, StartSession } from "../../features/lfg.js";
 import { Fail, Info, Notice } from "../../utils/embeds.js";
 import { IsStaff } from "../../utils/permissions.js";
 import { Respond } from "../../utils/respond.js";
@@ -13,7 +13,7 @@ async function StartNow(interaction: GuildButtonInteraction, session: LfgSession
 async function CallOff(interaction: GuildButtonInteraction, session: LfgSession): Promise<void> {
 	// started before the update so a second click finds it cancelled, awaited after it so discord gets its answer in time
 	const cancelling = CancelSession(interaction.client, session, interaction.user.id);
-	await interaction.update({ embeds: [BuildEmbed({ ...session, status: "cancelled" })], components: [] });
+	await interaction.update(BuildSessionMessage({ ...session, status: "cancelled" }));
 	await cancelling;
 }
 
@@ -31,7 +31,7 @@ async function TellPromoted({ channel }: GuildButtonInteraction, session: LfgSes
 async function SignUp(interaction: GuildButtonInteraction, session: LfgSession, signup: Signup): Promise<void> {
 	const { outcome, promoted } = ApplySignup(session, interaction.user.id, signup);
 	await SaveSessions();
-	await interaction.update({ embeds: [BuildEmbed(session)], components: BuildRows(session) });
+	await interaction.update(BuildSessionMessage(session));
 
 	if (outcome === "waitlist") await interaction.followUp({ ...Info("It's full, you're on the **waitlist**."), flags: MessageFlags.Ephemeral });
 	if (promoted) await TellPromoted(interaction, session, promoted);

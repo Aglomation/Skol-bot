@@ -1,13 +1,18 @@
-import type { CategoryChannel, Client, Guild, GuildBasedChannel, GuildMember, OverwriteData, Role, VoiceChannel, VoiceState } from "discord.js";
-import { ChannelType, EmbedBuilder, OverwriteType, PermissionFlagsBits, PermissionsBitField } from "discord.js";
+import type { AnySelectMenuInteraction, CategoryChannel, Client, Guild, GuildBasedChannel, GuildMember, Message, OverwriteData, Role, VoiceChannel, VoiceState } from "discord.js";
+import { ButtonBuilder, ButtonStyle, ChannelType, ContainerBuilder, OverwriteType, PermissionFlagsBits, PermissionsBitField, UserSelectMenuBuilder } from "discord.js";
+import { LayoutMessage, Row, Text } from "../utils/components.js";
 import { GetServerConfig } from "../utils/configManager.js";
-import { COLORS, Notice } from "../utils/embeds.js";
-import { SafeError } from "../utils/errorText.js";
+import { COLORS, Fail, Notice } from "../utils/embeds.js";
+import { Attempt, SafeError } from "../utils/errorText.js";
 import { CreateJsonStore } from "../utils/jsonStore.js";
 import { RateLimit } from "../utils/rateLimit.js";
+import { Respond } from "../utils/respond.js";
 import { RenameChannel } from "../utils/renameLimit.js";
+import { BLOCKED_WORD_TEXT, FindBlockedWord } from "./automod.js";
 
 const BITRATE = 96000;
+export const VOICE_PANEL_ID = "tempvc";
+export const MAX_VOICE_USERS = 99;
 
 const ownerStore = CreateJsonStore<Record<string, string>>("./cache/tempvcOwners.json", () => ({}));
 
@@ -43,7 +48,10 @@ const IsTempChannel = (channel: GuildBasedChannel, settings: TempVoiceSettings):
 export const IsOwnerOrOperator = (channel: VoiceChannel, userId: string): boolean =>
 	!!channel.permissionOverwrites.cache.get(userId)?.allow.has(PermissionFlagsBits.MoveMembers);
 
-export async function GetViewerRole(guild: Guild): Promise<Role> {
+/** Owners and operators have the permission in their own channel, moderators have it everywhere */
+export const ManagesTempChannel = (member: GuildMember, channel: VoiceChannel): boolean => channel.permissionsFor(member).has(PermissionFlagsBits.MoveMembers);
+
+async function GetViewerRole(guild: Guild): Promise<Role> {
 	const verifiedRoleId = await GetServerConfig(guild.id, "verifiedRoleId");
 	return guild.roles.cache.get(verifiedRoleId ?? "") ?? guild.roles.everyone;
 }
@@ -66,6 +74,74 @@ async function HandOver(channel: VoiceChannel, owner: GuildMember): Promise<void
 
 	await ChangeTempOwner(channel, owner.id, next.id);
 	if (channel.name === DefaultName(owner)) await RenameChannel(channel, DefaultName(next));
+}
+
+export const IsLocked = (channel: VoiceChannel): boolean =>
+	!!channel.permissionOverwrites.cache.get(channel.guild.roles.everyone.id)?.deny.has(PermissionFlagsBits.Connect);
+
+// null and not true, that would also let in people whose role can't connect
+export const LockChannel = (channel: VoiceChannel, locked: boolean): Promise<Problem | null> =>
+	Attempt("change the whitelist", channel.permissionOverwrites.edit(channel.guild.roles.everyone, { Connect: locked ? false : null }));
+
+async function ChangeVisibility(channel: VoiceChannel, everyone: boolean): Promise<void> {
+	if (!everyone) {
+		const canJoin = channel.permissionOverwrites.cache.filter(({ type, allow }) => type === OverwriteType.Member && allow.has(PermissionFlagsBits.Connect));
+		for (const { id } of canJoin.values()) await channel.permissionOverwrites.edit(id, { ViewChannel: true });
+	}
+	await channel.permissionOverwrites.edit(await GetViewerRole(channel.guild), { ViewChannel: everyone });
+}
+
+export const ShowChannel = (channel: VoiceChannel, everyone: boolean): Promise<Problem | null> => Attempt("change the visibility", ChangeVisibility(channel, everyone));
+
+export const LimitChannel = (channel: VoiceChannel, users: number): Promise<Problem | null> => Attempt("change the limit", channel.setUserLimit(users));
+
+export const InviteToChannel = (channel: VoiceChannel, userId: string): Promise<Problem | null> =>
+	Attempt("invite them", channel.permissionOverwrites.edit(userId, { ViewChannel: true, Connect: true, Speak: true }));
+
+export const RenameTempChannel = async (channel: VoiceChannel, name: string): Promise<Problem | null> =>
+	(await FindBlockedWord(channel.guild.id, name)) ? BLOCKED_WORD_TEXT : RenameChannel(channel, name);
+
+type PanelState = { locked: boolean; visible: boolean };
+
+async function ReadPanelState(channel: VoiceChannel): Promise<PanelState> {
+	const viewers = await GetViewerRole(channel.guild);
+	return { locked: IsLocked(channel), visible: viewers.permissionsIn(channel).has(PermissionFlagsBits.ViewChannel) };
+}
+
+function BuildVoicePanel(ownerId: string, { locked, visible }: PanelState) {
+	const Button = (action: string, emoji: string, label: string) =>
+		new ButtonBuilder().setCustomId(`${VOICE_PANEL_ID}:${action}`).setEmoji(emoji).setLabel(label).setStyle(ButtonStyle.Secondary);
+
+	const box = new ContainerBuilder()
+		.setAccentColor(COLORS.info)
+		.addTextDisplayComponents(Text(`### 🔊 Your voice channel\n<@${ownerId}>, you can change it here.`))
+		.addActionRowComponents(
+			Row(
+				Button("name", "✏️", "Name"),
+				Button("limit", "👥", "Limit"),
+				locked ? Button("unlock", "🔓", "Unlock") : Button("lock", "🔒", "Lock"),
+				visible ? Button("hide", "🙈", "Hide") : Button("show", "👁️", "Show"),
+			),
+		)
+		.addActionRowComponents(
+			Row(new UserSelectMenuBuilder().setCustomId(VOICE_PANEL_ID).setPlaceholder("Invite someone")),
+		);
+	return LayoutMessage(box);
+}
+
+/** Told what changed, discord hasn't always sent the new permissions back yet */
+export async function RefreshVoicePanel(message: Message<true>, channel: VoiceChannel, changed: Partial<PanelState>): Promise<void> {
+	const ownerId = await GetTempOwner(channel.id);
+	if (ownerId) await message.edit(BuildVoicePanel(ownerId, { ...(await ReadPanelState(channel)), ...changed })).catch(() => null);
+}
+
+/** The temporary channel the panel is in, or null after telling them that they can't change it */
+export async function GetPanelChannel(interaction: GuildButtonInteraction | AnySelectMenuInteraction<"cached">): Promise<VoiceChannel | null> {
+	const channel = interaction.channel as VoiceChannel;
+	if (ManagesTempChannel(interaction.member, channel)) return channel;
+
+	await Respond(interaction, Fail("Only the owner and operators of this channel can do that."));
+	return null;
 }
 
 type Grant = { id: string; type: OverwriteType; allow: bigint[] };
@@ -120,11 +196,7 @@ async function CreateTempChannel(state: VoiceState, member: GuildMember, categor
 		return;
 	}
 
-	const embed = new EmbedBuilder()
-		.setColor(COLORS.info)
-		.setTitle("Your voice channel")
-		.setDescription("`/tempvc name` · `/tempvc limit` · `/tempvc visibility` · `/tempvc invite`\n-# Whitelist is off by default.");
-	await channel.send({ content: `<@${member.id}>`, embeds: [embed], allowedMentions: { users: [member.id] } }).catch(() => null);
+	await channel.send({ ...BuildVoicePanel(member.id, { locked: false, visible: true }), allowedMentions: { users: [member.id] } }).catch(() => null);
 }
 
 export async function UpdateTempChannels(before: VoiceState, after: VoiceState): Promise<void> {

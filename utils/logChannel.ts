@@ -1,12 +1,14 @@
 import type { AttachmentBuilder, BaseMessageOptions, Client, Interaction, Message } from "discord.js";
 import { Sum } from "./arrays.js";
 import { Succeeded } from "./async.js";
+import { LayoutTexts } from "./components.js";
 import { GetServerConfig } from "./configManager.js";
 import { SafeError } from "./errorText.js";
 import { Cut, Plural } from "./format.js";
 
 const QUOTE_LENGTH = 500;
 const MAX_MESSAGE_LENGTH = 2000;
+const CUSTOM_EMOJI = /<a?:\w+:\d+>/g;
 
 /** A forward has its text in the snapshots, not in content */
 export const MessageTexts = (message: Message): string[] =>
@@ -15,6 +17,7 @@ export const MessageTexts = (message: Message): string[] =>
 		...message.messageSnapshots.map((snapshot) => snapshot.content),
 		...(message.poll ? [message.poll.question.text, ...message.poll.answers.map((answer) => answer.text)] : []),
 		...(message.author.bot ? message.embeds.flatMap(({ author, title, description, fields }) => [author?.name, title, description, ...fields.map(({ name }) => name)]) : []),
+		...LayoutTexts(message.components).map((text) => text.replace(CUSTOM_EMOJI, "")),
 	].filter((text) => !!text) as string[];
 
 export function QuoteMessage(message: Message): string {

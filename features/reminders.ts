@@ -4,7 +4,7 @@ import { Succeeded } from "../utils/async.js";
 import { FetchMessageChannel } from "../utils/channels.js";
 import { MINUTE_MS, RoughDuration } from "../utils/duration.js";
 import { COLORS } from "../utils/embeds.js";
-import { DiscordTime } from "../utils/format.js";
+import { Cut, DiscordTime } from "../utils/format.js";
 import { SendDirectMessage } from "../utils/modDm.js";
 import { SendPermission } from "../utils/permissions.js";
 import { BLOCKED_WORD_TEXT, FindBlockedWord } from "./automod.js";
@@ -18,7 +18,13 @@ type Reminder = PersonalItem & { channelId: string; failedTries?: number };
 const MAX_SEND_TRIES = 3;
 const RETRY_AFTER_MS = 5 * MINUTE_MS;
 
-export const Reminders = CreatePersonalList<Reminder>("reminders", (reminder) => `in ${RoughDuration(reminder.dueAt - Date.now())} · ${reminder.text}`);
+export const Reminders = CreatePersonalList<Reminder>("reminders", (reminder) => `in ${RoughDuration(reminder.dueAt - Date.now())} · ${reminder.text}`, {
+	title: "⏰ Your reminders",
+	color: REMINDER_COLOR,
+	empty: "You have no reminders. Set one with `/remind me`.",
+	buttonLabel: "Remove",
+	describe: ({ text, dueAt }) => `**${Cut(text, 120)}**\n-# ${DiscordTime(dueAt)} · ${DiscordTime(dueAt, "R")}`,
+});
 
 export async function AddReminder(reminder: Omit<Reminder, "id" | "createdAt">): Promise<Reminder | Problem> {
 	// with DMs closed the text is posted in the channel

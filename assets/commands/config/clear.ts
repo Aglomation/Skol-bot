@@ -1,11 +1,11 @@
 import type { SlashCommandSubcommandBuilder } from "discord.js";
 import { PermissionFlagsBits } from "discord.js";
+import type { Setting } from "../../../features/serverSettings.js";
+import { SETTINGS } from "../../../features/serverSettings.js";
 import type { ServerSettings } from "../../../utils/configManager.js";
 import { GetFullServerConfig, UpdateServerConfig } from "../../../utils/configManager.js";
 import { Fail, Ok, Warn } from "../../../utils/embeds.js";
 import { StartStaffCommand } from "../../../utils/subcommands.js";
-import type { Setting } from "./settings.js";
-import { SETTINGS } from "./settings.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand

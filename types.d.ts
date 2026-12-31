@@ -1,4 +1,5 @@
 import type {
+	AnySelectMenuInteraction,
 	AutocompleteInteraction,
 	ButtonInteraction,
 	ChatInputCommandInteraction,
@@ -39,7 +40,7 @@ declare global {
 	}
 	interface SelectMenu {
 		data: { customId: string };
-		execute(interaction: StringSelectMenuInteraction): Promise<void>;
+		execute(interaction: AnySelectMenuInteraction): Promise<void>;
 	}
 	type GuildCommandInteraction = ChatInputCommandInteraction<"cached">;
 	type GuildButtonInteraction = ButtonInteraction<"cached">;

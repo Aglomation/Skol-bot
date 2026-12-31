@@ -1,10 +1,10 @@
 import type { ActionRowBuilder, Client, GuildTextBasedChannel } from "discord.js";
-import { ButtonBuilder, ButtonStyle, EmbedBuilder, RESTJSONErrorCodes } from "discord.js";
+import { ButtonBuilder, ButtonStyle, ContainerBuilder, EmbedBuilder, escapeMaskedLink, RESTJSONErrorCodes, SeparatorBuilder } from "discord.js";
 import { Tally } from "../utils/arrays.js";
 import { FetchMessageChannel } from "../utils/channels.js";
 import type { Choice } from "../utils/choices.js";
 import { FindChoices, ToChoice } from "../utils/choices.js";
-import { Row } from "../utils/components.js";
+import { LayoutMessage, Row, Text, TextWithPicture } from "../utils/components.js";
 import { DAY_MS, HOUR_MS, MINUTE_MS, ParseDuration } from "../utils/duration.js";
 import { COLORS } from "../utils/embeds.js";
 import { IsDiscordError } from "../utils/errorText.js";
@@ -18,7 +18,7 @@ export const REMIND_BEFORE_MS = 10 * MINUTE_MS;
 const END_AFTER_MS = 3 * HOUR_MS;
 
 const KEEP_CLOSED_MS = 7 * DAY_MS;
-const MAX_FIELD_LENGTH = 1024;
+const MAX_LIST_LENGTH = 1000;
 
 const DEFAULT_GAMES = [
 	"Minecraft",
@@ -27,7 +27,7 @@ const DEFAULT_GAMES = [
 	"Counter-Strike 2",
 	"Fortnite",
 	"Rocket League",
-	"Overwatch 2",
+	"Overwatch",
 	"Apex Legends",
 	"Among Us",
 	"Mario Kart",
@@ -43,6 +43,7 @@ export type LfgSession = {
 	channelId: string;
 	hostId: string;
 	game: string;
+	logoUrl?: string | null;
 	note: string | null;
 	startsAt: number;
 	maxPlayers: number | null;
@@ -132,52 +133,44 @@ export function ApplySignup(session: LfgSession, userId: string, choice: Signup)
 	return { outcome, promoted };
 }
 
-const List = (ids: string[]): string => Cut(Mentions(ids, "\n"), MAX_FIELD_LENGTH) || "Nobody yet";
+const List = (title: string, count: string | number, ids: string[]): string => `**${title}** ${count}\n${Cut(Mentions(ids), MAX_LIST_LENGTH)}`;
 
-export function BuildEmbed(session: LfgSession): EmbedBuilder {
+export function BuildSessionMessage(session: LfgSession) {
 	const isFull = IsFull(session);
 	const colors: Record<LfgStatus, number> = { open: isFull ? COLORS.orange : COLORS.success, started: COLORS.info, ended: COLORS.grey, cancelled: COLORS.error };
-	const footers: Record<LfgStatus, string | null> = {
+	const states: Record<LfgStatus, string | null> = {
 		open: isFull ? "Full, press I'm in to join the waitlist" : null,
 		started: "Started, you can still join",
 		ended: "Over",
 		cancelled: "Cancelled",
 	};
 
-	const embed = new EmbedBuilder()
-		.setTitle(session.game)
-		.setColor(colors[session.status])
-		.setDescription(
-			[
-				`**When:** ${TimeAndLeft(session.startsAt, "F")}`,
-				`**Host:** <@${session.hostId}>`,
-				...(session.note ? ["", session.note] : []),
-			].join("\n"),
-		)
-		.addFields({ name: `Going (${SlotsText(session)})`, value: List(session.going), inline: true });
+	const title = `### ${session.game}`;
+	const facts = `${TimeAndLeft(session.startsAt, "F")}\nHosted by <@${session.hostId}>`;
+	const box = new ContainerBuilder().setAccentColor(colors[session.status]);
+	if (session.logoUrl) box.addSectionComponents(TextWithPicture(session.logoUrl, title, facts));
+	else box.addTextDisplayComponents(Text(title), Text(facts));
+	if (session.note) box.addTextDisplayComponents(Text(escapeMaskedLink(session.note)));
 
-	if (session.waitlist.length > 0) embed.addFields({ name: `Waitlist (${session.waitlist.length})`, value: List(session.waitlist), inline: true });
-	if (session.maybe.length > 0) embed.addFields({ name: `Maybe (${session.maybe.length})`, value: List(session.maybe), inline: true });
+	box.addSeparatorComponents(new SeparatorBuilder());
+	if (session.going.length > 0) box.addTextDisplayComponents(Text(List("Going", SlotsText(session), session.going)));
+	if (session.waitlist.length > 0) box.addTextDisplayComponents(Text(List("Waitlist", session.waitlist.length, session.waitlist)));
+	if (session.maybe.length > 0) box.addTextDisplayComponents(Text(List("Maybe", session.maybe.length, session.maybe)));
 
-	const footer = footers[session.status];
-	return embed.setFooter(footer ? { text: footer } : null);
+	const state = states[session.status];
+	if (state) box.addTextDisplayComponents(Text(`-# ${state}`));
+
+	return LayoutMessage(box, ...BuildRows(session));
 }
 
-export function BuildRows(session: LfgSession): ActionRowBuilder<ButtonBuilder>[] {
+function BuildRows(session: LfgSession): ActionRowBuilder<ButtonBuilder>[] {
 	if (!IsActive(session)) return [];
 
-	const row = Row(
-		new ButtonBuilder().setCustomId(`${LFG_BUTTON_ID}:join`).setLabel("I'm in").setStyle(ButtonStyle.Success),
-		new ButtonBuilder().setCustomId(`${LFG_BUTTON_ID}:maybe`).setLabel("Maybe").setStyle(ButtonStyle.Secondary),
-		new ButtonBuilder().setCustomId(`${LFG_BUTTON_ID}:leave`).setLabel("Out").setStyle(ButtonStyle.Secondary),
-	);
+	const Button = (action: string, label: string, style = ButtonStyle.Secondary) => new ButtonBuilder().setCustomId(`${LFG_BUTTON_ID}:${action}`).setLabel(label).setStyle(style);
+	const hostButtons = [Button("cancel", "Cancel", ButtonStyle.Danger)];
+	if (session.status === "open") hostButtons.unshift(Button("start", "Start now", ButtonStyle.Primary));
 
-	if (session.status === "open") {
-		row.addComponents(new ButtonBuilder().setCustomId(`${LFG_BUTTON_ID}:start`).setLabel("Start now").setStyle(ButtonStyle.Primary));
-	}
-
-	row.addComponents(new ButtonBuilder().setCustomId(`${LFG_BUTTON_ID}:cancel`).setLabel("Cancel").setStyle(ButtonStyle.Danger));
-	return [row];
+	return [Row(Button("join", "I'm in", ButtonStyle.Success), Button("maybe", "Maybe"), Button("leave", "Out")), Row(...hostButtons)];
 }
 
 // null if the channel is gone, undefined if discord couldn't be asked
@@ -208,7 +201,7 @@ async function RefreshMessage(client: Client, session: LfgSession): Promise<void
 	if (!channel) return;
 
 	try {
-		await channel.messages.edit(session.id, { embeds: [BuildEmbed(session)], components: BuildRows(session) });
+		await channel.messages.edit(session.id, BuildSessionMessage(session));
 	} catch (error) {
 		if (IsDiscordError(error, RESTJSONErrorCodes.UnknownMessage)) await CloseSession(session, "ended");
 		else console.error("Could not update the LFG message:", error);

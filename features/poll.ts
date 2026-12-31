@@ -1,16 +1,18 @@
 import { createHash } from "node:crypto";
-import type { ActionRowBuilder, APIEmbedField, Client } from "discord.js";
-import { ButtonBuilder, ButtonStyle, EmbedBuilder, RESTJSONErrorCodes } from "discord.js";
+import type { APIEmbedField, Client, EmbedAuthorOptions } from "discord.js";
+import { ButtonBuilder, ButtonStyle, ContainerBuilder, EmbedBuilder, escapeMarkdown, escapeMaskedLink, RESTJSONErrorCodes } from "discord.js";
 import { Sum } from "../utils/arrays.js";
+import { BotEmoji } from "../utils/botEmojis.js";
 import { FetchMessageChannel } from "../utils/channels.js";
 import { FindChoices, ToChoice } from "../utils/choices.js";
-import { ButtonRows } from "../utils/components.js";
+import { ButtonRows, LayoutMessage, Text, TextWithButton, TextWithPicture } from "../utils/components.js";
 import { DAY_MS } from "../utils/duration.js";
 import { COLORS } from "../utils/embeds.js";
 import { IsDiscordError, SafeError } from "../utils/errorText.js";
-import { Cut, Plural, SplitList } from "../utils/format.js";
+import { Cut, DiscordTime, Plural, SplitList } from "../utils/format.js";
 import { CreateJsonStore } from "../utils/jsonStore.js";
 import { FetchEmbedAuthor } from "../utils/memberUtils.js";
+import { DrawPng, PNG_SIZE } from "../utils/png.js";
 
 export const POLL_BUTTON_ID = "poll";
 export const MAX_OPTIONS = 25;
@@ -20,9 +22,12 @@ export const DEFAULT_DURATION_MS = DAY_MS;
 export const MAX_DURATION_MS = 30 * DAY_MS;
 
 const MIN_OPTIONS = 2;
-const BAR_LENGTH = 10;
-const MAX_OPTIONS_WITH_TEXT_BUTTONS = 5;
-const BUTTON_TEXT_LENGTH = 70;
+// more than this doesn't fit in the new kind of post, those polls are embeds with numbered buttons
+const MAX_OPTIONS_WITH_VOTE_BUTTON = 10;
+const BAR_LENGTH = 8;
+const BAR_RADIUS = 15;
+const BAR_EMPTY_COLOR = 0x4a4b53;
+const TEXT_BAR_LENGTH = 10;
 const GIVE_UP_EDITING_AFTER_MS = DAY_MS;
 
 export type Poll = {
@@ -90,9 +95,34 @@ function OptionsProblem(options: string[]): Problem | null {
 }
 
 // the owner's name is looked up and not saved, so /privacy deleteme can take it off the message
-export async function BuildPollMessage(client: Client, poll: Poll, ended = false) {
+export async function BuildPollMessage(client: Client<true>, poll: Poll, ended = false) {
+	const owner = poll.ownerId ? await FetchEmbedAuthor(client, poll.guildId, poll.ownerId) : null;
+	return poll.options.length <= MAX_OPTIONS_WITH_VOTE_BUTTON ? BuildLayoutPoll(client, poll, ended, owner) : BuildEmbedPoll(poll, ended, owner);
+}
+
+async function BuildLayoutPoll(client: Client<true>, poll: Poll, ended: boolean, owner: EmbedAuthorOptions | null) {
+	const box = new ContainerBuilder().setAccentColor(ended ? COLORS.neutral : COLORS.info);
+	const question = `### 📊 ${escapeMaskedLink(poll.question)}`;
+	if (owner?.iconURL) box.addSectionComponents(TextWithPicture(owner.iconURL, `-# ${escapeMarkdown(owner.name)}`, question));
+	else box.addTextDisplayComponents(Text(question));
+
+	const bar = await LoadBar(client);
+	const results = ShowsResults(poll, ended) ? Results(poll, ended) : null;
+	for (const [index, option] of poll.options.entries()) {
+		const result = results?.[index];
+		const name = `**${escapeMaskedLink(option)}**${result?.isWinner ? " 🏆" : ""}`;
+		const text = result ? `${name}\n${DrawBar(bar, result.share)} ${ResultText(result)}` : name;
+		if (ended) box.addTextDisplayComponents(Text(text));
+		else box.addSectionComponents(TextWithButton(text, VoteButton(index, "Vote")));
+	}
+
+	box.addTextDisplayComponents(Text(`-# ${FooterText(poll, ended)} ${DiscordTime(poll.endsAt, "R")}`));
+	return LayoutMessage(box);
+}
+
+function BuildEmbedPoll(poll: Poll, ended: boolean, owner: EmbedAuthorOptions | null) {
 	const embed = new EmbedBuilder()
-		.setAuthor(poll.ownerId ? await FetchEmbedAuthor(client, poll.guildId, poll.ownerId) : null)
+		.setAuthor(owner)
 		.setColor(ended ? COLORS.neutral : COLORS.info)
 		.setTitle(`📊 ${poll.question}`)
 		.setFooter({ text: FooterText(poll, ended) })
@@ -103,29 +133,60 @@ export async function BuildPollMessage(client: Client, poll: Poll, ended = false
 
 	return {
 		embeds: [embed],
-		components: ended ? [] : VoteButtonRows(poll.options),
+		components: ended ? [] : ButtonRows(poll.options.map((_, index) => VoteButton(index, String(index + 1)))),
 	};
 }
 
-function ResultFields(poll: Poll, ended: boolean): APIEmbedField[] {
+const VoteButton = (index: number, label: string): ButtonBuilder =>
+	new ButtonBuilder().setCustomId(`${POLL_BUTTON_ID}:${index}`).setStyle(ButtonStyle.Secondary).setLabel(label);
+
+type Result = { count: number; share: number; isWinner: boolean };
+
+function Results(poll: Poll, ended: boolean): Result[] {
 	const counts = CountVotes(poll);
 	const total = Sum(counts);
 	const winningCount = Math.max(...counts);
+	return counts.map((count) => ({ count, share: total > 0 ? count / total : 0, isWinner: ended && count > 0 && count === winningCount }));
+}
 
-	return poll.options.map((option, index) => {
-		const count = counts[index];
-		const isWinner = ended && count > 0 && count === winningCount;
-		return { name: `${index + 1}. ${option}${isWinner ? " 🏆" : ""}`, value: ResultBar(count, total) };
+const ResultText = ({ share, count }: Result): string => `**${Math.round(share * 100)}%** · ${Plural(count, "vote")}`;
+
+function ResultFields(poll: Poll, ended: boolean): APIEmbedField[] {
+	return Results(poll, ended).map((result, index) => {
+		const filled = Math.round(result.share * TEXT_BAR_LENGTH);
+		const bar = `\`${"█".repeat(filled)}${"░".repeat(TEXT_BAR_LENGTH - filled)}\``;
+		return { name: `${index + 1}. ${poll.options[index]}${result.isWinner ? " 🏆" : ""}`, value: `${bar} ${ResultText(result)}` };
 	});
 }
 
-function ResultBar(count: number, total: number): string {
-	const share = total > 0 ? count / total : 0;
-	const filled = Math.round(share * BAR_LENGTH);
-	return `\`${"█".repeat(filled)}${"░".repeat(BAR_LENGTH - filled)}\` **${Math.round(share * 100)}%** · ${Plural(count, "vote")}`;
+type BarPart = "left" | "middle" | "right";
+type Bar = Record<"filled" | "empty", Record<BarPart, string>>;
+
+function BarOpacity(part: BarPart, x: number, y: number): number {
+	const last = PNG_SIZE - 1;
+	const intoRoundEnd = part === "left" ? BAR_RADIUS - x : part === "right" ? x - (last - BAR_RADIUS) : 0;
+	return BAR_RADIUS + 0.5 - Math.hypot(Math.max(intoRoundEnd, 0), y - last / 2);
 }
 
-// discord puts the timestamp after it: "Ends • Today at 18:00"
+// a post has room for 4000 characters and every emoji counts with its whole name, so the names are short
+async function LoadBar(client: Client<true>): Promise<Bar> {
+	const Load = async (letter: string, color: number) => ({
+		left: await BotEmoji(client, `${letter}l`, () => DrawPng(color, (x, y) => BarOpacity("left", x, y))),
+		middle: await BotEmoji(client, `${letter}m`, () => DrawPng(color, (x, y) => BarOpacity("middle", x, y))),
+		right: await BotEmoji(client, `${letter}r`, () => DrawPng(color, (x, y) => BarOpacity("right", x, y))),
+	});
+	return { filled: await Load("b", COLORS.info), empty: await Load("e", BAR_EMPTY_COLOR) };
+}
+
+function DrawBar(bar: Bar, share: number): string {
+	const filled = Math.round(share * BAR_LENGTH);
+	return Array.from({ length: BAR_LENGTH }, (_, index) => {
+		const part = index === 0 ? "left" : index === BAR_LENGTH - 1 ? "right" : "middle";
+		return bar[index < filled ? "filled" : "empty"][part];
+	}).join("");
+}
+
+// the time comes after it: "Ends in 2 hours"
 function FooterText(poll: Poll, ended: boolean): string {
 	return [
 		ended ? Plural(Sum(CountVotes(poll)), "vote") : `${VoterCount(poll)} voted`,
@@ -136,17 +197,6 @@ function FooterText(poll: Poll, ended: boolean): string {
 	]
 		.filter(Boolean)
 		.join(" · ");
-}
-
-function VoteButtonRows(options: string[]): ActionRowBuilder<ButtonBuilder>[] {
-	const textFits = options.length <= MAX_OPTIONS_WITH_TEXT_BUTTONS;
-	const buttons = options.map((option, index) =>
-		new ButtonBuilder()
-			.setCustomId(`${POLL_BUTTON_ID}:${index}`)
-			.setStyle(ButtonStyle.Secondary)
-			.setLabel(textFits ? `${index + 1}. ${Cut(option, BUTTON_TEXT_LENGTH)}` : String(index + 1)),
-	);
-	return ButtonRows(buttons);
 }
 
 export async function SavePoll(messageId: string, poll: Poll): Promise<void> {
@@ -211,7 +261,7 @@ function NextPicks(current: number[], pressed: number, maxChoices: number): numb
 	return [...current, pressed].sort((a, b) => a - b);
 }
 
-export async function EndPoll(client: Client, messageId: string): Promise<void> {
+export async function EndPoll(client: Client<true>, messageId: string): Promise<void> {
 	const poll = await GetPoll(messageId);
 	if (!poll) return;
 
@@ -225,7 +275,7 @@ export async function EndPoll(client: Client, messageId: string): Promise<void> 
 	if (!failed || givenUp) await ForgetPoll(messageId);
 }
 
-async function UpdatePollMessage(client: Client, messageId: string, poll: Poll, ended: boolean): Promise<"shown" | "gone" | "failed"> {
+async function UpdatePollMessage(client: Client<true>, messageId: string, poll: Poll, ended: boolean): Promise<"shown" | "gone" | "failed"> {
 	try {
 		const channel = await FetchMessageChannel(client, poll.channelId);
 		if (!channel) return "gone";
@@ -238,7 +288,10 @@ async function UpdatePollMessage(client: Client, messageId: string, poll: Poll, 
 	}
 }
 
-export async function RunPollTick(client: Client): Promise<void> {
+export async function RunPollTick(client: Client<true>): Promise<void> {
+	// made before anyone votes, a vote has to be answered within 3 seconds
+	await LoadBar(client);
+
 	for (const [messageId, poll] of Object.entries(await pollsByMessageId.Get())) {
 		if (poll.endsAt <= Date.now()) await EndPoll(client, messageId);
 	}
@@ -261,7 +314,7 @@ export async function GetUserPolls(guildId: string, userId: string) {
 }
 
 // an anonymous vote stays in the tally, nothing says which one was theirs
-export async function RemoveUserPolls(client: Client, guildId: string, userId: string): Promise<void> {
+export async function RemoveUserPolls(client: Client<true>, guildId: string, userId: string): Promise<void> {
 	const voterHash = HashId(userId);
 	const theirs = (await GetPolls(guildId)).filter(([, poll]) => poll.ownerId === userId || HasVoted(poll, userId));
 	if (theirs.length === 0) return;

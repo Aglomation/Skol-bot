@@ -4,13 +4,13 @@ import { eq, sql } from "drizzle-orm";
 import { db } from "../../../db/client.js";
 import { userProfileTable } from "../../../db/schema.js";
 import { GetSessions, IsActive } from "../../../features/lfg.js";
+import { SETTINGS } from "../../../features/serverSettings.js";
 import { IsTicketChannel, IsTicketClosed } from "../../../features/tickets/ticket.js";
 import { GetFullServerConfig } from "../../../utils/configManager.js";
 import { COLORS } from "../../../utils/embeds.js";
 import { DiscordTime } from "../../../utils/format.js";
 import { StartStaffCommand } from "../../../utils/subcommands.js";
 import { GetTasks } from "../../../utils/taskStatus.js";
-import { SETTINGS } from "../config/settings.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
 	subcommand.setName("status").setDescription("Shows how the bot is doing");

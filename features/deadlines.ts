@@ -7,25 +7,32 @@ import { SendDirectMessage } from "../utils/modDm.js";
 import type { PersonalItem } from "./personalList.js";
 import { CreatePersonalList } from "./personalList.js";
 
-export const DEADLINE_COLOR = COLORS.orange;
+const DEADLINE_COLOR = COLORS.orange;
 const KEEP_PASSED_MS = DAY_MS;
 
 type Deadline = PersonalItem & { remindAt: number | null };
 
 const CHOICE_DATE = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Stockholm", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-export const Deadlines = CreatePersonalList<Deadline>("deadlines", (deadline) => `${CHOICE_DATE.format(deadline.dueAt)} · ${deadline.text}`);
+
+function DescribeDeadline({ dueAt, text }: Deadline): string {
+	const timeLeft = dueAt - Date.now();
+	const passed = timeLeft <= 0;
+	const icon = passed ? "⚠️" : timeLeft < DAY_MS ? "🔥" : "📌";
+	return `${icon} **${Cut(text, 80)}**\n-# ${DiscordTime(dueAt)} · ${passed ? "passed " : ""}${DiscordTime(dueAt, "R")}`;
+}
+
+export const Deadlines = CreatePersonalList<Deadline>("deadlines", (deadline) => `${CHOICE_DATE.format(deadline.dueAt)} · ${deadline.text}`, {
+	title: "Your deadlines",
+	color: DEADLINE_COLOR,
+	empty: "You have no deadlines. Add one with `/deadline add`.",
+	buttonLabel: "Done",
+	describe: DescribeDeadline,
+});
 
 const PickRemindTime = (dueAt: number): number | null => [dueAt - DAY_MS, dueAt - HOUR_MS].find((time) => time > Date.now()) ?? null;
 
 export const AddDeadline = (deadline: Pick<Deadline, "userId" | "guildId" | "text" | "dueAt">): Promise<Deadline | Problem> =>
 	Deadlines.Add({ ...deadline, remindAt: PickRemindTime(deadline.dueAt) }, "mark one as done with `/deadline done`");
-
-export function FormatDeadline(deadline: Deadline, now: number): string {
-	const passed = deadline.dueAt <= now;
-	const soon = !passed && deadline.dueAt - now < DAY_MS;
-	const icon = passed ? "⚠️" : soon ? "🔥" : "📌";
-	return `${icon} **${Cut(deadline.text, 80)}**\n-# ${DiscordTime(deadline.dueAt, "f")} · ${passed ? "passed " : ""}${DiscordTime(deadline.dueAt, "R")}`;
-}
 
 export async function RunDeadlineTick(client: Client): Promise<void> {
 	const now = Date.now();

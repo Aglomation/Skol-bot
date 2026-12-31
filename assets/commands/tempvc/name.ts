@@ -1,7 +1,6 @@
 import type { SlashCommandSubcommandBuilder } from "discord.js";
-import { BLOCKED_WORD_TEXT, FindBlockedWord } from "../../../features/automod.js";
+import { RenameTempChannel } from "../../../features/tempVoice.js";
 import { OkUnless } from "../../../utils/embeds.js";
-import { RenameChannel } from "../../../utils/renameLimit.js";
 import { StartTempCommand, WithChannelOption } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -24,6 +23,6 @@ export default async function command(interaction: GuildCommandInteraction) {
 	if (!channel) return;
 
 	const name = interaction.options.getString("name", true);
-	const problem = (await FindBlockedWord(channel.guild.id, name)) ? BLOCKED_WORD_TEXT : await RenameChannel(channel, name);
+	const problem = await RenameTempChannel(channel, name);
 	await interaction.editReply(OkUnless(problem, `Renamed to **${name}**.`));
 }

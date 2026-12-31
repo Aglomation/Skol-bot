@@ -1,7 +1,6 @@
 import type { SlashCommandSubcommandBuilder } from "discord.js";
-import { PermissionFlagsBits } from "discord.js";
+import { IsLocked, LockChannel } from "../../../features/tempVoice.js";
 import { Info, OkUnless } from "../../../utils/embeds.js";
-import { Attempt } from "../../../utils/errorText.js";
 import { StartTempCommand, WithChannelOption } from "./shared.js";
 
 export const builder = (subcommand: SlashCommandSubcommandBuilder) =>
@@ -27,17 +26,13 @@ export default async function command(interaction: GuildCommandInteraction) {
 	if (!channel) return;
 
 	const state = interaction.options.getString("state", true);
-	const everyone = interaction.guild.roles.everyone;
-
 	if (state === "state") {
-		const enabled = channel.permissionOverwrites.cache.get(everyone.id)?.deny.has(PermissionFlagsBits.Connect);
-		await interaction.editReply(Info(`Whitelist is **${enabled ? "on" : "off"}**.`));
+		await interaction.editReply(Info(`Whitelist is **${IsLocked(channel) ? "on" : "off"}**.`));
 		return;
 	}
 
 	const enabled = state === "enable";
-	// null and not true, that would also let in people whose role can't connect
-	const problem = await Attempt("change the whitelist", channel.permissionOverwrites.edit(everyone, { Connect: enabled ? false : null }));
+	const problem = await LockChannel(channel, enabled);
 	const note = enabled ? "\n-# Only operators and invited people can join, use `/tempvc invite`." : "";
 	await interaction.editReply(OkUnless(problem, `Whitelist **${enabled ? "on" : "off"}** in <#${channel.id}>.${note}`));
 }

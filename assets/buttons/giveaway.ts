@@ -19,7 +19,7 @@ const button: Button = {
 			return;
 		}
 
-		await interaction.update(BuildGiveawayMessage(giveaway));
+		await interaction.update(await BuildGiveawayMessage(interaction.client, giveaway));
 		const answer = result.state === "entered" ? Ok("You're in.\n-# Press it again to leave.") : Info("You left the giveaway.");
 		await interaction.followUp({ ...answer, flags: MessageFlags.Ephemeral });
 	},

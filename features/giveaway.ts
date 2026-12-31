@@ -1,20 +1,20 @@
 import { randomInt } from "node:crypto";
 import type { Client, Guild, GuildMember, GuildTextBasedChannel } from "discord.js";
-import { AttachmentBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, PermissionFlagsBits, RESTJSONErrorCodes } from "discord.js";
+import { AttachmentBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, EmbedBuilder, escapeMaskedLink, PermissionFlagsBits, RESTJSONErrorCodes } from "discord.js";
 import { Chunk } from "../utils/arrays.js";
 import { OneAtATime } from "../utils/async.js";
 import { FetchMessageChannel } from "../utils/channels.js";
 import { FindChoices, ToChoice } from "../utils/choices.js";
-import { Row } from "../utils/components.js";
+import { LayoutMessage, Row, Text, TextWithPicture } from "../utils/components.js";
 import { DAY_MS, HOUR_MS, RoughDuration } from "../utils/duration.js";
 import { COLORS, Info } from "../utils/embeds.js";
 import { IsDiscordError } from "../utils/errorText.js";
-import { Cut, DiscordTime, Mentions, MessageLink } from "../utils/format.js";
+import { Cut, DiscordTime, Mentions, MessageLink, Plural } from "../utils/format.js";
 import { CreateJsonStore } from "../utils/jsonStore.js";
 import { SendLog, SendRoutineLog } from "../utils/logChannel.js";
+import { FetchEmbedAuthor } from "../utils/memberUtils.js";
 import { MayUse } from "../utils/permissions.js";
 
-const GIVEAWAY_EMOJI = "🎉";
 export const GIVEAWAY_BUTTON_ID = "giveaway";
 
 const KEEP_ENDED_MS = 7 * DAY_MS; // so it can be rerolled
@@ -83,44 +83,32 @@ export async function GetGiveawayChoices(guildId: string, kind: "active" | "ende
 export const CanManageGiveaway = async (member: GuildMember, giveaway: Giveaway): Promise<boolean> =>
 	member.id === giveaway.ownerId || (await MayUse(member, PermissionFlagsBits.Administrator));
 
-export function BuildGiveawayMessage(giveaway: Giveaway) {
-	const lines = IsActive(giveaway)
-		? [
-				"Press the button to enter, press it again to leave.",
-				"",
-				`**Ends:** ${DiscordTime(giveaway.endsAt, "R")} (${DiscordTime(giveaway.endsAt)})`,
-				`**Hosted by:** <@${giveaway.ownerId}>`,
-				`**Winners:** ${giveaway.winnerCount}`,
-			]
-		: [
-				`**Ended:** ${DiscordTime(giveaway.endedAt ?? giveaway.endsAt, "R")}`,
-				`**Winners:** ${giveaway.winnerIds.length > 0 ? Mentions(giveaway.winnerIds) : "Nobody, no valid entries"}`,
-				`**Entries:** ${giveaway.entrants.length}`,
-				`**Hosted by:** <@${giveaway.ownerId}>`,
-			];
-	if (giveaway.roleId && IsActive(giveaway)) lines.push(`**Only for:** <@&${giveaway.roleId}>`);
+function DescribeGiveaway(giveaway: Giveaway): string {
+	const host = `Hosted by <@${giveaway.ownerId}>`;
+	if (!IsActive(giveaway)) {
+		const result = giveaway.winnerIds.length > 0 ? `**Won by** ${Mentions(giveaway.winnerIds)}` : "Nobody won, there were no valid entries";
+		return `${result}\n-# ${giveaway.entrants.length} entered · ${host} · Ended ${DiscordTime(giveaway.endedAt ?? giveaway.endsAt, "R")}`;
+	}
 
-	return {
-		content: IsActive(giveaway) ? "**Giveaway**" : "**Giveaway ended**",
-		embeds: [
-			new EmbedBuilder()
-				.setTitle(giveaway.prize)
-				.setDescription(lines.join("\n"))
-				.setColor(IsActive(giveaway) ? COLOR_ACTIVE : COLOR_ENDED),
-		],
-		components:
-			IsActive(giveaway)
-				? [
-						Row(
-							new ButtonBuilder()
-								.setCustomId(GIVEAWAY_BUTTON_ID)
-								.setEmoji(GIVEAWAY_EMOJI)
-								.setLabel(`Enter (${giveaway.entrants.length})`)
-								.setStyle(ButtonStyle.Primary),
-						),
-					]
-				: [],
-	};
+	const lines = [`Ends ${DiscordTime(giveaway.endsAt, "R")} · ${DiscordTime(giveaway.endsAt)}`, `${Plural(giveaway.winnerCount, "winner")} · ${host}`];
+	if (giveaway.roleId) lines.push(`Only for <@&${giveaway.roleId}>`);
+	return lines.join("\n");
+}
+
+export async function BuildGiveawayMessage(client: Client, giveaway: Giveaway) {
+	const active = IsActive(giveaway);
+	const host = await FetchEmbedAuthor(client, giveaway.guildId, giveaway.ownerId);
+	const texts = [`### ${escapeMaskedLink(giveaway.prize)}`, DescribeGiveaway(giveaway)];
+
+	const box = new ContainerBuilder().setAccentColor(active ? COLOR_ACTIVE : COLOR_ENDED);
+	if (host?.iconURL) box.addSectionComponents(TextWithPicture(host.iconURL, ...texts));
+	else box.addTextDisplayComponents(texts.map(Text));
+
+	if (active) {
+		const enter = new ButtonBuilder().setCustomId(GIVEAWAY_BUTTON_ID).setEmoji("🎉").setLabel(`Enter (${giveaway.entrants.length})`).setStyle(ButtonStyle.Primary);
+		box.addActionRowComponents(Row(enter));
+	}
+	return LayoutMessage(box);
 }
 
 export function BuildEntriesReply(giveaway: Giveaway) {
@@ -151,7 +139,7 @@ export async function StartGiveaway(
 ): Promise<Giveaway> {
 	const giveaway: Giveaway = { ...input, messageId: "", channelId: channel.id, guildId: channel.guild.id, entrants: [], endedAt: null, winnerIds: [] };
 
-	const message = await channel.send(BuildGiveawayMessage(giveaway));
+	const message = await channel.send(await BuildGiveawayMessage(channel.client, giveaway));
 
 	giveaway.messageId = message.id;
 	(await store.Get()).giveaways.push(giveaway);
@@ -202,8 +190,8 @@ async function DrawWinners(guild: Guild, giveaway: Giveaway, count: number, excl
 async function Announce(channel: GuildTextBasedChannel, giveaway: Giveaway, winners: string[], again: boolean): Promise<void> {
 	const content =
 		winners.length === 0
-			? `${GIVEAWAY_EMOJI} Nobody won **${giveaway.prize}**, there were no valid entries.`
-			: `${GIVEAWAY_EMOJI} ${again ? "New winner" : "Congratulations"} ${Mentions(winners)}! You won **${giveaway.prize}**!`;
+			? `Nobody won **${giveaway.prize}**, there were no valid entries.`
+			: `${again ? "New winner" : "Congratulations"} ${Mentions(winners)}! You won **${giveaway.prize}**!`;
 
 	await channel
 		.send({
@@ -246,7 +234,7 @@ async function DrawAndAnnounce(client: Client, giveaway: Giveaway): Promise<stri
 	giveaway.endedAt = Date.now();
 	await store.Save();
 
-	await message.edit(BuildGiveawayMessage(giveaway)).catch((error) => console.error("Could not edit a giveaway:", error));
+	await message.edit(await BuildGiveawayMessage(client, giveaway)).catch((error) => console.error("Could not edit a giveaway:", error));
 	await Announce(channel, giveaway, winners, false);
 	await SendRoutineLog(client, giveaway.guildId, `The giveaway for **${giveaway.prize}** ended. Winners: ${winners.length > 0 ? Mentions(winners) : "nobody"}. ${GiveawayLink(giveaway)}`);
 	return winners;
@@ -284,7 +272,7 @@ export async function ExtendGiveaway(client: Client, giveaway: Giveaway, duratio
 	await store.Save();
 
 	const channel = await FetchMessageChannel(client, giveaway.channelId).catch(() => null);
-	await channel?.messages.edit(giveaway.messageId, BuildGiveawayMessage(giveaway)).catch(() => null);
+	await channel?.messages.edit(giveaway.messageId, await BuildGiveawayMessage(client, giveaway)).catch(() => null);
 }
 
 export async function RemoveUserFromGiveaways(guildId: string, userId: string): Promise<void> {
